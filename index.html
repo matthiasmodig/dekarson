@@ -941,6 +941,15 @@ function lockTile(d){
   if(!d)return "";const ok=!!capVal(d,"locked");
   return tileA('data-status="locks"',"Ytterdörr",ok?"Låst":"OLÅST","", "Klicka för att låsa eller låsa upp",ok?"":"warnT").replace('<div class="v">','<div class="v" style="color:var(--'+(ok?"good":"bad")+')">').replace('<div class="l">','<div class="l"><span class="dot '+(ok?"ok":"bad")+'"></span> ');
 }
+const ADVENT_IDS=["05c74cdc-b354-407b-a7a7-f74dd757e120","1b045b1e-d790-437c-8bc7-31dff7e4f086","3dd10d06-43ea-4bc1-bc1a-7bf03a0224b0","57b83455-9ff8-4667-98d0-e0846ddaa92f","61566610-4ef5-4b24-80ed-3c4c9365c846","7ce3fce0-b11b-41c7-b311-1bfaf183f837","b6b26b0b-0d5f-48ff-99e2-1892afe95ae2","e144276f-12b1-4ffa-98c3-e04aef40dccc","eebce15f-7d4d-47ae-8cf6-555b27c056a9","d9bcc994-7a37-4242-9808-b141f4501886"];
+function adventDevices(){return ADVENT_IDS.map(id=>state.devices[id]).filter(d=>d&&hasOnoff(d));}
+function adventModalHtml(){
+  const devices=adventDevices(),on=devices.filter(d=>capVal(d,"onoff")===true).length;
+  return `<div class="mhead"><h2>${ic("Fönsterlampa")}Advent · historik</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>
+    <div class="bar"><span class="dot ${on?"on":""}"></span><b>${on?on+" av "+devices.length+" tända":"Alla släckta"}</b><button class="btn" data-act="adventtoggle">${on?"Släck alla":"Tänd alla"}</button></div>
+    <div class="note">Klicka på en enhet för att se dess på/av-historik i Homey. Historiken hämtas från respektive enhets Insights-logg.</div>
+    <div class="grid" style="margin-top:12px">${devices.map(d=>{const active=capVal(d,"onoff")===true;return `<div class="card" data-onoff="${esc(d.id)}" tabindex="0" role="button" style="cursor:pointer"><div class="bar" style="margin:0"><span class="dot ${active?"on":""}"></span><b>${esc(devName(d))}</b><span class="grow"></span><span>${active?"PÅ":"Av"}</span><span class="note" style="margin:0">Historik</span></div></div>`;}).join("")}</div>`;
+}
 function heatCards(){
   if(state.prop!=="235")return "";
   const dv=id=>state.devices[id];
@@ -956,8 +965,8 @@ function heatCards(){
   const TRFL=[["a1d33b04-1d54-4b01-9eb3-3b032ec8a2c1",/traktor.*starta nu/i,"Traktor: ladda + värme 3 h","Startar laddning och motorvärmare nu i 3 timmar"],["03993f2e-6a72-4a09-9024-f97304831296",/traktor.*nattstart/i,"Traktor: nattstart","00:01 laddning · 03:00 värme · 06:00 av"],["fec17e2b-7987-4986-b4de-b5fea07b0117",/golvvärme uterum.*starta 24/i,"Golvvärme uterum: starta 24 h","Startar golvvärmen i uterummet i 24 timmar"]];
   const trFlow=TRFL.map(([id,re,l,sb,cf])=>{const f=state.flows.find(x=>x.id===id)||state.flows.find(x=>re.test(x.name));if(!f&&!isDemo())return "";const fid=f?f.id:id;
     return `<div class="card tile"><div class="l">${ic(/golv/i.test(l)?"Golvvärme":"Traktor")}${esc(l)}<button class="btn sm" data-act="flow" data-id="${esc(fid)}"${cf?` data-confirm="${esc(cf)}"`:""} style="margin-left:auto" title="Startar flödet ${esc(f?f.name:l)}">${state.flash[fid]?"Skickat ✓":"Starta"}</button></div><div class="s">${esc(sb)}</div></div>`;}).join("");
-  const advent=state.flows.find(f=>f.id==="00dd5df7-3c36-4bd3-bb5c-18d58b06c18e")||state.flows.find(f=>f.name==="Advent");
-  const adventTile=advent||isDemo()?`<div class="card tile advent-control"><div class="l">${ic("Fönsterlampa")}Advent<button class="btn sm" data-act="flow" data-id="${esc(advent?advent.id:"00dd5df7-3c36-4bd3-bb5c-18d58b06c18e")}" style="margin-left:auto" title="Startar flödet Advent">${state.flash[advent?advent.id:"00dd5df7-3c36-4bd3-bb5c-18d58b06c18e"]?"Skickat ✓":"Starta"}</button></div><div class="s">Startar Homey-flödet Advent</div></div>`:"";
+  const adventDevs=adventDevices(),adventOn=adventDevs.filter(d=>capVal(d,"onoff")===true).length;
+  const adventTile=adventDevs.length?`<div class="card tile advent-control" data-act="adventtoggle" tabindex="0" role="switch" aria-checked="${adventOn>0}" title="Klicka för att ${adventOn?"släcka":"tända"} adventsbelysningen" style="cursor:pointer;${adventOn?"border:2px solid var(--on);":""}"><div class="l"><span class="dot ${adventOn?"on":""}"></span>${ic("Fönsterlampa")}Advent<button class="btn sm" data-adventhistory="1" style="float:right;padding:0 8px;min-height:24px;font-size:12px" title="Visa historik för adventsbelysningen">Historik</button></div><div class="v" style="${adventOn?"color:var(--on)":""}">${adventOn?"PÅ":"Av"}</div><div class="s">${adventOn} av ${adventDevs.length} tända · klicka för att ${adventOn?"släcka":"tända"} alla</div></div>`:"";
   const all=t(cfg.ids.koksfläkt,"Köksfläkt")+t(cfg.ids.spotKok,"Spot köksbänk")+tr_(cfg.ids.trLoad,"Traktor laddning","l")+tr_(cfg.ids.trHeat,"Traktor MV","m")+trFlow+r1+gp+adventTile;
   return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
 }
@@ -2273,6 +2282,7 @@ async function renderModal(){
   if(m.t==="now"){body.innerHTML=nowModalHtml();return;}
   if(m.t==="tpavg"){body.innerHTML=await tpAvgModalHtml();return;}
   if(m.t==="onoff"){body.innerHTML=await onoffModalHtml(m.k);return;}
+  if(m.t==="advent"){body.innerHTML=adventModalHtml();return;}
   if(m.t==="sens"){body.innerHTML=await sensModalHtml(m.k);return;}
   const c0=await kortCtx(addDays(todayStr(),-760));
   const bld=async(c)=>{const R=c.R,u=c.u;let h="";
@@ -3191,6 +3201,7 @@ document.addEventListener("click",async e=>{
   {const dv=e.target.closest("[data-devopen]");if(dv){state.devQ="";const dr=$("#dres");if(dr)dr.innerHTML="";const qi=$("#dq");if(qi)qi.value="";openModal("dev",dv.dataset.devopen);return;}}
   {const co=e.target.closest("[data-camopen]");if(co&&!e.target.closest("[data-act]")){openModal("cam",co.dataset.camopen);return;}}
   {const gp=e.target.closest("[data-gport]");if(gp&&!e.target.closest("[data-act]")){openModal("gport",gp.dataset.gport);return;}}
+  if(e.target.closest("[data-adventhistory]")){openModal("advent","");return;}
   const oo=e.target.closest("[data-onoff]"),oa=e.target.closest("[data-act]");if(oo&&!(oa&&oa!==oo&&oo.contains(oa))){openModal("onoff",oo.dataset.onoff);return;}
   const se=e.target.closest("[data-sens]");if(se){openModal("sens",se.dataset.sens);return;}
   const p=e.target.closest("[data-p]");
@@ -3222,6 +3233,7 @@ document.addEventListener("click",async e=>{
     else if(act==="hide"){(cfg.ui.devices[id]=cfg.ui.devices[id]||{}).show=false;persist();draw();}
     else if(act==="unhide"){(cfg.ui.devices[b.dataset.dev]=cfg.ui.devices[b.dataset.dev]||{}).show=true;persist();draw();}
     else if(act==="toggle"){const d=state.devices[id];await setCap(id,"onoff",!d.capabilitiesObj.onoff.value);draw();}
+    else if(act==="adventtoggle"){const devices=adventDevices(),to=!devices.some(d=>capVal(d,"onoff")===true);if(!devices.length)return;b.setAttribute("aria-busy","true");for(const d of devices){if(capVal(d,"onoff")!==to)await setCap(d.id,"onoff",to);}draw();if(state.modal?.t==="advent")await renderModal();}
     else if(act==="energiview"){state.energiView=b.dataset.v;state.search="";draw();}
     else if(act==="vvball"){const to=b.dataset.to==="true";for(const id of (cfg.ids.vvb||[])){const d=state.devices[id];if(d&&hasOnoff(d))await setCap(id,"onoff",to);}draw();}
     else if(act==="dimset"){const did=b.dataset.dev,dd=state.devices[did];await setCap(did,"dim",Number(b.dataset.v)/100);if(dd&&capVal(dd,"onoff")===false)await setCap(did,"onoff",true);draw();}
