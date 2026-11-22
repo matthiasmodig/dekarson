@@ -71,6 +71,7 @@ h3{font-size:14px;margin:18px 0 8px;font-weight:700;color:var(--mut);text-transf
 .rowN{display:grid;gap:12px;grid-template-columns:repeat(var(--c,4),minmax(0,1fr))}
 .grp{margin:0 0 22px}.grp>h3{margin:0 0 10px}
 @media(max-width:900px){.rowN{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:901px){.advent-control{grid-column:4}}
 .ico{width:1.45em;height:1.45em;vertical-align:-.35em;margin-right:7px;flex:none;color:hsl(var(--ih,215) 74% var(--il,44%));fill:hsl(var(--ih,215) 74% var(--il,44%) / .16);stroke-width:1.9}
 .zonehead .ico{width:1.75em;height:1.75em;vertical-align:-.45em}
 .tile .l .ico,.kcard .nm .ico{width:1.55em;height:1.55em;vertical-align:-.4em}
@@ -955,7 +956,9 @@ function heatCards(){
   const TRFL=[["a1d33b04-1d54-4b01-9eb3-3b032ec8a2c1",/traktor.*starta nu/i,"Traktor: ladda + värme 3 h","Startar laddning och motorvärmare nu i 3 timmar"],["03993f2e-6a72-4a09-9024-f97304831296",/traktor.*nattstart/i,"Traktor: nattstart","00:01 laddning · 03:00 värme · 06:00 av"],["fec17e2b-7987-4986-b4de-b5fea07b0117",/golvvärme uterum.*starta 24/i,"Golvvärme uterum: starta 24 h","Startar golvvärmen i uterummet i 24 timmar"]];
   const trFlow=TRFL.map(([id,re,l,sb,cf])=>{const f=state.flows.find(x=>x.id===id)||state.flows.find(x=>re.test(x.name));if(!f&&!isDemo())return "";const fid=f?f.id:id;
     return `<div class="card tile"><div class="l">${ic(/golv/i.test(l)?"Golvvärme":"Traktor")}${esc(l)}<button class="btn sm" data-act="flow" data-id="${esc(fid)}"${cf?` data-confirm="${esc(cf)}"`:""} style="margin-left:auto" title="Startar flödet ${esc(f?f.name:l)}">${state.flash[fid]?"Skickat ✓":"Starta"}</button></div><div class="s">${esc(sb)}</div></div>`;}).join("");
-  const all=t(cfg.ids.koksfläkt,"Köksfläkt")+t(cfg.ids.spotKok,"Spot köksbänk")+tr_(cfg.ids.trLoad,"Traktor laddning","l")+tr_(cfg.ids.trHeat,"Traktor MV","m")+trFlow+r1+gp;
+  const advent=state.flows.find(f=>f.id==="00dd5df7-3c36-4bd3-bb5c-18d58b06c18e")||state.flows.find(f=>f.name==="Advent");
+  const adventTile=advent||isDemo()?`<div class="card tile advent-control"><div class="l">${ic("Fönsterlampa")}Advent<button class="btn sm" data-act="flow" data-id="${esc(advent?advent.id:"00dd5df7-3c36-4bd3-bb5c-18d58b06c18e")}" style="margin-left:auto" title="Startar flödet Advent">${state.flash[advent?advent.id:"00dd5df7-3c36-4bd3-bb5c-18d58b06c18e"]?"Skickat ✓":"Starta"}</button></div><div class="s">Startar Homey-flödet Advent</div></div>`:"";
+  const all=t(cfg.ids.koksfläkt,"Köksfläkt")+t(cfg.ids.spotKok,"Spot köksbänk")+tr_(cfg.ids.trLoad,"Traktor laddning","l")+tr_(cfg.ids.trHeat,"Traktor MV","m")+trFlow+r1+gp+adventTile;
   return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
 }
 const PWRON=5;
