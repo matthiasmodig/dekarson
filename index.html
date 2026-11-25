@@ -413,7 +413,7 @@ const isSummaryId=id=>SUMMARY_IDS().includes(id);
 const countable=ds=>ds.filter(d=>d&&!isSummaryDevice(d));
 const sumPower=ds=>countable(ds).reduce((a,d)=>a+(capVal(d,"measure_power")||0),0);
 const sumEnergy=ds=>countable(ds).reduce((a,d)=>a+(capVal(d,"meter_power")||0),0);
-function propDevices(){return countable(Object.values(state.devices).filter(d=>propOf(d)===state.prop));}
+function propDevices(){return countable(Object.values(state.devices).filter(d=>propOf(d)===state.prop&&d.id!=="f668d497-a553-437d-8070-7a20aed550a9"));}
 
 function flowTriggerable(f,kind){
   if(f.triggerable===true)return true;
@@ -1329,9 +1329,7 @@ async function fasHistHtml(){
 async function render236(){
   const e=liveEnergy(),b=liveBoth(),I=cfg.ids,R=calcRange();
   const meters=new Set([I.l236_1,I.l236_2,I.l236_3,I.d236].filter(Boolean));
-  // Dekarsön 236: tidigare temperaturgivare ska inte visas.
-  const OLD_TEMP236="f668d497-a553-437d-8070-7a20aed550a9";
-  let ds=propDevices().filter(d=>!meters.has(d.id)&&d.id!==OLD_TEMP236);
+  let ds=propDevices().filter(d=>!meters.has(d.id));
   const vp=state.devices[I.vp236];if(vp&&!ds.some(d=>d.id===vp.id))ds.push(vp);
   const byName=(a,c)=>(/frysvakt/i.test(devName(c))-/frysvakt/i.test(devName(a)))||devName(a).localeCompare(devName(c),"sv");
   const ctl=ds.filter(hasOnoff).sort(byName),sens=ds.filter(d=>!hasOnoff(d)&&(capVal(d,"measure_temperature")!=null||capVal(d,"measure_humidity")!=null||capVal(d,"measure_battery")!=null)).sort(byName),rest=ds.filter(d=>!ctl.includes(d)&&!sens.includes(d)&&capVal(d,"measure_power")!=null).sort(byName);
