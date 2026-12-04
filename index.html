@@ -471,7 +471,7 @@ function seriesAdd(items){if(!items.length||items.some(x=>!x))return null;
     for(const d of dates)if(items.every(x=>Number.isFinite(x[metric]?.[d])))out[metric][d]=items.reduce((a,x)=>a+x[metric][d],0);}
   return out;}
 /* När timpris saknas används dygnets genomsnitt från Tibber, markerat som uppskattning. */
-function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b))X.kr[d]=X.kwh[d]*(b-(d.endsWith('-01')?370:0))/a;}X.est=true;}
+function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b)){const net=b-(d.endsWith("-01")?370:0);if(!d.endsWith("-01")||net>=0)X.kr[d]=X.kwh[d]*net/a;}}X.est=true;}
 async function loadEvMeter(d,minDate,safe){if(!d)return null;
   const id=d.id,kwh=await safe(()=>fetchMerged(id,"meter_power",minDate,dailyFromCumulativeLive(capVal(d,"meter_power"))));
   // Kombiuttagens äldre historik avser VVB, inte billaddning.
@@ -610,14 +610,14 @@ function addEstKr(S){
   const T=S.tibber;if(!T)return S;
   for(const k of ["traktor","trl","trm","golv","entre","vent","kok","spot","avl","tvm","tkt","tsk"]){
     const X=S[k];if(!X||Object.keys(X.kr||{}).length)continue;
-    const kr={};for(const d of Object.keys(X.kwh)){const a=T.kwh[d],b=T.kr[d];if(X.hkr&&X.hkr[d]!=null)kr[d]=X.hkr[d];else if(a>0&&b!=null)kr[d]=X.kwh[d]*(b-(d.endsWith("-01")?370:0))/a;}
+    const kr={};for(const d of Object.keys(X.kwh)){const a=T.kwh[d],b=T.kr[d];if(X.hkr&&X.hkr[d]!=null)kr[d]=X.hkr[d];else if(a>0&&Number.isFinite(b)){const net=b-(d.endsWith("-01")?370:0);if(!d.endsWith("-01")||net>=0)kr[d]=X.kwh[d]*net/a;}}
     X.kr=kr;X.est=true;}
   return S;
 }
 function sumRange(series,metric,s,e){
-  if(!series)return {v:null,missing:0,n:0};
+  if(!series)return {v:null,missing:diffDays(s,e)+1,n:diffDays(s,e)+1};
   let v=0,miss=0,n=0;
-  for(let d=s;d<=e;d=addDays(d,1)){n++;const x=series[metric][d];if(x==null)miss++;else v+=x;}
+  for(let d=s;d<=e;d=addDays(d,1)){n++;const x=series[metric]?.[d];if(!Number.isFinite(x))miss++;else v+=x;}
   return {v:miss===n?null:v,missing:miss,n};
 }
 function dayArray(series,metric,s,len){const a=[];for(let i=0;i<len;i++){const x=series?series[metric][addDays(s,i)]:null;a.push(x==null?null:x);}return a;}
@@ -1676,6 +1676,10 @@ async function renderEnergyCheck(){
  let S;try{S=await loadSeries(R.s);}catch(e){h+='<div class="warn">Historik kunde inte läsas: '+esc(e.message)+'</div>';finish();return;}
  const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
  if(days.length<=366)h+=await energyCheckChart(S,days,keys,names);
+ const priced=days.filter(d=>Number.isFinite(S.tibber?.kr?.[d])&&Number.isFinite(S.tibber?.kwh?.[d]));
+ const houseCost=priced.length?priced.reduce((a,d)=>a+S.tibber.kr[d],0):null,houseEnergy=priced.reduce((a,d)=>a+S.tibber.kwh[d],0),fee=priced.filter(d=>d.endsWith("-01")).length*370;
+ const variable=houseCost==null?null:houseCost-fee;
+ h+='<section class="grp"><h3>Elkostnad – fast och rörlig</h3><div class="grid">'+tile("Total kostnad",fmt(houseCost,2),"kr",priced.length+" av "+days.length+" dygn")+tile("Fast avgift",fmt(fee,2),"kr","370 kr per månadsskifte med underlag")+tile("Rörlig kostnad",fmt(variable,2),"kr","Total minus antagen fast avgift")+tile("Rörligt snittpris",fmt(variable!=null&&houseEnergy>0?variable/houseEnergy:null,2),"kr/kWh","Utan fast avgift")+tile("Totalt snittpris",fmt(houseCost!=null&&houseEnergy>0?houseCost/houseEnergy:null,2),"kr/kWh","Med fast avgift")+'</div><div class="note">Fördelningen antar att husets rapporterade kostnad innehåller 370 kr den första i månaden. Kontrollera mot faktura; avgiften läggs inte till en gång till.</div></section>';
  const completed=days.filter(d=>d>= "2026-12-05"&&d<todayStr());
  const stats=k=>{const ds=completed.filter(d=>Number.isFinite(S[k]?.kwh?.[d])&&Number.isFinite(S[k]?.kr?.[d]));const e=ds.reduce((a,d)=>a+S[k].kwh[d],0),c=ds.reduce((a,d)=>a+S[k].kr[d],0);return {n:ds.length,e:ds.length?e:null,c:ds.length?c:null,avg:e>0?c/e:null};};
  h+='<section class="grp"><h3>Nyckeltal per kategori</h3><div class="grid">'+[["hush","Hushållsström"],["tesla","Tesla"],["zoe","ZOE"]].map(([k,n])=>{const v=stats(k);return tile(n,fmt(v.e,2),"kWh",fmt(v.c,2)+" kr · "+fmt(v.avg,2)+" kr/kWh · "+fmt(v.n?v.e/v.n:null,2)+" kWh/dygn · "+v.n+" kompletta dygn");}).join("")+'</div></section>';
