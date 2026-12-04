@@ -2498,7 +2498,7 @@ async function viewVP(R,u){
   return h;
 }
 function teslaTiles(){
-  const t=state.devices[cfg.ids.tesla],e=state.devices[cfg.ids.teslaE];
+  const t=state.devices[cfg.ids.tesla];
   const soc=capVal(t,"measure_soc_level")??capVal(t,"measure_battery"),on=capVal(t,"charging_on");
   const ts=(cap,l,v,u2,sb,c)=>t&&t.capabilitiesObj&&t.capabilitiesObj[cap.split("|")[0]]?sensTile(t.id,cap,l,v,u2,sb,c):tile(l,v,u2,sb,c);
   return `<div class="grid">${ts("measure_soc_level","Batteri",fmt(soc,0),"%",on?"Laddar just nu":"Laddar inte","hero")}
@@ -2507,10 +2507,9 @@ function teslaTiles(){
     ${ts("measure_charge_energy_added","Tillförd energi senaste laddning",fmt(capVal(t,"measure_charge_energy_added"),1),"kWh","")}
     ${ts("measure_climate_temperature_out|measure_climate_temperature_in","Temperatur ute / inne",fmt(capVal(t,"measure_climate_temperature_out"),1)+" / "+fmt(capVal(t,"measure_climate_temperature_in"),1),"°C","")}
     ${ts("meter_car_odo","Vägmätare",fmt(capVal(t,"meter_car_odo"),0),"km","")}
-    ${dualTile('data-card="tesla"',"Laddning denna månad",{v:capVal(e,"devicecapabilities_number.number3"),un:"kr",sub:"Enligt energiöversikten"},{v:capVal(e,"devicecapabilities_number.number2"),un:"kWh",sub:""})}
-    ${dualTile('data-card="tesla"',"Laddning i år",{v:capVal(e,"devicecapabilities_number.number6"),un:"kr",sub:""},{v:capVal(e,"devicecapabilities_number.number5"),un:"kWh",sub:""})}</div>`;
+    ${tileA('data-card="elbil"',"Elbilsladdning","Öppna","", "Tesla och ZOE · uppmätt energi och kostnad")}</div>`;
 }
-async async function viewElbil(R,u){const S=await loadSeries(R.ps&&R.ps<R.s?R.ps:R.s),kwh=x=>sumRange(S[x],"kwh",R.s,R.e).v,kr=x=>sumRange(S[x],"kr",R.s,R.e).v;
+async function viewElbil(R,u){const S=await loadSeries(R.ps&&R.ps<R.s?R.ps:R.s),kwh=x=>sumRange(S[x],"kwh",R.s,R.e).v,kr=x=>sumRange(S[x],"kr",R.s,R.e).v;
   return `<div class="grid">${[["elbil","ELBIL"],["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>tileA('data-card="'+k+'"',n,fmt(kwh(k),1),"kWh",fmt(kr(k),0)+" kr · klicka för detaljer")).join("")}</div>`;
 }
 function viewTesla(R,u){return teslaTiles();}
