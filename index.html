@@ -2313,7 +2313,7 @@ async function renderModal(){
   if(m.t==="advent"){body.innerHTML=adventModalHtml();return;}
   if(m.t==="sens"){body.innerHTML=await sensModalHtml(m.k);return;}
   if(m.t==="card"&&m.k==="elbil"){const c=await kortCtx(addDays(todayStr(),-760)),R=c.R;
-    body.innerHTML=modalHead("ELBIL")+ `<div class="grid">${[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div>`;
+    body.innerHTML=modalHead("ELBIL")+ `<div class="grid">${[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}${teslaOldTile()}</div>`;
     return;}
   const c0=await kortCtx(addDays(todayStr(),-760));
   const bld=async(c)=>{const R=c.R,u=c.u;let h="";
@@ -2510,8 +2510,9 @@ function teslaTiles(){
     ${ts("meter_car_odo","Vägmätare",fmt(capVal(t,"meter_car_odo"),0),"km","")}
     ${tileA('data-card="elbil"',"Elbilsladdning","Öppna","", "Tesla och ZOE · uppmätt energi och kostnad")}</div>`;
 }
+function teslaOldTile(){return tile("Tesla_OLD · historik","782,67","kWh","2026 t.o.m. 4 dec · 822,70 kr · december 25,70 kWh / 37,78 kr · Tessie, ingår inte i totalen");}
 async function viewElbil(R,u){const S=await loadSeries(R.ps&&R.ps<R.s?R.ps:R.s),kwh=x=>sumRange(S[x],"kwh",R.s,R.e).v,kr=x=>sumRange(S[x],"kr",R.s,R.e).v;
-  return `<div class="grid">${[["elbil","ELBIL"],["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>tileA('data-card="'+k+'"',n,fmt(kwh(k),1),"kWh",fmt(kr(k),0)+" kr · klicka för detaljer")).join("")}</div>`;
+  return `<div class="grid">${[["elbil","ELBIL"],["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>tileA('data-card="'+k+'"',n,fmt(kwh(k),1),"kWh",fmt(kr(k),0)+" kr · klicka för detaljer")).join("")}${teslaOldTile()}</div>`;
 }
 function viewTesla(R,u){return teslaTiles();}
 async function viewTraktor(R,u){
