@@ -183,6 +183,7 @@ dialog::backdrop{background:#0009}
     <button data-tab="styr" aria-selected="false">Enheter</button>
     <button data-tab="plan" aria-selected="false">Planritning</button>
     <button data-tab="energi" aria-selected="false">Energi</button>
+    <button data-tab="energianalys" aria-selected="false">Energianalys</button>
     <button data-tab="klimat" aria-selected="false">Värme &amp; klimat</button>
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
@@ -209,6 +210,7 @@ dialog::backdrop{background:#0009}
   <section id="p-oversikt"></section>
   <section id="p-kort" class="hide"></section>
   <section id="p-energi" class="hide"></section>
+  <section id="p-energianalys" class="hide"></section>
   <section id="p-klimat" class="hide"></section>
   <section id="p-kameror" class="hide"></section>
   <section id="p-idrott" class="hide"></section>
@@ -1542,7 +1544,7 @@ async function kortSections(R){
 }
 function detBox(id,title,body,openDef,sum){const o=state.detClosed["det-"+id]!=null?!state.detClosed["det-"+id]:!!openDef;
   return `<details class="det" id="det-${id}" ${o?"open":""} style="margin:12px 0"><summary><h2 style="display:inline;font-size:18px">${title}</h2>${sum?` <span class="note" style="margin:0 0 0 10px">${sum}</span>`:""}</summary>${body}</details>`;}
-function energiSw(){return viewSw("energiview",["detalj","jamfor","kontroll"].includes(state.energiView)?state.energiView:"energi",[["energi","Energi"],["detalj","Detaljer"],["jamfor","Jämför"],["kontroll","Energikontroll"]]);}
+function energiSw(){return viewSw("energiview",["detalj","jamfor"].includes(state.energiView)?state.energiView:"energi",[["energi","Energi"],["detalj","Detaljer"],["jamfor","Jämför"]]);}
 /* ---------- Jämför: välj själv vilka enheter/serier som ska ligga i samma diagram, med upp till två Y-axlar (olika enheter) ---------- */
 const CMP_M={energi:{l:"Energi per dygn"},effekt:{l:"Effekt (W)",rx:/^measure_power$/,unit:"W",dec:0},temp:{l:"Temperatur (°C)",rx:/^measure_temperature(\.\d+)?$/,unit:"°C",dec:1},fukt:{l:"Luftfuktighet (%)",rx:/^measure_humidity(\.\d+)?$/,unit:"%",dec:0}};
 const CMP_COL=["var(--cur)","var(--on)","var(--good)","var(--bad)","#a56bd6","#2bb3c0","#e0833a","#7a8a99"];
@@ -1670,8 +1672,8 @@ async function energyCheckChart(S,days,keys,names){
 }
 async function renderEnergyCheck(){
  const R=calcRange(),keys=["uppv","hush","elbil","ovr"],names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"];
- let h=energiSw()+`<section class="grp"><h2>Energikontroll</h2>${presetBar(R,false)}<div class="note">${R.s} – ${R.e} · ${R.len} dygn · Ny modell från 2026-12-05. Dagens värden är preliminära.</div></section>`;
- const finish=()=>{$("#p-energi").innerHTML=h;const c=$("#cmp");if(c)c.value=state.cmp;};
+ let h=`<section class="grp"><h2>Energianalys</h2>${presetBar(R,false)}<div class="note">${R.s} – ${R.e} · ${R.len} dygn · Ny modell från 2026-12-05. Dagens värden är preliminära.</div></section>`;
+ const finish=()=>{$("#p-energianalys").innerHTML=h;const c=$("#cmp");if(c)c.value=state.cmp;};
  if(state.prop!=="235"){h+='<div class="note">Energikontroll med fyra kategorier gäller Dekarsön 235.</div>';finish();return;}
  let S;try{S=await loadSeries(R.s);}catch(e){h+='<div class="warn">Historik kunde inte läsas: '+esc(e.message)+'</div>';finish();return;}
  const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
@@ -1698,7 +1700,7 @@ async function renderEnergyCheck(){
  h+='</table></div></section>';finish();
 }
 async function renderEnergi(){
-  if(state.energiView==="kontroll"){await renderEnergyCheck();return;}
+
   if(state.energiView==="detalj"){await renderDetalj();return;}
   if(state.energiView==="jamfor"){await renderCompare();return;}
   const R=calcRange(),minDate=R.ps&&R.ps<R.s?R.ps:R.s;
@@ -3163,6 +3165,7 @@ async function draw(){
   const dqf=document.activeElement&&document.activeElement.id==="dq";
   if(state.tab==="oversikt"){await renderOversikt();if(dqf){const q=$("#dq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}}
   else if(state.tab==="energi"){await renderEnergi();fitDiagram();}
+  else if(state.tab==="energianalys")await renderEnergyCheck();
   else if(state.tab==="klimat")await renderKlimat();
   else if(state.tab==="kameror")renderKameror();
   else if(state.tab==="idrott")await renderIdrott();
