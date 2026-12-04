@@ -486,11 +486,19 @@ async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
   S.elbil=seriesAdd([S.tesla,S.zoe]);
   /* Traktor är del av Övrigt och får inte adderas separat i huvudsummeringen. */
   const baseOvr=seriesAdd([S.entre,S.golv]);
-  S.ovr=seriesAdd([baseOvr,S.trl,S.trm]);
+  const newOvr=seriesAdd([baseOvr,S.trl,S.trm]);
+  const cutoff="2026-12-05",oldOvr=S.ovr,oldHush=S.hush;
+  const legacy=(x)=>({kwh:Object.fromEntries(Object.entries(x?.kwh||{}).filter(([d])=>d<cutoff)),kr:Object.fromEntries(Object.entries(x?.kr||{}).filter(([d])=>d<cutoff))});
+  S.ovr={...legacy(oldOvr),comp:true,est:true};
+  for(const metric of ["kwh","kr"])for(const [d,v] of Object.entries(newOvr?.[metric]||{}))if(d>=cutoff)S.ovr[metric][d]=v;
   const T=S.tibber,U=S.uppv,E=S.elbil,O=S.ovr;
-  if(T&&U&&E&&O){S.hush={kwh:{},kr:{},derived:true};
-    for(const metric of ["kwh","kr"]){for(const d of Object.keys(T[metric]||{})){const vals=[T,U,E,O].map(v=>v[metric]?.[d]);
-      if(vals.every(Number.isFinite)){const rest=vals[0]-vals[1]-vals[2]-vals[3];S.hush[metric][d]=rest>=-0.01?Math.max(0,rest):rest;}}}}
+  S.hush={...legacy(oldHush),derived:true};
+  if(T&&U&&E&&O){
+    for(const metric of ["kwh","kr"])for(const d of Object.keys(T[metric]||{})){
+      if(d<cutoff)continue;
+      const vals=[T,U,E,O].map(v=>v[metric]?.[d]);
+      if(vals.every(Number.isFinite)){const rest=vals[0]-vals[1]-vals[2]-vals[3];S.hush[metric][d]=rest>=-0.01?Math.max(0,rest):rest;}
+    }}
   return S;}
 
 async function loadSeries(minDate){
