@@ -476,12 +476,13 @@ async function loadEvMeter(d,minDate,safe){if(!d)return null;
   const id=d.id,kwh=await safe(()=>fetchMerged(id,"meter_power",minDate,dailyFromCumulativeLive(capVal(d,"meter_power"))));
   // Kombiuttagens äldre historik avser VVB, inte billaddning.
   for(const day of Object.keys(kwh||{}))if(day<"2026-12-05")delete kwh[day];
-  const X={kwh,kr:{},est:true};
+  const X={kwh:kwh||{},kr:{},est:true};
   X.hkr=await safe(()=>hourlyKrBest(id));for(const day in X.hkr||{})if(Number.isFinite(X.hkr[day])&&Number.isFinite(kwh[day]))X.kr[day]=X.hkr[day];return X;}
 async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
   const readings=await Promise.all([...phases,evDevice("zoeOutlet")].map(d=>loadEvMeter(d,minDate,safe)));
   const z=readings.pop();const x=seriesAdd(readings);
   for(const [k,v] of [["tesla",x],["zoe",z]]){S[k]=v;evCostFromTibber(v,S.tibber);}
+  try{const D=await loadDagbok();for(const d of Object.keys(D||{})){if(d<"2026-12-05"||d>=todayStr())continue;for(const k of ["tesla","zoe","trl","trm","golv","entre"]){const v=D[d][k];if(!Number.isFinite(v?.kwh))continue;const x=S[k]||(S[k]={kwh:{},kr:{}});x.kwh[d]=v.kwh;if(Number.isFinite(v.kr))x.kr[d]=v.kr;}}}catch(e){}
   S.elbil=seriesAdd([S.tesla,S.zoe]);
   /* Traktor är del av Övrigt och får inte adderas separat i huvudsummeringen. */
   const baseOvr=seriesAdd([S.entre,S.golv]);
@@ -1479,12 +1480,12 @@ async function loadDagbok(){
     if(ix("datum")<0)throw new Error("Kolumnen datum hittades inte i Dagbok-arket");
     v={};
     for(const r of rows.slice(1)){const d=dagDate(r[ix("datum")]);if(!d)continue;const g=(a,b)=>ix(a)>=0?{kwh:num(r[ix(a)]),kr:ix(b)>=0?num(r[ix(b)]):null}:null;
-      v[d]={tibber:g("tibber_kwh","tibber_kr"),hushall:g("hushall_kwh","hushall_kr"),uppv:g("uppvarmning_kwh","uppvarmning_kr"),ovrigt:g("ovrigt_kwh","ovrigt_kr"),vp:g("vp_kwh","vp_kr"),d236:g("d236_kwh","d236_kr")};}}
+      v[d]={tibber:g("tibber_kwh","tibber_kr"),hushall:g("hushall_kwh","hushall_kr"),uppv:g("uppvarmning_kwh","uppvarmning_kr"),ovrigt:g("ovrigt_kwh","ovrigt_kr"),vp:g("vp_kwh","vp_kr"),d236:g("d236_kwh","d236_kr"),elbil:g("elbil_kwh","elbil_kr"),tesla:g("tesla_kwh","tesla_kr"),zoe:g("zoe_kwh","zoe_kr"),trl:g("traktor_laddning_kwh","traktor_laddning_kr"),trm:g("traktor_mv_kwh","traktor_mv_kr"),golv:g("uterum_kwh","uterum_kr"),entre:g("entre_kwh","entre_kr")};}}
   state.dagbok={t:Date.now(),v};return v;
 }
 async function dagbokHtml(full){
   const asCard=full==="card";if(asCard)full=false;
-  const is235=state.prop==="235",cols=is235?[["tibber","Totalt"],["hushall","Hushåll"],["uppv","Uppvärmning"],["vp","VP"],["ovrigt","Övrigt"]]:[["d236","Förbrukning"]];
+  const is235=state.prop==="235",cols=is235?[["tibber","Totalt"],["hushall","Hushåll"],["uppv","Uppvärmning"],["vp","VP"],["elbil","ELBIL"],["tesla","Tesla"],["zoe","ZOE"],["ovrigt","Övrigt (äldre export)"]]:[["d236","Förbrukning"]];
   let D;try{D=await loadDagbok();}catch(e){return `<div class="note">Dagbok kunde inte läsas: ${esc(e.message)}</div>`;}
   const title=`<h3>Dagbok · ${PROPS.find(p=>p.k===state.prop).name}</h3>`;
   if(!D)return asCard?`<div class="card tile sm" style="padding:10px 12px"><div class="l">Dagbok</div><div class="s">Ange CSV-länk i Admin</div></div>`:`<section class="grp" style="margin-top:18px">${title}<div class="card note">Ange CSV-länken till fliken Dagbok under Admin → Energikällor så visas dygnshistoriken här.</div></section>`;
