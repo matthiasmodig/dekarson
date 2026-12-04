@@ -268,7 +268,8 @@ const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,"0");
 const addDays=(s,n)=>{const [y,m,d]=s.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+n)).toISOString().slice(0,10);};
 const diffDays=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
-const todayStr=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());};
+const stockholmDay=(d)=>{const p=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+const todayStr=()=>stockholmDay(new Date());
 const shiftYear=(s,n)=>(parseInt(s.slice(0,4))+n)+s.slice(4);
 const fmt=(n,d=0)=>(n==null||isNaN(n))?"–":Number(n).toLocaleString("sv-SE",{minimumFractionDigits:d,maximumFractionDigits:d});
 const MON=["jan","feb","mar","apr","maj","jun","jul","aug","sep","okt","nov","dec"];
@@ -461,7 +462,6 @@ const EV_NAMES={teslaL1:/^Kombiuttag\s*L1$/i,teslaL2:/^Kombiuttag\s*L2$/i,teslaL
 function evDevice(k){const id=cfg.ids[k],d=id&&state.devices[id];if(d&&EV_NAMES[k].test(d.name.trim()))return d;
   return Object.values(state.devices).find(x=>EV_NAMES[k].test(x.name.trim())&&propOf(x)==="235")||null;}
 function evDevices(k){if(k==="zoe")return [evDevice("zoeOutlet")];
-  const single=evDevice("teslaCombined");if(single)return [single];
   return ["teslaL1","teslaL2","teslaL3"].map(evDevice);}
 function evPower(k){const ds=evDevices(k),p=ds.map(d=>capVal(d,"measure_power"));
   return ds.every(Boolean)&&p.every(Number.isFinite)?p.reduce((a,b)=>a+Math.max(0,b),0):null;}
@@ -477,7 +477,7 @@ async function loadEvMeter(d,minDate,safe){if(!d)return null;
   // Kombiuttagens äldre historik avser VVB, inte billaddning.
   for(const day of Object.keys(kwh||{}))if(day<"2026-12-05")delete kwh[day];
   const X={kwh:kwh||{},kr:{},est:true};
-  X.hkr=await safe(()=>hourlyKrBest(id));for(const day in X.hkr||{})if(Number.isFinite(X.hkr[day])&&Number.isFinite(kwh[day]))X.kr[day]=X.hkr[day];return X;}
+  X.hkr=await safe(()=>hourlyKrBest(id));for(const day in X.hkr||{})if(Number.isFinite(X.hkr[day])&&Number.isFinite(X.kwh[day]))X.kr[day]=X.hkr[day];return X;}
 async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
   const readings=await Promise.all([...phases,evDevice("zoeOutlet")].map(d=>loadEvMeter(d,minDate,safe)));
   const z=readings.pop();const x=seriesAdd(readings);
@@ -1585,7 +1585,7 @@ async function renderCompare(){
   await loadVars();
   const [f,t]=sensRange();
   const hasE=sel.some(x=>x.startsWith("e:"));
-  let S=null;try{S=await loadSeries(addDays(todayStr(),-400));}catch(e){}
+  let S=null;try{S=await loadSeries(f<addDays(todayStr(),-400)?f:addDays(todayStr(),-400));}catch(e){}
   state.lastS=S;
   let h=energiSw()+`<div class="bar"><b>Visa val för</b>${Object.entries(CMP_M).map(([k,v])=>`<button class="chip" data-cmpm="${k}" aria-pressed="${m===k}">${ic(v.l)}${v.l}</button>`).join("")}</div>`;
   h+=`<div class="bar">${SENSPER.map(([p,l])=>`<button class="chip" data-cmpper="${p}" aria-pressed="${state.sensPer===p}">${l}</button>`).join("")}${state.sensPer==="custom"?`<label>Från <input type="date" id="cmpfrom" value="${state.sensFrom||addDays(todayStr(),-7)}" max="${todayStr()}"></label><label>Till <input type="date" id="cmpto" value="${state.sensTo||todayStr()}" max="${todayStr()}"></label>`:""}</div>`;
@@ -1602,7 +1602,7 @@ async function renderCompare(){
   /* data */
   let ser=[],labels=[],stat=null;
   if(metas.length){
-    const dayOf=ms=>{const d=new Date(ms);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());};
+    const dayOf=ms=>stockholmDay(new Date(ms));
     const raw=[];
     for(const {tok,mt} of metas){
       if(mt.e){const T=S[tok.slice(2).replace("@kwh","")],eu=tok.endsWith("@kwh")?"kwh":effU(T,"kr");raw.push({tok,mt,daily:true,map:new Map(Object.entries(T[eu]||{}))});}
@@ -2945,6 +2945,7 @@ function nowModalHtml(){
 function consumersNow(){
   const skip=new Set([...SUMMARY_IDS(),cfg.ids.nibe,cfg.ids.fastighet,cfg.ids.tibber,cfg.ids.live235,cfg.ids.d236,cfg.ids.price,cfg.ids.elpris,cfg.ids.l236_1,cfg.ids.l236_2,cfg.ids.l236_3]);
     const agg=/^(Energi|Energiöversikt|Elmätare|Uppvärmning Hela|Hushållsel Hela|Fastighet)\b/i;["uppv","hush","vp","ovr","teslaE","trRep","golvRep"].forEach(k=>cfg.ids[k]&&skip.add(cfg.ids[k]));
+    const combined=evDevice("teslaCombined");if(combined)skip.add(combined.id);
     const on=propDevices().filter(d=>d.class!=="camera"&&!skip.has(d.id)&&!agg.test(d.name)&&(capVal(d,"onoff")===true||(capVal(d,"measure_power")||0)>5)).map(d=>({d,w:capVal(d,"measure_power")}));
     /* Fysiska Tesla-mätare finns redan bland mätta enheter; biltelemetri får aldrig adderas. */
     on.sort((a,b)=>(b.w||0)-(a.w||0));
