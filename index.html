@@ -471,9 +471,11 @@ function seriesAdd(items){if(!items.length||items.some(x=>!x))return null;
     for(const d of dates)if(items.every(x=>Number.isFinite(x[metric]?.[d])))out[metric][d]=items.reduce((a,x)=>a+x[metric][d],0);}
   return out;}
 /* När timpris saknas används dygnets genomsnitt från Tibber, markerat som uppskattning. */
-function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b))X.kr[d]=X.kwh[d]*b/a;}X.est=true;}
+function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b))X.kr[d]=X.kwh[d]*(b-(d.endsWith('-01')?370:0))/a;}X.est=true;}
 async function loadEvMeter(d,minDate,safe){if(!d)return null;
   const id=d.id,kwh=await safe(()=>fetchMerged(id,"meter_power",minDate,dailyFromCumulativeLive(capVal(d,"meter_power"))));
+  // Kombiuttagens äldre historik avser VVB, inte billaddning.
+  for(const day of Object.keys(kwh||{}))if(day<"2026-12-05")delete kwh[day];
   const X={kwh,kr:{},est:true};
   X.hkr=await safe(()=>hourlyKrBest(id));for(const day in X.hkr||{})if(Number.isFinite(X.hkr[day])&&Number.isFinite(kwh[day]))X.kr[day]=X.hkr[day];return X;}
 async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
