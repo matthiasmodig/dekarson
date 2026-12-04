@@ -230,7 +230,7 @@ const DEFAULTS={
   exclude:"avlopp|frysvakt|garageport|ventilation|homey|motorv|traktor",
   lampRx:"spot|lampa|belysning|ljusstake|stjärna|slinga|lykta|lysrör",
   fuse:20,zones236:["34b25977-ba64-49f5-816c-90adeb4091eb"],
-  ids:{teslaL1:"",teslaL2:"",teslaL3:"",teslaCombined:"",zoeOutlet:"",
+  ids:{teslaL1:"4096413f-1648-4014-97fc-86aeb7032313",teslaL2:"cf3990b1-3f99-4903-8e54-6ee25846254e",teslaL3:"aff0bc2f-58de-486b-aed3-b02ccf4a0f3e",teslaCombined:"",zoeOutlet:"783ed78e-eb84-4dbc-ba8e-1daa7096950d",
     tibber:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",hush:"d2a46475-4494-4794-ad4a-413f89209ecf",
     uppv:"f6565b0d-0a1b-4d61-be3d-21e064f0af16",vp:"2b491c90-9448-47be-85a4-c4de18e5a711",ovr:"",
     d236:"1ca574f7-b087-479d-a716-ea9979384536",live235:"560efffc-57e8-4277-a202-933f2f6efb58",
@@ -250,9 +250,9 @@ function loadCfg(){
   return clone(DEFAULTS);
 }
 /* VVB L1/L2/L3 (VVC/uttag) flyttas senare. Även den virtuella gruppen måste undantas. */
-const PAUSED_DEVICE_IDS=new Set(["4096413f-1648-4014-97fc-86aeb7032313","cf3990b1-3f99-4903-8e54-6ee25846254e","aff0bc2f-58de-486b-aed3-b02ccf4a0f3e","c098d905-8ad7-44d9-a928-616d53d46cfa"]);
+const PAUSED_DEVICE_IDS=new Set(["c098d905-8ad7-44d9-a928-616d53d46cfa"]);
 const activeDevices=ds=>Object.fromEntries(Object.entries(ds||{}).filter(([id,d])=>!PAUSED_DEVICE_IDS.has(id)&&!PAUSED_DEVICE_IDS.has(d?.id)));
-function activeCfg(){const c=loadCfg();c.ids.vvb=(Array.isArray(c.ids.vvb)?c.ids.vvb:[]).filter(id=>!PAUSED_DEVICE_IDS.has(id));return c;}
+function activeCfg(){const c=loadCfg();c.ids.vvb=(Array.isArray(c.ids.vvb)?c.ids.vvb:[]).filter(id=>!PAUSED_DEVICE_IDS.has(id)&&!["4096413f-1648-4014-97fc-86aeb7032313","cf3990b1-3f99-4903-8e54-6ee25846254e","aff0bc2f-58de-486b-aed3-b02ccf4a0f3e"].includes(id));return c;}
 let cfg=activeCfg();
 function persist(){try{localStorage.setItem("homeyDash2",JSON.stringify(cfg));}catch(e){}}
 const isCloud=()=>cfg.mode==="cloud";
@@ -458,8 +458,8 @@ async function runFlow(id){
 const EV_NAMES={teslaL1:/^Kombiuttag\s*L1$/i,teslaL2:/^Kombiuttag\s*L2$/i,teslaL3:/^Kombiuttag\s*L3$/i,
   teslaCombined:/^Kombiuttag\s*L1\s*[,/+&-]\s*L2\s*[,/+&-]\s*L3$/i,
   zoeOutlet:/^Vägguttag\s+Fasad\s+ovansida$/i};
-function evDevice(k){const id=cfg.ids[k],d=id&&state.devices[id];if(d&&EV_NAMES[k].test(d.name))return d;
-  return Object.values(state.devices).find(x=>EV_NAMES[k].test(x.name)&&propOf(x)==="235")||null;}
+function evDevice(k){const id=cfg.ids[k],d=id&&state.devices[id];if(d&&EV_NAMES[k].test(d.name.trim()))return d;
+  return Object.values(state.devices).find(x=>EV_NAMES[k].test(x.name.trim())&&propOf(x)==="235")||null;}
 function evDevices(k){if(k==="zoe")return [evDevice("zoeOutlet")];
   const single=evDevice("teslaCombined");if(single)return [single];
   return ["teslaL1","teslaL2","teslaL3"].map(evDevice);}
