@@ -1693,9 +1693,9 @@ async function renderEnergi(){
     h+=`<details class="det" id="det-ford" ${state.detClosed["det-ford"]===false?"open":""} style="margin:12px 0"><summary><h2 style="display:inline;font-size:18px">Fördelning och kostnad per källa</h2></summary><div style="overflow:auto"><table><tr><th>Källa</th><th>kWh</th><th>kr</th><th>kr/kWh</th><th>Andel (${un})</th>${prv?`<th>Förändring (${un})</th>`:""}</tr>`;
     for(const r of rows){
       if(!r.s){h+=`<tr><td>${r.src.name}</td><td colspan="${prv?5:4}" style="color:var(--mut)">Ej konfigurerad</td></tr>`;continue;}
-      const share=tot>0&&r.c[u].v!=null?r.c[u].v/tot*100:null,k=r.c.kwh.v>0&&r.c.kr.v!=null?r.c.kr.v/r.c.kwh.v:null;
-      const d=prv&&r.p&&r.p[u].v?((r.c[u].v-r.p[u].v)/Math.abs(r.p[u].v)*100):null;
-      h+=`<tr><td>${r.src.name}${r.s.derived?" ≈":""}</td><td>${fmt(r.c.kwh.v,0)}</td><td>${fmt(r.c.kr.v,0)}</td><td>${fmt(k,2)}</td><td>${r.src.total?"100 %":fmt(share,0)+" %"}</td>${prv?`<td class="${d>0?"up":"down"}">${d==null?"–":(d>0?"▲ ":"▼ ")+fmt(Math.abs(d),1)+" %"}</td>`:""}</tr>`;
+      const share=tot>0&&r.c[u].v!=null&&r.c[u].missing===0?r.c[u].v/tot*100:null,k=r.c.kwh.v>0&&r.c.kr.v!=null?r.c.kr.v/r.c.kwh.v:null;
+      const d=prv&&r.p&&r.p[u].v&&r.c[u].v!=null&&r.c[u].missing===0&&r.p[u].missing===0?((r.c[u].v-r.p[u].v)/Math.abs(r.p[u].v)*100):null;
+      h+=`<tr><td>${r.src.name}${r.s.derived?" ≈":""}</td><td>${fmt(r.c.kwh.v,0)}</td><td>${fmt(r.c.kr.v,0)}</td><td>${fmt(k,2)}</td><td>${r.src.total?"100 %":share==null?"–":fmt(share,0)+" %"}</td>${prv?`<td class="${d>0?"up":"down"}">${d==null?"–":(d>0?"▲ ":"▼ ")+fmt(Math.abs(d),1)+" %"}</td>`:""}</tr>`;
       const SUBS={hush:[["tvm","Tvättmaskin"],["tkt","Torktumlare"],["tsk","Torkskåp"]],uppv:[["vp","Värmepump"]],elbil:[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]],ovr:[["entre","Entréplatta"],["golv","Golvvärme Uterum"],["trl","Traktor laddning"],["trm","Traktor MV"]]}[r.src.k];
       if(SUBS){
         let sk=0,sr=0,any=false;
@@ -2201,14 +2201,14 @@ function kCard(k,name,S,R,u){
   const pk=R.ps?sumRange(T,"kr",R.ps,R.pe):null,pw=R.ps?sumRange(T,"kwh",R.ps,R.pe):null;
   const sp=bucketize(dayArray(T,eu,R.s,R.len),bsz),main=S[mainKey()];
   const tot=main?sumRange(main,"kwh",R.s,R.e).v:null;
-  const share=k!==mainKey()&&tot>0&&kw.v!=null?fmt(kw.v/tot*100,0)+" % av totalen":"";
+  const share=k!==mainKey()&&tot>0&&kw.v!=null&&kw.missing===0?fmt(kw.v/tot*100,0)+" % av totalen":"";
   const avg=kr.v!=null&&kw.v>0?fmt(kr.v/kw.v,2)+" kr/kWh":"";
-  const col=(v,un,p,est)=>`<div style="min-width:0"><div class="big" style="font-size:24px;white-space:nowrap">${est?"≈ ":""}${fmt(v,0)} <small>${un}</small></div><div class="s" style="font-size:12.5px;min-height:18px;white-space:nowrap" title="${p&&p.v!=null?"Jämförelse: "+fmt(p.v,0)+" "+un:""}">${p&&p.v!=null&&v!=null?delta(v,p.v,""):""}</div></div>`;
+  const col=(v,un,p,est)=>`<div style="min-width:0"><div class="big" style="font-size:24px;white-space:nowrap">${est?"≈ ":""}${fmt(v,0)} <small>${un}</small></div><div class="s" style="font-size:12.5px;min-height:18px;white-space:nowrap" title="${p&&p.v!=null?"Jämförelse: "+fmt(p.v,0)+" "+un:""}">${p&&p.v!=null&&v!=null&&p.missing===0&&(un==="kr"?kr:kw).missing===0?delta(v,p.v,""):""}</div></div>`;
   return `<div class="card kcard" data-card="${k}" tabindex="0" role="button" aria-label="${name}, visa detaljer">
     <div class="top2"><span class="nm">${ic(name)}${name}</span><span class="live">${liveOf(k)}</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${col(kr.v,"kr",pk,T.est)}${col(kw.v,"kWh",pw,false)}</div>
     <div style="margin:4px 0 2px">${spark(sp)}</div>
-    <div class="meta">${avg?`<span>${avg}</span>`:""}${share?`<span>${share}</span>`:""}${T.est?`<span>≈ kr = kWh × timpris när den var igång</span>`:""}${eu==="kwh"&&u==="kr"?`<span>Kronor finns inte för den här källan</span>`:""}${T.calc?`<span>Beräknad fördelning, ej separat mätt${(()=>{const ks=Object.keys(T.kwh||{}).sort();return ks.length?" · historik från "+ks[0]:" · historik saknas ännu";})()}</span>`:""}</div></div>`;
+    <div class="meta">${kw.missing?`<span>Energi: ${kw.n-kw.missing}/${kw.n} dygn</span>`:""}${kr.missing?`<span>Kostnad: ${kr.n-kr.missing}/${kr.n} dygn</span>`:""}${avg?`<span>${avg}</span>`:""}${share?`<span>${share}</span>`:""}${T.est?`<span>≈ kr = kWh × timpris när den var igång</span>`:""}${eu==="kwh"&&u==="kr"?`<span>Kronor finns inte för den här källan</span>`:""}${T.calc?`<span>Beräknad fördelning, ej separat mätt${(()=>{const ks=Object.keys(T.kwh||{}).sort();return ks.length?" · historik från "+ks[0]:" · historik saknas ännu";})()}</span>`:""}</div></div>`;
 }
 /* ---- diagramdefinitioner ---- */
 function monthKeys(n){const t=todayStr();const y=+t.slice(0,4),m=+t.slice(5,7),a=[];for(let i=n-1;i>=0;i--){let mm=m-i,yy=y;while(mm<1){mm+=12;yy--;}a.push(yy+"-"+pad(mm));}return a;}
