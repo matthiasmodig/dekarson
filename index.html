@@ -620,8 +620,8 @@ function sumRange(series,metric,s,e){
   for(let d=s;d<=e;d=addDays(d,1)){n++;const x=series[metric]?.[d];if(!Number.isFinite(x))miss++;else v+=x;}
   return {v:miss===n?null:v,missing:miss,n};
 }
-function dayArray(series,metric,s,len){const a=[];for(let i=0;i<len;i++){const x=series?series[metric][addDays(s,i)]:null;a.push(x==null?null:x);}return a;}
-function bucketize(a,b){const o=[];for(let i=0;i<a.length;i+=b){const sl=a.slice(i,i+b).filter(x=>x!=null);o.push(sl.length?sl.reduce((p,c)=>p+c,0):null);}return o;}
+function dayArray(series,metric,s,len){const a=[];for(let i=0;i<len;i++){const x=series?.[metric]?.[addDays(s,i)];a.push(Number.isFinite(x)?x:null);}return a;}
+function bucketize(a,b){const o=[];for(let i=0;i<a.length;i+=b){const sl=a.slice(i,i+b);o.push(sl.length&&sl.every(Number.isFinite)?sl.reduce((p,c)=>p+c,0):null);}return o;}
 function calcRange(){
   const t=todayStr();let s,e=t;
   switch(state.preset){
@@ -1737,7 +1737,7 @@ async function renderEnergi(){
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>labelDate(addDays(R.s,i*b)));
   if(is235&&R.len===1){try{h+=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);}catch(e){h+=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}}
-  else if(false)h+=`<div class="card" style="margin:14px 0"><h2>${u==="kr"?"Kostnad (kr)":"Förbrukning (kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2>
+  else if(false)h+=`<div class="card" style="margin:14px 0"><h2>${u==="kr"?"Kostnad (kr)":"Förbrukning (kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2><div class="note">Staplar visas endast för intervall med fullständigt mätunderlag.</div>
     <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>labelDate(addDays(R.ps,i*b))):null)}</div>`;
 
   if(is235){
@@ -2577,8 +2577,8 @@ function teslaTiles(){
     ${tileA('data-card="elbil"',"Elbilsladdning","Öppna","", "Tesla och ZOE · uppmätt energi och kostnad")}</div>`;
 }
 function teslaOldTile(){return tileA('data-card="tesla_old"',"Tesla_OLD · historik","782,67","kWh","2026 t.o.m. 4 dec · klicka för historik · ingår inte i totalen");}
-async function viewElbil(R,u){const S=await loadSeries(R.ps&&R.ps<R.s?R.ps:R.s),kwh=x=>sumRange(S[x],"kwh",R.s,R.e).v,kr=x=>sumRange(S[x],"kr",R.s,R.e).v;
-  return `<div class="grid">${[["elbil","ELBIL"],["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>tileA('data-card="'+k+'"',n,fmt(kwh(k),1),"kWh",fmt(kr(k),0)+" kr · klicka för detaljer")).join("")}${teslaOldTile()}</div>`;
+async function viewElbil(R,u){const S=await loadSeries(R.ps&&R.ps<R.s?R.ps:R.s);
+  return '<div class="grid">'+[["elbil","ELBIL"],["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>kCard(k,n,S,R,u)).join("")+teslaOldTile()+'</div><div class="note">Fysisk laddmätning från 5 december 2026. Äldre Tesla_OLD ingår inte i summan.</div>';
 }
 function viewTesla(R,u){return teslaTiles();}
 async function viewTraktor(R,u){
