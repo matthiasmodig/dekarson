@@ -1670,7 +1670,7 @@ async function energyCheckChart(S,days,keys,names){
 }
 async function renderEnergyCheck(){
  const R=calcRange(),keys=["uppv","hush","elbil","ovr"],names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"];
- let h=energiSw()+`<section class="grp"><h2>Energikontroll</h2>${presetBar(R)}<div class="note">${R.s} – ${R.e} · ${R.len} dygn · Ny modell från 2026-12-05. Dagens värden är preliminära.</div></section>`;
+ let h=energiSw()+`<section class="grp"><h2>Energikontroll</h2>${presetBar(R,false)}<div class="note">${R.s} – ${R.e} · ${R.len} dygn · Ny modell från 2026-12-05. Dagens värden är preliminära.</div></section>`;
  const finish=()=>{$("#p-energi").innerHTML=h;const c=$("#cmp");if(c)c.value=state.cmp;};
  if(state.prop!=="235"){h+='<div class="note">Energikontroll med fyra kategorier gäller Dekarsön 235.</div>';finish();return;}
  let S;try{S=await loadSeries(R.s);}catch(e){h+='<div class="warn">Historik kunde inte läsas: '+esc(e.message)+'</div>';finish();return;}
@@ -1682,18 +1682,19 @@ async function renderEnergyCheck(){
  h+='<section class="grp"><h3>Elkostnad – fast och rörlig</h3><div class="grid">'+tile("Total kostnad",fmt(houseCost,2),"kr",priced.length+" av "+days.length+" dygn (idag undantaget)")+tile("Fast avgift",fmt(priced.length?fee:null,2),"kr","370 kr per månadsskifte med underlag")+tile("Rörlig kostnad",fmt(variable,2),"kr","Total minus antagen fast avgift")+tile("Rörligt snittpris",fmt(variable!=null&&houseEnergy>0?variable/houseEnergy:null,2),"kr/kWh","Utan fast avgift")+tile("Totalt snittpris",fmt(houseCost!=null&&houseEnergy>0?houseCost/houseEnergy:null,2),"kr/kWh","Med fast avgift")+'</div><div class="note">Fördelningen antar att husets rapporterade kostnad innehåller 370 kr den första i månaden. Kontrollera mot faktura; avgiften läggs inte till en gång till. '+(!feeOK?"Varning: kostnaden den första understiger avgiften; rörligt pris visas inte.":"")+'</div></section>';
  const completed=days.filter(d=>d>= "2026-12-05"&&d<todayStr());
  const stats=k=>{const ds=completed.filter(d=>Number.isFinite(S[k]?.kwh?.[d])&&Number.isFinite(S[k]?.kr?.[d]));const e=ds.reduce((a,d)=>a+S[k].kwh[d],0),c=ds.reduce((a,d)=>a+S[k].kr[d],0);return {n:ds.length,e:ds.length?e:null,c:ds.length?c:null,avg:e>0?c/e:null};};
- h+='<section class="grp"><h3>Nyckeltal per kategori</h3><div class="grid">'+[["hush","Hushållsström"],["tesla","Tesla"],["zoe","ZOE"]].map(([k,n])=>{const v=stats(k);return tile(n,fmt(v.e,2),"kWh",fmt(v.c,2)+" kr · "+fmt(v.avg,2)+" kr/kWh · "+fmt(v.n?v.e/v.n:null,2)+" kWh/dygn · "+v.n+" kompletta dygn");}).join("")+'</div></section>';
+ h+='<section class="grp"><h3>Nyckeltal per kategori</h3><div class="grid">'+[["uppv","Uppvärmning"],["hush","Hushållsström"],["elbil","ELBIL"],["ovr","Övrigt"],["tesla","Tesla"],["zoe","ZOE"]].map(([k,n])=>{const v=stats(k);return tile(n,fmt(v.e,2),"kWh",fmt(v.c,2)+" kr · "+fmt(v.avg,2)+" kr/kWh · "+fmt(v.n?v.e/v.n:null,2)+" kWh/dygn · "+v.n+" kompletta dygn");}).join("")+'</div></section>';
  const f=(v)=>v==null?"–":fmt(v,3);
  for(const metric of ["kwh","kr"]){
  const unit=metric==="kr"?"kr":"kWh",valid=days.filter(d=>d>="2026-12-05"&&["tibber",...keys].every(k=>Number.isFinite(S[k]?.[metric]?.[d])));
  const total=valid.length?valid.reduce((a,d)=>a+S.tibber[metric][d],0):null;
  const sums=keys.map(k=>valid.length?valid.reduce((a,d)=>a+S[k][metric][d],0):null);
  const sum=valid.length?sums.reduce((a,b)=>a+b,0):null,diff=total==null?null:total-sum;
+ const negative=metric==="kwh"&&valid.some(d=>keys.some(k=>S[k][metric][d]<-0.01));
  const fixed=metric==="kr"?valid.filter(d=>d.endsWith("-01")).length*370:0;
- h+=`<section class="grp"><h3>${metric==="kr"?"Kostnadsbalans":"Energibalans"}</h3><div class="card"><div class="note">${valid.length} av ${days.length} dygn med komplett underlag. Endast gemensamma dygn summeras.</div><table><tr><th>Kategori</th><th>${unit}</th></tr><tr><td>Hela huset</td><td>${f(total)}</td></tr>${names.map((n,i)=>`<tr><td>${n}</td><td>${f(sums[i])}</td></tr>`).join("")}<tr><th>Summerade kategorier</th><th>${f(sum)}</th></tr><tr><th>Avvikelse</th><th>${f(diff)}</th></tr></table><div class="note">${diff==null?"Otillräckligt underlag":Math.abs(diff)<=0.01?"Aritmetisk balans OK":"Avvikelse – kontrollera mätvärden"}${valid.length<days.length?" · Ofullständig period":""}. Hushållsström är en beräknad restpost, inte en oberoende mätning.</div>${metric==="kr"?`<div class="note">Fast avgift enligt inställning: 370 kr/månad. ${fixed} kr för månadsskiften i de kompletta dygnen. Avgiften ingår i husets kostnad och kan ligga i restposten; ingen extra avgift adderas här.</div>`:""}</div></section>`;
+ h+=`<section class="grp"><h3>${metric==="kr"?"Kostnadsbalans":"Energibalans"}</h3><div class="card"><div class="note">${valid.length} av ${days.length} dygn med komplett underlag. Endast gemensamma dygn summeras.</div><table><tr><th>Kategori</th><th>${unit}</th></tr><tr><td>Hela huset</td><td>${f(total)}</td></tr>${names.map((n,i)=>`<tr><td>${n}</td><td>${f(sums[i])}</td></tr>`).join("")}<tr><th>Summerade kategorier</th><th>${f(sum)}</th></tr><tr><th>Avvikelse</th><th>${f(diff)}</th></tr></table><div class="note">${diff==null?"Otillräckligt underlag":negative?"Negativ kategori – kontrollera mätvärden":Math.abs(diff)<=0.01?"Aritmetisk balans OK":"Avvikelse – kontrollera mätvärden"}${valid.length<days.length?" · Ofullständig period":""}. Hushållsström är en beräknad restpost, inte en oberoende mätning.</div>${metric==="kr"?`<div class="note">Fast avgift enligt inställning: 370 kr/månad. ${fixed} kr för månadsskiften i de kompletta dygnen. Avgiften ingår i husets kostnad och kan ligga i restposten; ingen extra avgift adderas här.</div>`:""}</div></section>`;
  }
  h+='<section class="grp"><h3>Dygnskontroll</h3><div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Hus kWh</th><th>Summa kWh</th><th>Diff kWh</th><th>Diff kr</th><th>Status</th></tr>';
- for(const d of days.slice().reverse()){const v=["tibber",...keys].map(k=>S[k]?.kwh?.[d]),c=["tibber",...keys].map(k=>S[k]?.kr?.[d]),ok=d>="2026-12-05"&&v.every(Number.isFinite),ck=d>="2026-12-05"&&c.every(Number.isFinite),sum=ok?v.slice(1).reduce((a,b)=>a+b,0):null,df=ok?v[0]-sum:null,dc=ck?c[0]-c.slice(1).reduce((a,b)=>a+b,0):null;h+=`<tr><td>${d}</td><td>${f(v[0])}</td><td>${f(sum)}</td><td>${f(df)}</td><td>${f(dc)}</td><td>${d<"2026-12-05"?"Äldre modell":!ok||!ck?"Saknar underlag":Math.abs(df)>0.01||Math.abs(dc)>0.01?"Avvikelse":d===todayStr()?"Preliminärt":"Balans OK"}</td></tr>`;}
+ for(const d of days.slice().reverse()){const v=["tibber",...keys].map(k=>S[k]?.kwh?.[d]),c=["tibber",...keys].map(k=>S[k]?.kr?.[d]),ok=d>="2026-12-05"&&v.every(Number.isFinite),ck=d>="2026-12-05"&&c.every(Number.isFinite),sum=ok?v.slice(1).reduce((a,b)=>a+b,0):null,df=ok?v[0]-sum:null,dc=ck?c[0]-c.slice(1).reduce((a,b)=>a+b,0):null;h+=`<tr><td>${d}</td><td>${f(v[0])}</td><td>${f(sum)}</td><td>${f(df)}</td><td>${f(dc)}</td><td>${d<"2026-12-05"?"Äldre modell":!ok||!ck?"Saknar underlag":v.slice(1).some(x=>x< -0.01)?"Negativ kategori":Math.abs(df)>0.01||Math.abs(dc)>0.01?"Avvikelse":d===todayStr()?"Preliminärt":"Balans OK"}</td></tr>`;}
  h+='</table></div></section>';finish();
 }
 async function renderEnergi(){
@@ -2444,11 +2445,11 @@ function chartBlock(title,T,R,u,opts={}){
   return {cur,prv,html:`<div class="card" style="margin:14px 0"><h2>${title} ${u==="kr"?"(kr)":"(kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2>
     <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>labelDate(addDays(R.ps,i*b))):null)}</div>`};
 }
-function presetBar(R){
+function presetBar(R,compare=true){
   const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
   let h=`<div class="bar">${presets.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}</div>`;
   if(state.preset==="valfri")h+=`<div class="bar"><label>Från <input type="date" id="from" value="${state.from||R.s}"></label><label>Till <input type="date" id="to" value="${state.to||R.e}"></label></div>`;
-  h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period (lika lång)</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
+  if(compare)h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period (lika lång)</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
   return h;
 }
 function kpiRow(cur,prv,u,extra){
