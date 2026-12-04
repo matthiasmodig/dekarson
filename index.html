@@ -3252,7 +3252,7 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
+const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
 function navIcons(){document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="kameror"&&!CAMERAS_ON)t="oversikt";
