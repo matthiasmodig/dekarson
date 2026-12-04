@@ -1644,6 +1644,20 @@ function catPowerHtml(){
     tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor, entréplatta och golvvärme", "hero")+
     `<div class="note" style="margin:-6px 0 12px">Kontroll: Hela huset − (Hushållsström + Uppvärmning + ELBIL + Övrigt) = ${c.diff==null?"–":fmt(c.diff,0)+" W"}. Saknad mätare visas som – och räknas inte som noll.</div>`,4);
 }
+async function energyCheckChart(S,days,keys,names){
+ const temp={};let source="Utomhussensor";
+ for(const [id,cap,label] of [[cfg.ids.ute,"measure_temperature","Utomhussensor"],[cfg.ids.nibe,"capability_0","NIBE utetemperatur"]]){
+ if(!id)continue;try{const m=await fetchMerged(id,cap,days[0],entries=>{const a={},n={};for(const e of entries){if(!Number.isFinite(e.v))continue;const d=new Date(e.t).toISOString().slice(0,10);a[d]=(a[d]||0)+e.v;n[d]=(n[d]||0)+1;}return Object.fromEntries(Object.keys(a).map(d=>[d,a[d]/n[d]]));});if(days.some(d=>Number.isFinite(m[d]))){Object.assign(temp,m);source=label;break;}}catch(e){}
+ }
+ const colors=["#e69a40","#4d8bd6","#269b68","#9299a3"],W=Math.max(700,days.length*27+110),H=290,L=52,R=55,T=22,B=48,bw=(W-L-R)/days.length;
+ const vals=days.map(d=>keys.map(k=>S[k]?.kwh?.[d])),ok=vals.map((v,i)=>days[i]>="2026-12-05"&&v.every(x=>Number.isFinite(x)&&x>=0));
+ const max=Math.max(1,...vals.map((v,i)=>ok[i]?v.reduce((a,b)=>a+b,0):0)),ts=days.map(d=>temp[d]).filter(Number.isFinite),lo=Math.min(-5,...ts),hi=Math.max(5,...ts),y=v=>H-B-v/max*(H-B-T),yt=v=>H-B-(v-lo)/(hi-lo)*(H-B-T),x=i=>L+(i+.5)*bw;
+ let g="";for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,0)}</text><text x="${W-R+6}" y="${yy+4}">${fmt(lo+(hi-lo)*i/4,0)}°</text>`;}
+ let seg=[];const flush=()=>{if(seg.length>1)g+=`<polyline points="${seg.join(" ")}" fill="none" stroke="#dc5757" stroke-width="2.5"/>`;seg=[];};
+ days.forEach((d,i)=>{let a=0;if(ok[i])vals[i].forEach((v,j)=>{g+=`<rect x="${x(i)-bw*.32}" y="${y(a+v)}" width="${bw*.64}" height="${y(a)-y(a+v)}" fill="${colors[j]}"><title>${d} · ${names[j]}: ${fmt(v,2)} kWh</title></rect>`;a+=v;});else g+=`<text x="${x(i)}" y="${H-B-5}" text-anchor="middle">–</text>`;if(Number.isFinite(temp[d]))seg.push(x(i)+","+yt(temp[d]));else flush();if(i%Math.max(1,Math.ceil(days.length/24))===0)g+=`<text x="${x(i)}" y="${H-B+17}" text-anchor="middle">${d.slice(5)}</text>`;});flush();
+ days.forEach((d,i)=>{if(Number.isFinite(temp[d]))g+=`<circle cx="${x(i)}" cy="${yt(temp[d])}" r="3" fill="#dc5757"><title>${d}: ${fmt(temp[d],1)} °C</title></circle>`;});
+ return `<section class="grp"><h3>Förbrukning per dygn och utetemperatur</h3><div class="card"><div class="bar">${names.map((n,i)=>`<span style="color:${colors[i]}">■ ${n}</span>`).join("")}<span style="color:#dc5757">● Utetemperatur (°C)</span></div><div style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${W}px;color:var(--mut);font-size:11px" fill="currentColor"><text x="8" y="12">kWh</text>${g}</svg></div><div class="note">Temperatur: ${source}, medel av tillgängliga loggvärden per UTC-dygn. Saknade eller negativa energivärden visas som streck. ${ts.length?ts.length+" av "+days.length+" dygn med temperatur.":"Temperaturhistorik saknas."}</div></div></section>`;
+}
 async function renderEnergyCheck(){
  const R=calcRange(),keys=["uppv","hush","elbil","ovr"],names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"];
  let h=energiSw()+`<section class="grp"><h2>Energikontroll</h2>${presetBar(R)}<div class="note">${R.s} – ${R.e} · ${R.len} dygn · Ny modell från 2026-12-05. Dagens värden är preliminära.</div></section>`;
@@ -1651,6 +1665,7 @@ async function renderEnergyCheck(){
  if(state.prop!=="235"){h+='<div class="note">Energikontroll med fyra kategorier gäller Dekarsön 235.</div>';finish();return;}
  let S;try{S=await loadSeries(R.s);}catch(e){h+='<div class="warn">Historik kunde inte läsas: '+esc(e.message)+'</div>';finish();return;}
  const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
+ if(days.length<=366)h+=await energyCheckChart(S,days,keys,names);
  const f=(v)=>v==null?"–":fmt(v,3);
  for(const metric of ["kwh","kr"]){
  const unit=metric==="kr"?"kr":"kWh",valid=days.filter(d=>d>="2026-12-05"&&["tibber",...keys].every(k=>Number.isFinite(S[k]?.[metric]?.[d])));
