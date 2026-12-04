@@ -482,7 +482,8 @@ async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
   for(const [k,v] of [["tesla",x],["zoe",z]]){S[k]=v;evCostFromTibber(v,S.tibber);}
   S.elbil=seriesAdd([S.tesla,S.zoe]);
   /* Traktor är del av Övrigt och får inte adderas separat i huvudsummeringen. */
-  S.ovr=seriesAdd([S.entre,S.golv,S.trl,S.trm])||S.ovr;
+  const baseOvr=S.ovr||seriesAdd([S.entre,S.golv]);
+  S.ovr=seriesAdd([baseOvr,S.trl,S.trm]);
   const T=S.tibber,U=S.uppv,E=S.elbil,O=S.ovr;
   if(T&&U&&E&&O){S.hush={kwh:{},kr:{},derived:true};
     for(const metric of ["kwh","kr"]){for(const d of Object.keys(T[metric]||{})){const vals=[T,U,E,O].map(v=>v[metric]?.[d]);
