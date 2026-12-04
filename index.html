@@ -464,7 +464,7 @@ function evDevices(k){if(k==="zoe")return [evDevice("zoeOutlet")];
   const single=evDevice("teslaCombined");if(single)return [single];
   return ["teslaL1","teslaL2","teslaL3"].map(evDevice);}
 function evPower(k){const ds=evDevices(k),p=ds.map(d=>capVal(d,"measure_power"));
-  return ds.every(Boolean)&&p.every(Number.isFinite)?p.reduce((a,b)=>a+b,0):null;}
+  return ds.every(Boolean)&&p.every(Number.isFinite)?p.reduce((a,b)=>a+Math.max(0,b),0):null;}
 function seriesAdd(items){if(!items.length||items.some(x=>!x))return null;
   const out={kwh:{},kr:{},comp:true,est:items.some(x=>x.est)};
   for(const metric of ["kwh","kr"]){const dates=new Set(items.flatMap(x=>Object.keys(x[metric]||{})));
@@ -853,7 +853,7 @@ function tempBar(){
   const dv=id=>state.devices[id],lk=dv(cfg.ids.ytterdorr);
   const sw=(id,n)=>{const d=dv(id);if(!d||!hasOnoff(d))return "";const on=!!capVal(d,"onoff");return `<span data-onoff="${esc(id)}" data-nm="${n}" tabindex="0" role="button" title="Visa och styr" style="cursor:pointer;white-space:nowrap"><span class="dot ${on?"on":""}"></span> ${n} <b>${on?"På":"Av"}</b></span>`;};
   const lkp=lk?(()=>{const ok=!!capVal(lk,"locked");return `<span data-status="locks" tabindex="0" role="button" title="Lås eller lås upp" style="cursor:pointer;white-space:nowrap"><span class="dot ${ok?"ok":"bad"}"></span> Ytterdörr <b style="color:var(--${ok?"good":"bad"})">${ok?"Låst":"OLÅST"}</b></span>`;})():"";
-  const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=capVal(tz,"measure_charge_power"),soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
+  const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
   const rest=[lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp].filter(Boolean);
   return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:18px;font-size:14px">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
 function calModalHtml(){
@@ -990,7 +990,7 @@ function heatCards(){
   const t=(id,n)=>{const d=dv(id);return d&&hasOnoff(d)?onoffTile(d,n,n,sub(d),"",true):"";};
   const tr_=(id,n,k)=>{const d0=dv(id);if(!d0||!hasOnoff(d0))return "";const x=trSplit(),w=k==="l"?x.l:x.m,d={...d0,capabilitiesObj:{...d0.capabilitiesObj,measure_power:{...(d0.capabilitiesObj.measure_power||{}),value:w}}};return onoffTile(d,n,n,trSub(k,true),"",true);};
   const r1=t(state.devices[cfg.ids.entre]?cfg.ids.entre:cfg.ids.floor,"Entréplatta");
-  const tz=dv(cfg.ids.tesla),teslaT=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=capVal(tz,"measure_charge_power"),soc=capVal(tz,"measure_soc_level"),mn=capVal(tz,"measure_time_to_full_charge")??capVal(tz,"measure_charge_minutes_to_full");
+  const tz=dv(cfg.ids.tesla),teslaT=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level"),mn=capVal(tz,"measure_time_to_full_charge")??capVal(tz,"measure_charge_minutes_to_full");
     return tileA('data-goto="status"',"Tesla",ch?"Laddar":"Laddar inte","",(ch&&kw!=null?fmt(kw,1)+" kW · ":"")+(soc!=null?fmt(soc,0)+" % batteri":"")+(ch&&mn?" · "+fmt(mn,0)+" min kvar":""));})():"";
   const gp=gPortList().map(p=>{const st=p.open===true?"Öppen":p.open===false?"Stängd":"Okänd",c=p.open===true?"var(--bad)":p.open===false?"var(--good)":"var(--mut)";
     return `<div class="card tile" data-gport="${esc(p.d.id)}" data-nm="${esc("Garageport "+p.k)}" tabindex="0" role="button" title="Visa när porten aktiverats" style="cursor:pointer"><div class="l"><span class="dot" style="background:${c}"></span> ${ic("Garageport")}Garageport ${p.k}<button class="btn sm" data-act="garageport" data-dev="${esc(p.d.id)}" data-nm="${esc("Garageport "+p.k)}" style="float:right;padding:0 8px;min-height:24px;font-size:12px" title="Öppna eller stänga porten">Aktivera</button></div><div class="v" style="color:${c}">${st}</div><div class="s">Klicka för aktiveringshistorik</div></div>`;}).join("");
@@ -2505,7 +2505,7 @@ function teslaTiles(){
   return `<div class="grid">${ts("measure_soc_level","Batteri",fmt(soc,0),"%",on?"Laddar just nu":"Laddar inte","hero")}
     ${ts("measure_soc_range_estimated","Räckvidd",fmt(capVal(t,"measure_soc_range_estimated"),0),"km","Uppskattad")}
     ${ts("measure_charge_limit_soc","Laddgräns",fmt(capVal(t,"measure_charge_limit_soc"),0),"%","Inställd gräns")}
-    ${ts("measure_charge_energy_added","Tillförd energi senaste laddning",fmt(capVal(t,"measure_charge_energy_added"),1),"kWh","")}
+    
     ${ts("measure_climate_temperature_out|measure_climate_temperature_in","Temperatur ute / inne",fmt(capVal(t,"measure_climate_temperature_out"),1)+" / "+fmt(capVal(t,"measure_climate_temperature_in"),1),"°C","")}
     ${ts("meter_car_odo","Vägmätare",fmt(capVal(t,"meter_car_odo"),0),"km","")}
     ${tileA('data-card="elbil"',"Elbilsladdning","Öppna","", "Tesla och ZOE · uppmätt energi och kostnad")}</div>`;
@@ -2722,7 +2722,7 @@ function renderHus(){
   // helhus och bil
   {const e=liveEnergy(),w=e.w,big=w!=null?(w>=1000?fmt(w/1000,2):fmt(w,0)):"–",un=w!=null&&w>=1000?"kW":"W";
     g+=`<g data-nowmodal="1" tabindex="0" role="button" aria-label="Hela huset ${big} ${un}, visa förbrukare" style="cursor:pointer"><rect x="30" y="40" width="330" height="150" rx="12" fill="var(--soft)" stroke="var(--ink)" stroke-width="3"/><text x="195" y="82" text-anchor="middle" style="font-size:22px;fill:var(--ink)">Hela huset nu</text><text x="195" y="146" text-anchor="middle" style="font-size:56px;font-weight:700;fill:var(--ink)">${big} <tspan style="font-size:26px;font-weight:500">${un}</tspan></text>${(()=>{const ph=husPhases(),fu=Number(cfg.fuse)||20;return ph.length?`<text x="195" y="178" text-anchor="middle" style="font-size:16px;fill:var(--mut)">${ph.map(([n,a])=>`${n} <tspan style="font-weight:700;fill:${a/fu>.85?"var(--bad)":"var(--ink)"}">${fmt(a,1)} A</tspan>`).join("  ·  ")}</text>`:`<text x="195" y="176" text-anchor="middle" style="font-size:16px;fill:var(--mut)">Tryck för förbrukare</text>`;})()}</g>`;}
-  {const t=state.devices[cfg.ids.tesla];if(t){const ch=capVal(t,"charging_on")===true,kw=capVal(t,"measure_charge_power"),soc=capVal(t,"measure_soc_level"),cx=207,y0=852,body=ch?"hsl(140 60% 45%)":"var(--soft)";
+  {const t=state.devices[cfg.ids.tesla];if(t){const ch=capVal(t,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(t,"measure_soc_level"),cx=207,y0=852,body=ch?"hsl(140 60% 45%)":"var(--soft)";
     g+=`<g data-card="tesla" tabindex="0" role="button" aria-label="Tesla ${ch?"laddar":"laddar inte"}${soc!=null?", "+Math.round(soc)+" %":""}" style="cursor:pointer"><rect x="${cx-130}" y="${y0+14}" width="260" height="46" rx="20" fill="${body}" stroke="var(--ink)" stroke-width="4"/><path d="M${cx-78} ${y0+14} Q${cx-52} ${y0-16} ${cx-14} ${y0-16} L${cx+30} ${y0-16} Q${cx+66} ${y0-14} ${cx+84} ${y0+14}Z" fill="${body}" stroke="var(--ink)" stroke-width="4"/><circle cx="${cx-76}" cy="${y0+62}" r="17" fill="var(--ink)"/><circle cx="${cx+76}" cy="${y0+62}" r="17" fill="var(--ink)"/>${ch?`<path d="M${cx+4} ${y0+18} l-14 18 h12 l-5 16 l18 -22 h-12z" fill="#fff" stroke="var(--ink)" stroke-width="1.5"/>`:""}<text x="${cx}" y="${y0+110}" text-anchor="middle" style="font-size:19px;font-weight:700;fill:var(--ink)">Tesla · ${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}${soc!=null?" · "+fmt(soc,0)+" %":""}</text></g>`;}}
   // ytterdörr och väderstreck
   const door=state.devices[cfg.ids.ytterdorr],lk=door&&capVal(door,"locked");
