@@ -1906,6 +1906,41 @@ function energyAnalysisChart(periods,names,colors){
   return `<div class="legend" style="flex-wrap:wrap">${legend.join("")}</div><div style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${W}px" role="img" aria-label="Elförbrukning per period och utetemperatur">${chart}</svg></div><div class="note" id="${id}">Tryck på diagrammet för att se periodens värden.</div>`;
 }
 
+
+function energyClimateIndex(rows,base){
+  const valid=rows.filter(r=>!r.bad&&!r.legacy&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
+  const energy=valid.reduce((a,r)=>a+r.vals[0],0),minutes=valid.reduce((a,r)=>a+r.m,0);
+  const degrees=valid.reduce((a,r)=>a+Math.max(0,base-r.out)*r.m/1440,0);
+  return {energy:valid.length?energy:null,minutes,degrees:valid.length?degrees:null,ratio:degrees>0?energy/degrees:null,count:valid.length};
+}
+function energyPriceExposure(rows){
+  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&r.m>0);
+  if(!valid.length)return null;
+  const rates=valid.map(r=>r.rate).sort((a,b)=>a-b),high=rates[Math.floor((rates.length-1)*.75)],low=rates[Math.floor((rates.length-1)*.25)];
+  const total=valid.reduce((a,r)=>a+r.e,0),cost=valid.reduce((a,r)=>a+r.e*r.rate,0),minutes=valid.reduce((a,r)=>a+r.m,0);
+  const expensive=high>low?valid.filter(r=>r.rate>=high).reduce((a,r)=>a+r.e,0):null;
+  const night=valid.filter(r=>{const h=Number(energyLocalTime.formatToParts(Date.parse(r.t)).find(p=>p.type==="hour")?.value);return h>=1&&h<5;});
+  const nm=night.reduce((a,r)=>a+r.m,0),ne=night.reduce((a,r)=>a+r.e,0);
+  return {total,cost,minutes,high,expensiveShare:total>0&&expensive!=null?100*expensive/total:null,nightPower:nm>0?ne/(nm/60)*1000:null,nightMinutes:nm};
+}
+function energyInsightsHtml(selected,prev,is235,dailyMode){
+  const raw=state.eaDegreeBase,base=Number.isFinite(raw)&&raw>=0&&raw<=30?raw:17,cur=energyClimateIndex(selected,base),old=energyClimateIndex(prev,base);
+  const change=cur.ratio!=null&&old.ratio>0?100*(cur.ratio/old.ratio-1):null;
+  let h='<section class="grp"><h3>Temperaturkorrigerad uppföljning</h3><div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+base+'"> °C</label></div><div class="grid">'+
+    tile(is235?"Uppvärmning":"Luftvärmepump",fmt(cur.energy,2),"kWh","Matchad energi och utetemperatur")+
+    tile("Graddagar",fmt(cur.degrees,2),"","Referens "+fmt(base,1)+" °C")+
+    tile("Energi per graddag",fmt(cur.ratio,2),"kWh/GD","Jämförelse: "+fmt(old.ratio,2)+" kWh/GD")+
+    tile("Förändring per graddag",fmt(change,1),"%","Endast matchat underlag")+'</div><div class="note">'+fmt(cur.minutes/60,1)+' mättimmar i vald period · '+fmt(old.minutes/60,1)+' h i jämförelsen. Graddagar uppskattas från registrerade temperaturmedel; måttet är en indikator, inte en fullständig vädernormalisering.</div></section>';
+  if(!dailyMode){const p=energyPriceExposure(selected);
+    h+='<section class="grp"><h3>Elpris och nattförbrukning</h3><div class="grid">'+
+    tile("Viktat rörligt elpris",fmt(p&&p.total>0?p.cost/p.total:null,2),"kr/kWh","Endast prissatta intervall")+
+    tile("Andel i dyrare intervall",fmt(p?.expensiveShare,1),"%","Prisgräns: "+fmt(p?.high,2)+" kr/kWh")+
+    tile("Nattmedeleffekt",fmt(p?.nightPower,0),"W","01–05 · "+fmt((p?.nightMinutes||0)/60,1)+" h mättid")+
+    tile("Prissatt mättid",fmt((p?.minutes||0)/60,1),"h","Vald period")+'</div><div class="note">Dyrare intervall definieras med övre kvartilen i observerade priser; nattmedel är faktisk förbrukning inklusive värme och laddning, inte ren standbylast.</div></section>';
+  }else h+='<div class="note">Välj timme eller kvart inom den detaljerade historiken för att analysera prisexponering och nattmedeleffekt.</div>';
+  return h;
+}
+
 async function renderEnergyCheck(){
   const run=++energyDrawRun,R=calcRange(),prop=state.prop,is235=prop==="235",now=Date.now(),today=stockholmDay(new Date(now));
   const ids={"235":"d54eb778-ab2a-4087-88b4-c8a42ec8c57d","236":"7f433798-72cd-49e0-886d-bbc619644106"};
@@ -2042,6 +2077,7 @@ async function renderEnergyCheck(){
   const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
+  h+=energyInsightsHtml(selected,prev,is235,dailyMode);
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
@@ -3965,6 +4001,7 @@ document.addEventListener("change",async e=>{
     if(t.id==="sensfrom"||t.id==="sensto"){state[t.id==="sensfrom"?"sensFrom":"sensTo"]=t.value;await renderModal();return;}
     if(t.dataset&&t.dataset.plan){cfg.plan=cfg.plan||{};cfg.plan[t.dataset.plan]=t.value;if(t.dataset.plan==="to"||t.dataset.plan==="from"){const sl=planSlots();if(cfg.plan.from&&cfg.plan.to&&cfg.plan.from>cfg.plan.to){if(t.dataset.plan==="from")cfg.plan.to=sl[sl.length-1].k;else cfg.plan.from=sl[0].k;}}persist();draw();return;}
     if(t.dataset.eagroup!=null){state.eaGroups??={};state.eaGroups[state.prop]??={};state.eaGroups[state.prop][t.dataset.eagroup]=t.checked;draw();return;}
+    if(t.id==="eaDegreeBase"){const n=Number(t.value);if(t.value!==""&&Number.isFinite(n)&&n>=0&&n<=30)state.eaDegreeBase=n;draw();return;}
     if(t.id==="eaTemperature"){state.eaTemperature=t.checked;draw();return;}
     if(t.id==="mobileNav"){showTab(t.value);return;}
     if(t.id==="styrSearch"){state.styrSearch=t.value;draw();return;}
