@@ -1967,7 +1967,7 @@ async function renderEnergyCheck(){
       })
     };
   });
-  const feeRaw=cfg.fixedFee236,feeMonthly=is235?MONTHLY_FIXED_FEE_235:feeRaw!=null&&String(feeRaw).trim()!==""&&Number.isFinite(Number(feeRaw))&&Number(feeRaw)>=0?Number(feeRaw):null;
+  const feeMonthly=MONTHLY_FIXED_FEE_235; // 235 och 236 har samma fasta månadsavgift enligt ägarens beslut.
   let feeMonths=0;
   for(let day=R.s.slice(0,7)+"-01";day<=R.e&&day<=today;day=addDays(day,32).slice(0,7)+"-01")if(day>=R.s)feeMonths++;
   const fees=feeMonthly==null?null:feeMonthly*feeMonths;
@@ -1994,7 +1994,7 @@ async function renderEnergyCheck(){
     ${dailyMode&&start<ENERGY_HISTORY_START?`<div class="note">Äldre historik visar totalenergi och tillgänglig utetemperatur. ${is235?"":"Historisk totalenergi för 236 uppskattas från skillnaden mellan Homeys dygnsavläsningar."}</div>`:""}
   </section>`;
   h+=`<section class="grp"><h3>Fasta avgifter</h3><div class="grid">
-    ${tile("Fast månadsavgift",fmt(feeMonthly,2),"kr",feeMonthly==null?"Ej verifierad för 236":"Dekarsön "+prop)}
+    ${tile("Fast månadsavgift",fmt(feeMonthly,2),"kr","Dekarsön "+prop)}
     ${tile("Avgifter i vald period",fmt(fees,2),"kr",feeMonths+" månadsstarter i perioden")}
     ${tile("Registrerad kostnad inkl. avgift",fmt(priced.length&&fees!=null?sum(priced,"cost")+fees:null,2),"kr","Kostnad för prissatta mätminuter plus fasta avgifter")}
   </div><div class="note">Avgiften bokförs den första i månaden.</div></section>`;
@@ -3405,7 +3405,7 @@ function renderAdmin(){
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
     <label class="adm-l">Google Kalender, hemlig iCal-adress (Google Kalender → Inställningar → din kalender → Hemlig adress i iCal-format). Visas på Översikt, kräver molnläget och uppdaterad worker.<input type="text" data-cfg="calUrl" value="${esc(cfg.calUrl||"")}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
-    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><label class="adm-l">Fast månadsavgift 236 (kr, endast Energianalys)<input type="number" min="0" step="0.01" data-cfg="fixedFee236" value="${esc(cfg.fixedFee236??"")}" placeholder="Ej verifierad"></label><div class="note">235 använder samma 370 kr som befintlig Homey-modell. Avgiften för 236 måste bekräftas.</div></div>
+    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><div class="note">Fast månadsavgift: ${fmt(MONTHLY_FIXED_FEE_235,0)} kr per fastighet (235 och 236), bokförs den första i månaden.</div></div>
   <div class="card"><h2>Fastigheter</h2><div class="note" style="margin:0 0 8px">Rum som hör till Dekarsön 236. Allt annat räknas som 235.</div>
     ${zones.map(z=>`<label class="stat" style="cursor:pointer"><span>${esc(z.name)}</span><input type="checkbox" data-z236="${z.id}" ${cfg.zones236.includes(z.id)?"checked":""}></label>`).join("")||`<div class="note">Rum hämtas när du är ansluten.</div>`}</div>
   <div class="card"><h2>Statusrutor</h2>${Object.keys(stNames).map(k=>`<label class="stat" style="cursor:pointer"><span>${stNames[k]}</span><input type="checkbox" data-st="${k}" ${st[k]?"checked":""}></label>`).join("")}
