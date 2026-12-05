@@ -3162,7 +3162,7 @@ async function refresh(opts={}){
     setStatus("Fel",true);
   }finally{busy=false;}
 }
-let hpTab="Översikt",hpFilter="";
+let hpTab="Översikt",hpFilter="",hpPeriod="day",hpParam="8";
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
  const v=id=>Object.values(state.vars?.v||{}).find(x=>x.id===id)?.value;
@@ -3182,11 +3182,26 @@ async function renderHeatPump(){
  h+='<section class="grp"><h3>Ackumulerade räknare</h3><div class="note">NIBE:s interna fördelning, inte extra elförbrukning. Periodvärden kräver historik. Räknarnas starttid kan skilja sig.</div><div class="grid">'+card("El kompressor totalt",sum(val("25137"),val("25138")),"kWh","NIBE")+card("El tillsats totalt",sum(val("25141"),val("25142")),"kWh","NIBE")+card("Gångtid per start",ratio(val("1961")==null?null:val("1961")*60,val("1959")),"min","Ackumulerat")+ '</div></section>';
  }
  if(hpTab==="Effektivitet"){const ratio=(a,b)=>a!=null&&b!=null&&b>0?a/b:null, sum=(a,b)=>a!=null&&b!=null?a+b:null;h+='<section class="grp"><h3>Effektivitet – ackumulerade NIBE-räknare</h3><div class="note">Indikativa kvoter. Räknarnas starttid måste överensstämma. Period-COP kräver historik. NIBE-el ingår inte i husets energisumma.</div><div class="grid">'+card("COP värme kompressor",ratio(val("27378"),val("25137")),"","NIBE")+card("COP varmvatten kompressor",ratio(val("27379"),val("25138")),"","NIBE")+card("COP värme inklusive tillsats",ratio(val("27382"),sum(val("25137"),val("25141"))),"","NIBE")+card("COP varmvatten inklusive tillsats",ratio(val("27383"),sum(val("25138"),val("25142"))),"","NIBE")+card("COP totalt NIBE",ratio(val("28392"),val("28393")),"","NIBE")+'</div></section>';}
- else if(hpTab==="Historik")h+='<div class="note">Historik och periodval byggs i block 4. Inga historiska värden uppskattas.</div>';
+ else if(hpTab==="Historik"){
+ let rows=[];try{rows=JSON.parse(v("f8376b64-c27d-4017-879c-5704a164b14d")||"[]");}catch{}
+ const periods=[["day","Heldag"],["week","Vecka"],["month","Månad"],["year","Helår"]];
+ const params=[["8","Framledning"],["10","Returledning"],["4","Utetemperatur"],["13","Köldbärare in"],["14","Köldbärare ut"],["5927","Kompressorfrekvens"],["24982","Termisk effekt"],["w","Tillförd effekt"],["cop","Momentan COP"]];
+ const dateKey=t=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t));
+ const today=dateKey(Date.now()),start=new Date(today+"T12:00:00Z");
+ if(hpPeriod==="week")start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
+ if(hpPeriod==="month")start.setUTCDate(1);
+ if(hpPeriod==="year")start.setUTCMonth(0,1);
+ const first=start.toISOString().slice(0,10),buckets={};
+ for(const r of rows){const day=dateKey(r.t);if(day<first||day>today)continue;let key=day;if(hpPeriod==="day")key=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit"}).format(new Date(r.t));if(hpPeriod==="year"){const dt=new Date(day+"T12:00:00Z");dt.setUTCDate(dt.getUTCDate()-((dt.getUTCDay()+6)%7));key=dt.toISOString().slice(0,10);}const x=hpParam==="w"?r.w:hpParam==="cop"?r.cop:r.v?.[hpParam];if(Number.isFinite(x))(buckets[key]??=[]).push(x);}
+ const keys=Object.keys(buckets).sort(),values=keys.map(k=>buckets[k].reduce((a,b)=>a+b,0)/buckets[k].length),all=Object.values(buckets).flat();
+ h+='<section class="grp"><h3>Historik</h3><div class="seg">'+periods.map(([k,l])=>'<button data-hpperiod="'+k+'" aria-pressed="'+(hpPeriod===k)+'">'+l+'</button>').join("")+'</div><select id="hpParam">'+params.map(([k,l])=>'<option value="'+k+'" '+(hpParam===k?"selected":"")+'>'+l+'</option>').join("")+'</select><div class="note">Testhistorik: timvisa ögonblicksvärden, högst 48 timmar. Dygns- och veckovärden är medel av tillgängliga stickprov, inte fullständiga periodmedel. '+all.length+' mätpunkter.</div>';
+ if(all.length){const unit=hpParam==="w"?"W":hpParam==="cop"?"":point(hpParam)?.unit||"";h+='<div class="grid">'+card("Min",Math.min(...all),unit,"Stickprov")+card("Max",Math.max(...all),unit,"Stickprov")+card("Medel",all.reduce((a,b)=>a+b,0)/all.length,unit,"Stickprov")+'</div>';h+='<table><thead><tr><th>Period</th><th>Värde</th><th>Antal</th></tr></thead><tbody>'+keys.map((k,i)=>'<tr><td>'+esc(k)+'</td><td>'+fmt(values[i],2)+' '+esc(unit)+'</td><td>'+buckets[k].length+'</td></tr>').join("")+'</tbody></table>';}else h+='<div class="note">Inga sparade mätvärden för vald period.</div>';
+ h+='</section>';
+ }
  else {const items=hpTab==="Alla parametrar"? (d?.points||[]).map(p=>[String(p.id),Object.values(groups).flat().find(x=>x[0]===String(p.id))?.[1]||p.name||"Parameter "+p.id]).filter(([id,label])=>(id+" "+label).toLowerCase().includes(hpFilter.toLowerCase())):groups[hpTab]||[];
  if(hpTab==="Alla parametrar")h+='<div class="note">Mottagna parametrar: '+(d?.points?.length||0)+'</div><input id="hpFilter" placeholder="Sök parameter eller ID" value="'+esc(hpFilter)+'">';
  h+='<section class="grp"><h3>'+esc(hpTab)+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);return fresh&&typeof p?.display==="string"&&p.display?tile(esc(label),esc(p.display),"",esc("Mätt: "+time(p.timestamp))):card(label,val(id),p?.unit||"","Mätt: "+time(p?.timestamp));}).join("")+'</div></section>';}
- el.innerHTML=h;const input=el.querySelector("#hpFilter");if(input)input.onchange=()=>{hpFilter=input.value;renderHeatPump();};el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});
+ el.innerHTML=h;el.querySelectorAll("[data-hpperiod]").forEach(b=>b.onclick=()=>{hpPeriod=b.dataset.hpperiod;renderHeatPump();});const param=el.querySelector("#hpParam");if(param)param.onchange=()=>{hpParam=param.value;renderHeatPump();};const input=el.querySelector("#hpFilter");if(input)input.onchange=()=>{hpFilter=input.value;renderHeatPump();};el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});
 }
 
 async function draw(){
