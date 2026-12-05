@@ -1634,7 +1634,7 @@ function catPower(){
   const upp=num(homeyVar(I.uppW))??wOf(I.uppv),tes=evPower("tesla"),zoe=evPower("zoe"),elbil=tes!=null&&zoe!=null?tes+zoe:null;
   const sp=trSplit(),base=num(homeyVar(I.ovrW))??wOf(I.entre);
   const ov=base!=null&&sp.l!=null&&sp.m!=null?base+sp.l+sp.m:null,known=[upp,elbil,ov];
-  let rest=null,flag=false;if(hus!=null&&known.every(x=>x!=null)){rest=hus-known.reduce((a,b)=>a+b,0);if(rest<0){if(rest>=-50)rest=0;else flag=true;}}
+  let rest=null,flag=false;if(hus!=null&&known.every(x=>x!=null)){rest=hus-known.reduce((a,b)=>a+b,0);if(rest<0){if(rest>=-50)rest=0;else{flag=true;rest=null;}}}
   const sum=rest!=null?rest+known.reduce((a,b)=>a+b,0):null;
   return {hus,upp,tes,zoe,elbil,trl:sp.l,trm:sp.m,ov,rest,flag,diff:hus!=null&&sum!=null?hus-sum:null};
 }
@@ -1642,7 +1642,7 @@ function catPowerHtml(){
   const c=catPower(),w=x=>x==null?"–":fmt(x,0),pc=x=>c.hus>0&&x!=null?fmt(x/c.hus*100,0)+" % av huset":"";
   return grp("Effekt just nu per kategori",
     tileA('data-card="tibber"',"Hela huset",w(c.hus),"W","Pulse · Homey","hero")+
-    tileA('data-card="hush"',"Hushållsström",w(c.rest),"W",c.flag?"Negativ restpost – kontrollera":"Restpost · "+pc(c.rest))+
+    tileA('data-card="hush"',"Hushållsström",w(c.rest),"W",c.flag?"Tillfällig mätobalans – inväntar samstämmiga värden":"Restpost · "+pc(c.rest))+
     tileA('data-card="uppv"',"Uppvärmning",w(c.upp),"W",pc(c.upp))+
     tileA('data-card="elbil"',"ELBIL",w(c.elbil),"W","Tesla + ZOE · "+pc(c.elbil))+
     tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor och entréplatta", "hero")+
