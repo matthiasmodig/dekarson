@@ -3162,6 +3162,7 @@ async function refresh(opts={}){
     setStatus("Fel",true);
   }finally{busy=false;}
 }
+let hpTab="Översikt";
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
  const v=id=>Object.values(state.vars?.v||{}).find(x=>x.id===id)?.value;
@@ -3170,11 +3171,20 @@ async function renderHeatPump(){
  const fresh=Number.isFinite(age)&&age>=-60000&&age<=180000;
  const point=id=>d?.points?.find(p=>String(p.id)===id);
  const time=t=>Number.isFinite(Date.parse(t))?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}):"–";
- const card=(label,value,unit,note)=>tile(label,typeof value==="number"&&Number.isFinite(value)?fmt(value,2):"–",unit,note);
- const groups=[["Värmesystem",[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["781","Gradminuter"]]],["Köldbärare",[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"]]],["Kompressor",[["5927","Kompressorfrekvens"]]],["Varmvatten",[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"]]],["Energi och effektivitet",[["22130","NIBE momentan använd effekt (jämförelse)"],["24982","Termisk effekt"],["28392","Total produktion"],["28393","NIBE total konsumtion (jämförelse)"]]]];
- let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata mottagen':'Driftdata saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+' · Elförbrukning mäts endast via Shelly.</div><div class="grid">'+card("Momentan COP",fresh?d.cop:null,"","Uppskattat värde")+card("Tillförd effekt",fresh?d.watts:null,"W","Shelly VP L1–L3")+card("Termisk effekt",fresh?point("24982")?.value:null,"kW","myUplink")+card("Delta T värme",fresh?d.heating:null,"°C","Framledning − retur")+card("Delta T köldbärare",fresh?d.brine:null,"°C","In − ut")+card("Utetemperatur",fresh?point("4")?.value:null,"°C","BT1 · "+time(point("4")?.timestamp))+'</div></section>';
- for(const [name,items] of groups){h+='<section class="grp"><h3>'+name+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);return card(label,fresh?p?.value:null,esc(p?.unit||""),"Mätt: "+time(p?.timestamp));}).join("")+'</div></section>';}
- el.innerHTML=h;
+ const card=(label,value,unit,note)=>tile(esc(label),typeof value==="number"&&Number.isFinite(value)?fmt(value,2):"–",esc(unit),esc(note));
+ const groups={"Översikt":[["4","Utetemperatur BT1"],["5927","Kompressorfrekvens"],["56150","Driftläge"],["55000","Prioritet"],["781","Gradminuter"]],"Värmesystem":[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["55021","Värmebärarpump GP1"]],"Köldbärare":[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"],["55023","Köldbärarpump GP2"]],"Kompressor":[["16","Hetgas BT14"],["19","Suggas BT17"],["17","Vätskeledning BT15"],["1959","Kompressorstarter"],["1961","Drifttid totalt"],["8080","Drifttid värme"],["1963","Drifttid varmvatten"],["605","Drifttid kyla"]],"Varmvatten":[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"],["1963","Kompressor varmvatten – drifttid"],["1865","Tillsats varmvatten – drifttid"]],"Eltillsats":[["1756","Intern tillsatseffekt"],["1755","Drifttid totalt"],["26411","Drifttid värme"],["1865","Drifttid varmvatten"]],"Drifttid & energi":[["1961","Kompressor totalt"],["8080","Kompressor värme"],["1963","Kompressor varmvatten"],["605","Kompressor kyla"],["1755","Eltillsats totalt"],["26411","Eltillsats värme"],["1865","Eltillsats varmvatten"],["1959","Kompressorstarter"],["25137","El kompressor värme"],["25138","El kompressor varmvatten"],["25141","El tillsats värme"],["25142","El tillsats varmvatten"],["27378","Producerad värme – kompressor"],["27379","Producerat varmvatten – kompressor"],["27382","Producerad värme inklusive tillsats"],["27383","Producerat varmvatten inklusive tillsats"],["28392","Total produktion NIBE"],["28393","Total konsumtion NIBE"]]};
+ const tabs=[...Object.keys(groups),"Alla parametrar","Historik"];
+ let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata mottagen':'Driftdata saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+' · VP ingår i Uppvärmning. Endast Shelly räknas i husets elrapport.</div><div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
+ if(hpTab==="Översikt")h+='<div class="grid">'+card("Momentan COP",fresh?d.cop:null,"","Uppskattat")+card("Tillförd effekt",fresh?d.watts:null,"W","Shelly VP L1–L3")+card("Termisk effekt",fresh?point("24982")?.value:null,"kW","myUplink")+card("Delta T värme",fresh?d.heating:null,"°C","Framledning − retur")+card("Delta T köldbärare",fresh?d.brine:null,"°C","In − ut")+'</div>';
+ const val=id=>{const p=point(id);return fresh&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
+ if(hpTab==="Drifttid & energi"){
+ const sum=(a,b)=>a==null||b==null?null:a+b,ratio=(a,b)=>a!=null&&b>0?a/b:null;
+ h+='<section class="grp"><h3>Ackumulerade räknare</h3><div class="note">NIBE:s interna fördelning, inte extra elförbrukning. Periodvärden kräver historik. Räknarnas starttid kan skilja sig.</div><div class="grid">'+card("El kompressor totalt",sum(val("25137"),val("25138")),"kWh","NIBE")+card("El tillsats totalt",sum(val("25141"),val("25142")),"kWh","NIBE")+card("Gångtid per start",ratio(val("1961")==null?null:val("1961")*60,val("1959")),"min","Ackumulerat")+ '</div></section>';
+ }
+ if(hpTab==="Historik")h+='<div class="note">Historik och periodval byggs i block 4. Inga historiska värden uppskattas.</div>';
+ else {const items=hpTab==="Alla parametrar"? (d?.points||[]).map(p=>[String(p.id),Object.values(groups).flat().find(x=>x[0]===String(p.id))?.[1]||"Parameter "+p.id]):groups[hpTab]||[];
+ h+='<section class="grp"><h3>'+esc(hpTab)+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);return card(label,val(id),p?.unit||"","Mätt: "+time(p?.timestamp));}).join("")+'</div></section>';}
+ el.innerHTML=h;el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});
 }
 
 async function draw(){
