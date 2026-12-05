@@ -1086,14 +1086,45 @@ async function onoffSegs(id,f,t,cap){
   if(seg.length&&seg[seg.length-1].on!==cur&&!isDemo()){/* senaste loggade läget gäller till nu */}
   return seg;
 }
+
+async function deviceEnergyHtml(d,f,t){
+  if(!d.capabilitiesObj?.meter_power)return '<div class="note">Enheten har ingen ackumulerad energimätare. Drift- och effektgrafer visas om loggar finns.</div>';
+  if(isDemo())return '<div class="note">Enhetens energi- och kostnadshistorik kräver verkliga mätdata.</div>';
+  const from=stockholmDay(new Date(f)),to=stockholmDay(new Date(Math.max(f,t-1))),days=[];
+  for(let day=from;day<=to&&days.length<732;day=addDays(day,1))days.push(day);
+  if(!days.length)return "";
+  try{
+    const kw=await fetchMerged(d.id,"meter_power",from,dailyFromCumulativeLive(d.available!==false?capVal(d,"meter_power"):null));
+    await loadVars();let archive={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[propOf(d)]||{}}catch{}
+    const daily=days.map(day=>{
+      const e=Number.isFinite(kw?.[day])&&kw[day]>=0?kw[day]:null,r=archive[day];
+      const expected=(energyDayStart(addDays(day,1))-energyDayStart(day))/60000;
+      const complete=day<stockholmDay(new Date())&&r?.minutes>=expected-.1&&r?.pricedMinutes>=expected-.1&&Number.isFinite(r.cost)&&r.total>0;
+      const cost=e!=null&&complete?e*r.cost/r.total:null;
+      return {day,e,cost};
+    });
+    const sum=k=>daily.some(x=>Number.isFinite(x[k]))?daily.reduce((a,x)=>a+(Number.isFinite(x[k])?x[k]:0),0):null;
+    const valid=daily.filter(x=>Number.isFinite(x.e)&&Number.isFinite(x.cost)),den=valid.reduce((a,x)=>a+x.e,0),num=valid.reduce((a,x)=>a+x.cost,0);
+    const step=days.length>180?30:days.length>45?7:1,energy=bucketize(daily.map(x=>x.e),step),cost=bucketize(daily.map(x=>x.cost),step),labels=days.filter((_,i)=>i%step===0).map(labelDate);
+    return '<section class="grp" style="margin-top:14px"><h3>Energi och kostnad · kalenderdygn</h3><div class="grid">'+
+      tile("Registrerad energi",fmt(sum("e"),2),"kWh",daily.filter(x=>x.e!=null).length+" av "+days.length+" dygn")+
+      tile("Beräknad rörlig kostnad",fmt(sum("cost"),2),"kr",valid.length+" prissatta dygn")+
+      tile("Snittpris",fmt(den>0?num/den:null,2),"kr/kWh","Samma prissatta dygn")+'</div>'+
+      '<div class="card" style="margin-top:10px"><h2>Energi (kWh)</h2>'+barChart(energy,null,labels,"kWh")+'</div>'+
+      '<div class="card" style="margin-top:10px"><h2>Kostnad (kr)</h2>'+multiLine([{name:"Rörlig kostnad",color:"#4d8bd6",unit:"kr",vals:cost}],labels)+'</div>'+
+      '<div class="note">Dagskostnad uppskattas med fastighetens verifierade rörliga dygnssnitt; inga fasta avgifter fördelas på enheten. Saknade prisdygn visas som luckor. Pågående dygn kan vara preliminärt. Periodvalet omfattar hela kalenderdygn.</div></section>';
+  }catch(e){return '<div class="note">Energi- och kostnadshistorik kunde inte läsas: '+esc(e.message)+'</div>';}
+}
+
 async function onoffModalHtml(id){
   const d=state.devices[id];if(!d)return `<div class="warn">Enheten hittades inte.</div>`;
   const [f,t]=sensRange(),on=!!capVal(d,"onoff"),nm=(heatDevs().find(x=>x[0]&&x[0].id===id)||[0,devName(d)])[1];
   let h=`<div class="mhead"><h2>${esc(nm)}</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>
-  <div class="bar"><span class="dot ${on?"on":""}"></span><b>${on?"På":"Av"}</b><button class="btn" data-act="tgl" data-dev="${esc(id)}">${on?"Slå av":"Slå på"}</button></div>
+  <div class="bar"><span class="dot ${on?"on":""}"></span><b>${hasOnoff(d)?(on?"På":"Av"):"Mätare"}</b>${hasOnoff(d)?`<button class="btn" data-act="tgl" data-dev="${esc(id)}">${on?"Slå av":"Slå på"}</button>`:""}</div>
   ${capVal(d,"dim")!=null?`<div class="card" data-id="${esc(id)}" style="margin:12px 0"><label style="display:flex;gap:12px;align-items:center">Ljusstyrka <input type="range" min="1" max="100" value="${Math.max(1,Math.round((capVal(d,"dim")||0)*100))}" data-act="dim" oninput="this.closest('label').querySelector('b').textContent=this.value+' %'" style="flex:1"> <b style="min-width:48px;text-align:right">${Math.round((capVal(d,"dim")||0)*100)} %</b></label><div class="bar" style="margin:8px 0 0">${[25,50,75,100].map(p=>`<button class="chip" data-act="dimset" data-dev="${esc(id)}" data-v="${p}">${p} %</button>`).join("")}</div></div>`:""}<div class="grid">${tile("Effekt nu",fmt(capVal(d,"measure_power"),0),"W","")}${tile("Energi totalt",fmt(capVal(d,"meter_power"),1),"kWh",capVal(d,"meter_power")==null?"Ingen energimätare":"Mätarställning")}</div>
   <div class="bar" style="margin-top:12px">${SENSPER.map(([p,l])=>`<button class="chip" data-sensper="${p}" aria-pressed="${state.sensPer===p}">${l}</button>`).join("")}
   ${state.sensPer==="custom"?`<label>Från <input type="date" id="sensfrom" value="${state.sensFrom||addDays(todayStr(),-7)}" max="${todayStr()}"></label><label>Till <input type="date" id="sensto" value="${state.sensTo||todayStr()}" max="${todayStr()}"></label>`:""}</div>`;
+  h+=await deviceEnergyHtml(d,f,t);
   const hasP=!!(d.capabilitiesObj&&d.capabilitiesObj.measure_power);
   let segP=[],segO=[],err="";
   if(hasP){try{segP=await onoffSegs(id,f,t,"measure_power");}catch(e){err=e.message;}}
@@ -2977,7 +3008,7 @@ async function renderDetalj(){
 /* ---------- Styrning ---------- */
 function devCard(d){
   const c=d.capabilitiesObj,on=!!(c.onoff&&c.onoff.value);
-  const pw=c.measure_power&&c.measure_power.value!=null?fmt(c.measure_power.value,0)+" W":"";
+  const pw=d.available!==false&&c.measure_power&&c.measure_power.value!=null?fmt(c.measure_power.value,0)+" W":"";
   let h=`<div class="card dev ${on?"on":""} ${c.dim&&c.dim.value!=null?"":"nodim"}" data-id="${d.id}" data-onoff="${d.id}" data-nm="${esc(devName(d))}" ${/taklampa h[öo]ger/i.test(devName(d))&&/uterum/i.test(zoneName(d))?'data-row2="1"':""} tabindex="0" role="button" title="Visa historik" style="cursor:pointer"><div class="row"><div><div class="nm">${ic(devName(d))}${esc(devName(d))}</div><div class="sub">${on?"På":"Av"}${c.dim&&c.dim.value!=null?` · <b class="dimv">${Math.round(c.dim.value*100)} %</b>`:""}${pw?" · "+pw:""} · ${esc(zoneName(d))}</div></div>
     <button class="sw" role="switch" aria-checked="${on}" data-act="toggle" aria-label="Av/på ${esc(devName(d))}"></button></div>`;
   if(d.id===cfg.ids.floor){const sl=state.devices[cfg.ids.slab],tv=sl&&capVal(sl,"measure_temperature");
@@ -2985,6 +3016,7 @@ function devCard(d){
   const hb=`<button class="btn sm hidebtn" data-act="hide" style="padding:0 8px;min-height:22px;font-size:12px">Dölj</button>`;
   if(c.dim&&c.dim.value!=null)h+=`<div class="dbot"><input type="range" oninput="var b=this.closest('.dev').querySelector('.dimv');if(b)b.textContent=this.value+' %'" min="1" max="100" value="${Math.round(c.dim.value*100)}" data-act="dim" aria-label="Ljusstyrka">${hb}</div>`;
   else h+=hb;
+  if(c.meter_power)h+=`<div class="note">Energi och kostnad: öppna kortet</div>`;
   const alerts=deviceDrift(d);if(alerts.length)h+=`<div class="drift-tag">⚠ ${esc(alerts.map(a=>a.reason).join(" · "))}</div>`;
   return h+`</div>`;
 }
