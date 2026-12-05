@@ -1863,7 +1863,7 @@ function energyAnalysisChart(periods,names,colors){
   periods.forEach((p,i)=>{
     const values=p.categories?names.map((name,j)=>name+" "+fmt(p.categories[j],2)+" kWh"):[];
     for(const s of temperatureSeries)if(Number.isFinite(s.values[i]))values.push(s.name+" "+fmt(s.values[i],1)+" °C");
-    const text=[p.label,Number.isFinite(p.total)?fmt(p.total,2)+" kWh totalt":"Energi saknas",p.status,...values].join(" · ");
+    const text=[p.label,Number.isFinite(p.total)?fmt(p.total,2)+(allSelected?" kWh totalt":" kWh i urval"):"Energi saknas för urvalet",p.status,...values].join(" · ");
     chart+=`<rect x="${L+i*step}" y="${T}" width="${step}" height="${height}" fill="transparent" data-t="${esc(text)}" onmouseover="document.getElementById('${id}').textContent=this.dataset.t" ontouchstart="document.getElementById('${id}').textContent=this.dataset.t"><title>${esc(text)}</title></rect>`;
   });
   const legend=names.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${esc(n)}</span>`);
@@ -1984,7 +1984,7 @@ async function renderEnergyCheck(){
     ${tile("Jämförelseperiod",fmt(prev.length?sum(prev,"e"):null,2),"kWh",compareNote)}
     ${tile("Kategoriavvikelser",modern.length?modern.filter(r=>r.bad).length:"–",dailyMode?"dygn":"kvart","Negativa eller saknade delvärden")}
   </div></section>`;
-  h+=`<section class="grp"><h3>Energifördelning och utetemperatur</h3><div class="card"><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div>${energyAnalysisChart(series,names,colors)}</div>
+  h+=`<section class="grp"><h3>Energifördelning och utetemperatur</h3><div class="card"><div class="bar"><button class="btn sm" data-act="eaSelect" data-v="all">Alla grupper</button>${is235?'<button class="btn sm" data-act="eaSelect" data-v="heat">Bara uppvärmning + temperatur</button>':""}<button class="btn sm" data-act="eaSelect" data-v="none">Inga grupper</button></div><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div>${energyAnalysisChart(series,names,colors)}</div>
     <div class="note">Streckad stapel visar ett ofullständigt intervall. Utetemperaturen är en gemensam referens för 235 och 236.</div>
     <div class="grid" style="margin-top:12px">${keys.map((k,i)=>tile(names[i],fmt(valid.length?valid.reduce((n,r)=>n+r.vals[i],0):null,2),"kWh",valid.length+(dailyMode?" dygn med kategorivärden":" kvartsvärden med kategorier"))).join("")}</div></section>`;
   h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th><th>Rörlig kr</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
@@ -2005,8 +2005,8 @@ async function renderEnergyCheck(){
     ${tile("Energidifferens",fmt(valid.length?energyBalance:null,6),"kWh",valid.length+(dailyMode?" giltiga dygn":" giltiga kvart"))}
     ${tile("Kostnadsdifferens",fmt(balancedCosts.length?costBalance:null,6),"kr",balancedCosts.length+(dailyMode?" prissatta giltiga dygn":" prissatta giltiga kvart"))}
   </div><div class="note">Restposten beräknas från totalen. Balansen visar hur delvärdena summerar.</div></section>`;
-  const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i])}));
-  h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${multiLine(costSeries,labels)}
+  const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
+  h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
@@ -3339,8 +3339,8 @@ function renderStatus(){
     if(ph.length){const fuse=Number(cfg.fuse)||20;
       h+=tbl("Faser · "+PROPS.find(p=>p.k===state.prop).name,["Fas","Effekt","Ström","Spänning","Skenbar","Eff.faktor"],ph.map(x=>{const va=x.n==="Totalt"?ph.filter(y=>y.n!=="Totalt").reduce((a,y)=>a+(y.a||0)*(y.v||0),0):(x.a!=null&&x.v!=null?x.a*x.v:null);return [`<b>${x.n}</b>`,x.w!=null?fmt(x.w,0)+" W":"–",x.a!=null?`<span style="${state.prop==="235"&&x.n!=="Totalt"&&x.a/fuse>.85?"color:var(--bad)":""}">${fmt(x.a,1)} A</span>`:"–",x.v!=null?fmt(x.v,0)+" V":"–",va?fmt(va,0)+" VA":"–",va&&x.w!=null?fmt(x.w/va,2):"–"];}),ph.length,"grid-column:span 2;min-width:0");}}
   if(S.temps)h+=tbl("Temperaturer",["Givare","Rum","Temperatur","Batteri","Uppdaterad"],L.temps.sort((a,b)=>capVal(b,"measure_temperature")-capVal(a,"measure_temperature")).map(d=>[`<span data-sens="${esc(d.id)}|measure_temperature" style="cursor:pointer">${esc(devName(d))}</span>`,esc(zoneName(d)),`<b>${fmt(capVal(d,"measure_temperature"),1)} °C</b>`,(()=>{const bt=capVal(d,"measure_battery");return bt==null?`<small style="color:var(--mut)">–</small>`:`<span style="${bt<=20?"color:var(--bad);font-weight:600":""}">${fmt(bt,0)} %</span>`;})(),(()=>{const o=d.capabilitiesObj.measure_temperature,x=o&&(o.lastUpdated||o.lastChanged);if(!x)return `<small style="color:var(--mut)">–</small>`;const t=new Date(x),old=Date.now()-t>6*36e5,same=t.toDateString()===new Date().toDateString();return `<small style="color:${old?"var(--bad)":"var(--mut)"}">${t.toLocaleString("sv-SE",same?{hour:"2-digit",minute:"2-digit"}:{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</small>`;})()]),L.temps.length,"grid-column:span 2;min-width:0","",2);
-  h+=`</div><div class="note">Uppdateras var 20:e sekund. Vilka rutor som visas styrs i Admin.</div>`;
-  $("#p-status").innerHTML=`<section class="grp"><h3>Aktiva driftavvikelser</h3>${driftList(allDrift())}</section>`+h;
+  h+=`</div><div class="note">Automatisk uppdatering var femte minut när sidan är synlig. Vilka rutor som visas styrs i Admin.</div>`;
+  $("#p-status").innerHTML=`<section class="grp"><h3>Aktiva driftavvikelser</h3>${driftList(allDrift())}</section>`+systemDriftHtml()+observedDriftHtml()+h;
 }
 
 /* ---------- Anslutningstest ---------- */
@@ -3499,14 +3499,14 @@ async function refresh(opts={}){
     if(!opts.quiet)setStatus("Hämtar…");
     if(isDemo())demoSetup();
     else{const needZ=opts.force||!Object.keys(state.zones||{}).length||Date.now()-(state.zonesAt||0)>6e5;
-      const [dv,zn]=await Promise.all([api("/api/manager/devices/device/"),needZ?api("/api/manager/zones/zone/"):null]);state.devices=activeDevices(dv);if(zn){state.zones=zn||{};state.zonesAt=Date.now();}}
+      const [dv,zn]=await Promise.all([api("/api/manager/devices/device/"),needZ?api("/api/manager/zones/zone/"):null]);state.devices=activeDevices(dv);state.lastDeviceFetch=Date.now();if(zn){state.zones=zn||{};state.zonesAt=Date.now();}}
     if(["flows","styr","oversikt","energi","admin"].includes(state.tab)||opts.flows)await loadFlows(opts.flows);
     drawProp();showErr(null);state.refreshFailed=false;
-    await loadVars();await draw();
+    await loadVars();observedDriftUpdate();await draw();
     state.lastRefresh=Date.now();setStatus((isDemo()?"Demo · ":"")+"Uppdaterad "+new Date().toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
   }catch(e){
     showErr("Kunde inte hämta från Homey: "+e.message+". Kontrollera IP, API-nyckel och att sidan öppnas via http på samma nät.");
-    state.refreshFailed=true;globalDrift();setStatus("Fel",true);
+    state.refreshFailed=true;observedDriftUpdate();globalDrift();setStatus("Fel",true);
   }finally{busy=false;}
 }
 let hpTab="Översikt",hpFilter="",hpPeriod="day",hpParam="8";
@@ -3521,7 +3521,7 @@ async function renderHeatPump(){
  const groups={"Översikt":[["4","Utetemperatur BT1"],["5927","Kompressorfrekvens"],["56150","Driftläge"],["55000","Prioritet"],["781","Gradminuter"]],"Värmesystem":[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["55021","Värmebärarpump GP1"]],"Köldbärare":[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"],["55023","Köldbärarpump GP2"]],"Kompressor":[["16","Hetgas BT14"],["19","Suggas BT17"],["17","Vätskeledning BT15"],["1959","Kompressorstarter"],["1961","Drifttid totalt"],["8080","Drifttid värme"],["1963","Drifttid varmvatten"],["605","Drifttid kyla"]],"Varmvatten":[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"],["1963","Kompressor varmvatten – drifttid"],["1865","Tillsats varmvatten – drifttid"]],"Eltillsats":[["1756","Intern tillsatseffekt"],["1755","Drifttid totalt"],["26411","Drifttid värme"],["1865","Drifttid varmvatten"]],"Drifttid & energi":[["1961","Kompressor totalt"],["8080","Kompressor värme"],["1963","Kompressor varmvatten"],["605","Kompressor kyla"],["1755","Eltillsats totalt"],["26411","Eltillsats värme"],["1865","Eltillsats varmvatten"],["1959","Kompressorstarter"],["25137","El kompressor värme – ej ackumulerat"],["25138","El kompressor varmvatten – ej ackumulerat"],["25141","El tillsats värme – ej ackumulerat"],["25142","El tillsats varmvatten – ej ackumulerat"],["27378","Producerad värme – kompressor"],["27379","Producerat varmvatten – kompressor"],["27382","Producerad värme inklusive tillsats"],["27383","Producerat varmvatten inklusive tillsats"],["28392","Total produktion NIBE"],["28393","Total konsumtion NIBE"]]};
  const tabs=[...Object.keys(groups),"Effektivitet","Alla parametrar","Historik"];
  let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata från myUplink':'Driftdata från myUplink saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+'</div><div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
- if(hpTab==="Översikt")h+=hpNormHtml(d,point,fresh);
+ if(hpTab==="Översikt")h+=hpSchematic(point,fresh)+hpNormHtml(d,point,fresh);
  if(hpTab==="Översikt")h+='<div class="grid">'+card("Momentan COP",fresh?d.cop:null,"","Uppskattat")+card("Tillförd eleffekt",vpPhasePower(),"W","Shelly VP L1–L3")+card("Termisk effekt",fresh?point("24982")?.value:null,"kW","myUplink")+card("Delta T värme",fresh?d.heating:null,"°C","Framledning − retur")+card("Delta T köldbärare",fresh?d.brine:null,"°C","In − ut")+card("Avvikelse framledning",fresh&&Number.isFinite(point("8")?.value)&&Number.isFinite(point("1708")?.value)?point("8").value-point("1708").value:null,"°C","Aktuell − beräknad")+'</div>';
  const val=id=>{const p=point(id);return fresh&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
  if(hpTab==="Drifttid & energi"){
@@ -3605,6 +3605,42 @@ function allDrift(prop=state.prop){
 function driftList(rows){
   return rows.length?'<div class="drift-list">'+rows.map(a=>'<div><b style="color:var(--'+(a.level==="bad"?"bad":"mut")+')">'+(a.level==="bad"?"●":"▲")+' '+esc(a.name)+'</b> · '+esc(a.reason)+' <span class="note">'+esc(a.zone)+'</span></div>').join("")+'</div>':'<div class="note">Inga registrerade driftavvikelser i senast hämtade data.</div>';
 }
+
+function observedDriftUpdate(){
+  if(isDemo()||(!Object.keys(state.devices||{}).length&&!state.refreshFailed))return;
+  const now=Date.now(),key="dekarsonObservedDriftV1";
+  let log;
+  try{log=JSON.parse(localStorage.getItem(key)||"null");}catch{}
+  if(!log||typeof log.active!=="object"||!log.active||!Array.isArray(log.events))log={active:{},events:[]};
+  const next={};
+  for(const p of ["235","236"])for(const a of allDrift(p)){
+    const reason=a.reason.startsWith("Lågt batteri")?"Lågt batteri":a.reason;
+    const k=JSON.stringify([p,a.id||a.name,reason]);
+    next[k]={prop:p,name:a.name,zone:a.zone,reason,level:a.level,since:log.active[k]?.since||now};
+    if(!log.active[k])log.events.unshift({...next[k],at:now,kind:"upptäckt"});
+  }
+  // Ett misslyckat anrop kan inte bevisa att tidigare avvikelser är lösta.
+  if(state.refreshFailed){for(const [k,a] of Object.entries(log.active))if(!next[k])next[k]=a;}
+  else for(const [k,a] of Object.entries(log.active))if(!next[k])log.events.unshift({...a,at:now,kind:"ej längre observerad"});
+  log.active=next;log.events=log.events.filter(e=>now-e.at<30*86400000).slice(0,300);
+  state.observedDrift=log;try{localStorage.setItem(key,JSON.stringify(log));}catch{}
+}
+function observedDriftHtml(){
+  const ev=(state.observedDrift?.events||[]).filter(e=>e.prop===state.prop);
+  return '<section class="grp"><h3>Observerade drifthändelser</h3><div class="card"><div class="note">Lokal historik i denna webbläsare, endast när dashboarden har hämtat data. Inte en fullständig Homey-logg eller bekräftelse på automatisk omstart.</div>'+
+    (ev.length?'<div style="overflow:auto"><table><tr><th>Tid</th><th>Enhet</th><th>Händelse</th></tr>'+ev.slice(0,40).map(e=>'<tr><td>'+esc(new Date(e.at).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}))+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.reason+" · "+e.kind)+'</td></tr>').join("")+'</table></div>':'<div class="note">Inga lokalt observerade händelser ännu.</div>')+'</div></section>';
+}
+function systemDriftHtml(){
+  const d=nibeSnapshot(),last=state.lastDeviceFetch;
+  const stamp=t=>Number.isFinite(t)?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}):"–";
+  return '<section class="grp"><h3>Datakällor</h3><div class="grid">'+
+    tile("Homey",state.refreshFailed?"Fel":last?"Hämtad":"–","","Senaste lyckade enhetshämtning: "+stamp(last))+
+    tile("myUplink",nibeFresh(d)?"Aktuell":"–","","Senaste mätning: "+stamp(Date.parse(d?.collectedAt||"")))+
+    tile("Shelly VP",vpPhasePower()==null?"Ofullständig":"3 av 3","","Tillförd effekt: "+fmt(vpPhasePower(),0)+" W")+
+    tile("Logic",state.vars?.t?"Hämtad":"–","","Senaste lyckade läsning: "+stamp(state.vars?.t))+
+    '</div><div class="note">Tibber, Google Sheets och WhatsApp kräver separata verifierade hälsokontroller; här visas ingen grön status utan underlag.</div></section>';
+}
+
 function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
   if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
@@ -3615,18 +3651,40 @@ function normCard(label,value,unit,low,high,context,applicable){
   const valid=Number.isFinite(value),active=valid&&applicable&&Number.isFinite(low)&&Number.isFinite(high)&&high>low;
   const ok=active&&value>=low&&value<=high,status=!valid?"Data saknas":!active?"Ej bedömt":ok?"Inom riktvärde":"Utanför riktvärde";
   const color=!active?"var(--mut)":ok?"var(--good)":"var(--on)";
-  const width=active?Math.max(3,Math.min(100,(value-low)/(high-low)*100)):0;
-  return '<div class="card"><div class="note">'+esc(label)+'</div><b style="font-size:24px">'+(valid?fmt(value,1):"–")+' '+esc(unit)+'</b><div style="font-weight:650;color:'+color+'">'+status+'</div><div class="normbar"><span style="width:'+width+'%;background:'+color+'"></span></div><div class="normnote">'+(active?fmt(low,1)+'–'+fmt(high,1)+' '+esc(unit)+' · ':"")+esc(context)+'</div></div>';
+  const width=active?Math.max(0,Math.min(100,20+60*(value-low)/(high-low))):0;
+  return '<div class="card"><div class="note">'+esc(label)+'</div><b style="font-size:24px">'+(valid?fmt(value,1):"–")+' '+esc(unit)+'</b><div style="font-weight:650;color:'+color+'">'+status+'</div><div class="normbar" style="position:relative;overflow:visible;'+(active?'background:linear-gradient(to right,var(--soft) 0% 20%,var(--good) 20% 80%,var(--soft) 80% 100%)':'')+'"><span style="position:absolute;left:'+width+'%;width:4px;height:14px;top:-3px;border-radius:3px;background:'+color+';display:'+(active?"block":"none")+'"></span></div><div class="normnote">'+(active?fmt(low,1)+'–'+fmt(high,1)+' '+esc(unit)+' · ':"")+esc(context)+'</div></div>';
 }
+
+function hpSchematic(point,fresh){
+  const n=id=>fresh&&Number.isFinite(point(id)?.value)?point(id).value:null;
+  const temp=id=>n(id)==null?"–":fmt(n(id),1)+" °C";
+  const hz=n("5927"),w=vpPhasePower(),kw=n("24982");
+  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card"><svg viewBox="0 0 600 300" width="100%" role="img" aria-label="Köldbärare och värmesystem med aktuella mätvärden">'+
+  '<rect x="225" y="45" width="150" height="210" rx="14" fill="var(--soft)" stroke="var(--line)" stroke-width="2"/>'+
+  '<path d="M225 95H45V45M225 205H45V255" fill="none" stroke="#4d8bd6" stroke-width="6"/>'+
+  '<path d="M375 95H555V45M375 205H555V255" fill="none" stroke="#df7351" stroke-width="6"/>'+
+  '<path d="M140 88l14 7-14 7M155 198l-14 7 14 7" fill="#4d8bd6"/><path d="M460 88l14 7-14 7M475 198l-14 7 14 7" fill="#df7351"/>'+
+  '<g text-anchor="middle" fill="currentColor"><text x="135" y="23">Köldbärare in</text><text x="135" y="48" font-size="24">'+temp("13")+'</text><text x="135" y="275">Köldbärare ut</text><text x="135" y="296" font-size="22">'+temp("14")+'</text>'+
+  '<text x="465" y="23">Framledning</text><text x="465" y="48" font-size="24">'+temp("8")+'</text><text x="465" y="275">Returledning</text><text x="465" y="296" font-size="22">'+temp("10")+'</text>'+
+  '<text x="300" y="75" font-weight="700">NIBE S1255</text><text x="300" y="115">Kompressor</text><text x="300" y="143" font-size="24">'+(hz==null?"–":fmt(hz,0)+" Hz")+'</text>'+
+  '<text x="300" y="177">Tillförd: '+(w==null?"–":fmt(w/1000,2)+" kW")+'</text><text x="300" y="204">Avgiven: '+(kw==null?"–":fmt(kw,2)+" kW")+'</text></g></svg><div class="note">Temperaturer och termisk effekt från myUplink. Eleffekt från Shelly VP L1–L3. Flödesschemat är principiellt.</div></div></section>';
+}
+
 function hpNormHtml(d,point,fresh){
   const v=id=>fresh&&Number.isFinite(point(id)?.value)?point(id).value:null;
   const hz=v("5927"),gm=v("781"),a=v("8"),b=v("1708"),bt10=v("13"),bt11=v("14"),brine=bt10!=null&&bt11!=null?bt10-bt11:null;
   const running=Number.isFinite(hz)&&hz>0;
+  const sampleTime=Date.parse(d?.collectedAt||"");
+  const last=state.hpRunObservation;
+  if(!running||!Number.isFinite(sampleTime))state.hpRunObservation=null;
+  else if(!last||sampleTime<last.last||sampleTime-last.last>REFRESH_MS+180000)state.hpRunObservation={first:sampleTime,last:sampleTime};
+  else last.last=sampleTime;
+  const stable=running&&state.hpRunObservation&&sampleTime-state.hpRunObservation.first>=300000;
   const read=k=>cfg[k]!=null&&String(cfg[k]).trim()!==""&&Number.isFinite(Number(cfg[k]))?Number(cfg[k]):null;
   const gmLow=read("hpGmLow"),gmHigh=read("hpGmHigh"),heatLow=read("hpHeatLow"),heatHigh=read("hpHeatHigh");
   return '<section class="grp"><h3>Driftvärden och riktvärden</h3><div class="note">Indikativ bedömning, inte ett NIBE-larm. Köldbärarens riktvärde gäller efter stabil kompressordrift. Egna värmesystemgränser måste verifieras före användning.</div><div class="grid">'+
-    normCard("ΔT köldbärare",brine,"°C",2,5,running?"NIBE: 2–5 °C vid stabil drift; ögonblicksbild":"Kompressor av eller drift okänd",running)+
-    normCard("ΔT värmebärare",fresh?d.heating:null,"°C",heatLow,heatHigh,"Egna referensvärden, bedöms endast med kompressorn igång",running)+
+    normCard("ΔT köldbärare",brine,"°C",2,5,stable?"NIBE: 2–5 °C efter observerad kompressordrift (minst 5 min)":running?"Inväntar observerad stabil drift":"Kompressor av eller drift okänd",!!stable)+
+    normCard("ΔT värmebärare",fresh?d.heating:null,"°C",heatLow,heatHigh,"Egna referensvärden, bedöms efter observerad kompressordrift; driftläge kan påverka",!!stable)+
     normCard("Gradminuter",gm,"GM",gmLow,gmHigh,"Egna gränser från pumpens start- och tillsatsinställningar; inget NIBE-larm",true)+
     normCard("Framledning mot börvärde",a!=null&&b!=null?a-b:null,"°C",null,null,"Avvikelse visas utan fast norm vid varmvatten eller driftväxling",false)+'</div></section>';
 }
@@ -3804,6 +3862,7 @@ document.addEventListener("click",async e=>{
     else if(act==="unhide"){(cfg.ui.devices[b.dataset.dev]=cfg.ui.devices[b.dataset.dev]||{}).show=true;persist();draw();}
     else if(act==="toggle"){const d=state.devices[id];await setCap(id,"onoff",!d.capabilitiesObj.onoff.value);draw();}
     else if(act==="adventtoggle"){const devices=adventDevices(),to=!devices.some(d=>capVal(d,"onoff")===true);if(!devices.length)return;b.setAttribute("aria-busy","true");for(const d of devices){if(capVal(d,"onoff")!==to)await setCap(d.id,"onoff",to);}draw();if(state.modal?.t==="advent")await renderModal();}
+    else if(act==="eaSelect"){state.eaGroups??={};state.eaGroups[state.prop]={};const n=state.prop==="235"?4:2;for(let i=0;i<n;i++)state.eaGroups[state.prop][i]=b.dataset.v==="all"||b.dataset.v==="heat"&&i===0;if(b.dataset.v==="heat")state.eaTemperature=true;draw();return;}
     else if(act==="energiview"){state.energiView=b.dataset.v;state.search="";draw();}
     else if(act==="vvball"){const to=b.dataset.to==="true";for(const id of (cfg.ids.vvb||[])){const d=state.devices[id];if(d&&hasOnoff(d))await setCap(id,"onoff",to);}draw();}
     else if(act==="dimset"){const did=b.dataset.dev,dd=state.devices[did];await setCap(did,"dim",Number(b.dataset.v)/100);if(dd&&capVal(dd,"onoff")===false)await setCap(did,"onoff",true);draw();}
