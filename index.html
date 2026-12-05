@@ -470,7 +470,7 @@ async function loadFlows(force){
   state.flows=out.sort((x,y)=>x.name.localeCompare(y.name,"sv"));state.flowsAt=Date.now();
 }
 async function setCap(id,cap,value){
-  const d=state.devices[id];if(!d)return;
+  const d=state.devices[id];if(!d||!d.capabilitiesObj?.[cap])throw Error("Enhet eller funktion saknas");if(d.available===false)throw Error(devName(d)+": saknar kontakt");
   if(!isDemo())await api("/api/manager/devices/device/"+id+"/capability/"+cap,{method:"PUT",body:JSON.stringify({value})});
   d.capabilitiesObj[cap].value=value;
 }
@@ -1000,7 +1000,7 @@ async function devModalHtml(id){
   return h;}
 /* El nu: visar läget i dashboarden och skickar samma rapport till WhatsApp via ett eget Homey-flöde */
 const ELNU_FLOW="e308c047-44ea-41b3-93a4-266962abe524",ELNU={live:"560efffc-57e8-4277-a202-933f2f6efb58",month:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",price:"d58b4538-b597-4d48-b58d-1794b7ff6d64"};
-function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visar El nu och skickar rapporten till WhatsApp">El nu${state.flash.elnu?" ✓":""}</button>`;}
+function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
   const g=id=>state.devices[id],v=(d,k)=>d&&d.available!==false&&d.capabilitiesObj&&d.capabilitiesObj[k]?d.capabilitiesObj[k].value:null;
   const demo=isDemo(),live=g(ELNU.live),mon=g(ELNU.month),pr=g(ELNU.price);
@@ -1010,8 +1010,8 @@ function elNuHtml(){
   const days=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),el=parts.day-1+parts.hour/24+parts.minute/1440,FIX=MONTHLY_FIXED_FEE_235;
   const fk=el>0&&kr!=null&&kr>=FIX?FIX+(kr-FIX)*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
   const mn=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long"}).format(now);
-  const sent=state.flash.elnuErr?`<div class="warn">Kunde inte skicka till WhatsApp: ${esc(state.flash.elnuErr)}</div>`:state.flash.elnu?'<div class="note" style="color:var(--good);font-weight:600">Skickat till WhatsApp-gruppen ✓</div>':'<div class="note">En rapport skickas till WhatsApp-gruppen när du öppnar rutan.</div>';
-  return `<div class="mhead"><h2>El nu · Dekarsön 235</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>
+  const sent=state.flash.elnuErr?`<div class="warn">Kunde inte skicka till WhatsApp: ${esc(state.flash.elnuErr)}</div>`:state.flash.elnu?'<div class="note" style="color:var(--good);font-weight:600">Skickat till WhatsApp-gruppen ✓</div>':'<div class="note">Rapporten skickas bara om du trycker på Skicka till WhatsApp.</div>';
+  return `<div class="mhead"><h2>El nu · Dekarsön 235</h2><span class="grow"></span><button class="btn pri" data-act="elnuSend">Skicka till WhatsApp</button><button class="btn" data-close="1">Stäng</button></div>
   <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,kr!=null?fmt(kr,0):"–","kr",kwh!=null?fmt(kwh,0)+" kWh":"–")}${tile("Prognos "+mn,fk!=null?fmt(fk,0):"–","kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"inkl. "+FIX+" kr fasta avgifter")}</div>
   <div style="margin-top:10px">${sent}</div>${demo?'<div class="note">Demodata.</div>':""}`;
 }
@@ -1460,7 +1460,7 @@ async function renderOversikt(){
   if(state.prop==="236"){await render236();return;}
   const e=liveEnergy();
   await Promise.all([loadCal().catch(()=>{}),loadVars()]);
-  const sb=statusBar();let h=sb+calBrick()+heatCards();
+  const sb=statusBar();let h=sb;
   if(state.prop==="235"){
     const tb=state.devices[cfg.ids.tibber],now=new Date(),frac=Math.max(now.getMinutes()+now.getSeconds()/60,1)/60;
     const thisH=capVal(tb,"meter_kwh_this_hour"),kd=capVal(tb,"meter_kwh_this_day"),kdp=capVal(tb,"meter_kwh_last_day"),rd=capVal(tb,"meter_money_this_day"),rdp=capVal(tb,"meter_money_last_day");
@@ -1472,7 +1472,7 @@ async function renderOversikt(){
     g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:delta(rd,rdp,"")},{v:kd,un:"kWh",dec:1,sub:delta(kd,kdp,"")});
     g1+=tileA('data-tpavg="1"',"Elpris nu",pnow!=null?fmt(pnow,2):"–","kr/kWh",ph0!=null?"Nästa 8 h i snitt: "+fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2):"Tibber + påslag");
     const elGrp=grp("El just nu",g1,4);
-    h+=elGrp;
+    h+=elGrp+catPowerHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="elbil"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
@@ -1963,10 +1963,10 @@ async function renderEnergyCheck(){
       })
     };
   });
-  let fees=0;
-  for(let day=R.s.slice(0,7)+"-01";day<=R.e&&day<=today;day=addDays(day,32).slice(0,7)+"-01"){
-    if(day>=R.s)fees+=370;
-  }
+  const feeRaw=cfg.fixedFee236,feeMonthly=is235?MONTHLY_FIXED_FEE_235:feeRaw!=null&&String(feeRaw).trim()!==""&&Number.isFinite(Number(feeRaw))&&Number(feeRaw)>=0?Number(feeRaw):null;
+  let feeMonths=0;
+  for(let day=R.s.slice(0,7)+"-01";day<=R.e&&day<=today;day=addDays(day,32).slice(0,7)+"-01")if(day>=R.s)feeMonths++;
+  const fees=feeMonthly==null?null:feeMonthly*feeMonths;
   const modern=selected.filter(r=>!r.legacy),compareDates=R.ps?R.ps+" till "+R.pe:"Avstängd";
   const compareNote=R.ps?compareDates+" · "+prev.length+(dailyMode?" dygnsvärden":" kvartsvärden")+" · "+fmt(sum(prev,"m")/60,1)+" mättimmar i ny historik":compareDates;
   const coverage=fmt(sum(modern,"m")/60,1)+" av "+fmt(series.reduce((n,p)=>n+p.expected,0)/60,1)+" mättimmar i ny historik";
@@ -1990,9 +1990,9 @@ async function renderEnergyCheck(){
     ${dailyMode&&start<ENERGY_HISTORY_START?`<div class="note">Äldre historik visar totalenergi och tillgänglig utetemperatur. ${is235?"":"Historisk totalenergi för 236 uppskattas från skillnaden mellan Homeys dygnsavläsningar."}</div>`:""}
   </section>`;
   h+=`<section class="grp"><h3>Fasta avgifter</h3><div class="grid">
-    ${tile("Fast månadsavgift","370","kr","Per fastighet")}
-    ${tile("Avgifter i vald period",fmt(fees,2),"kr",fees/370+" månadsstarter i perioden")}
-    ${tile("Registrerad kostnad inkl. avgift",fmt(priced.length?sum(priced,"cost")+fees:null,2),"kr","Kostnad för prissatta mätminuter plus fasta avgifter")}
+    ${tile("Fast månadsavgift",fmt(feeMonthly,2),"kr",feeMonthly==null?"Ej verifierad för 236":"Dekarsön "+prop)}
+    ${tile("Avgifter i vald period",fmt(fees,2),"kr",feeMonths+" månadsstarter i perioden")}
+    ${tile("Registrerad kostnad inkl. avgift",fmt(priced.length&&fees!=null?sum(priced,"cost")+fees:null,2),"kr","Kostnad för prissatta mätminuter plus fasta avgifter")}
   </div><div class="note">Avgiften bokförs den första i månaden.</div></section>`;
   const energyBalance=valid.reduce((n,r)=>n+r.e-r.vals.reduce((x,y)=>x+y,0),0);
   const balancedCosts=valid.map(r=>({total:r.cost,categories:keys.map((_,i)=>categoryCost(r,i))})).filter(r=>r.categories.every(Number.isFinite));
@@ -3217,7 +3217,7 @@ async function renderStyr(){
   const q=(state.styrSearch||"").toLocaleLowerCase("sv"),rooms=[...new Set(devs.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv")),zsel=rooms.includes(state.styrZone)?state.styrZone:"";
   const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"));
   const by={};for(const d of list)(by[zoneName(d)]=by[zoneName(d)]||[]).push(d);
-  let h=styrSwitch()+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${snabbFlows()}`;
+  let h=styrSwitch()+(state.groupResult?`<div class="card" role="status"><b>${esc(state.groupResult.zone)}: ${state.groupResult.ok} av ${state.groupResult.total} bekräftade</b>${state.groupResult.failed.length?`<div class="drift-tag">Ej bekräftade: ${esc(state.groupResult.failed.join(", "))}</div>`:""}</div>`:"")+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${snabbFlows()}`;
   for(const z of Object.keys(by).sort((a,b)=>a.localeCompare(b,"sv"))){
     const lights=by[z].filter(isLamp),anyOn=lights.some(d=>d.capabilitiesObj.onoff.value);
     h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort((a,b)=>devName(a).localeCompare(devName(b),"sv")).map(devCard).join("")}</div>`;
@@ -3398,7 +3398,7 @@ function renderAdmin(){
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
     <label class="adm-l">Google Kalender, hemlig iCal-adress (Google Kalender → Inställningar → din kalender → Hemlig adress i iCal-format). Visas på Översikt, kräver molnläget och uppdaterad worker.<input type="text" data-cfg="calUrl" value="${esc(cfg.calUrl||"")}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
-    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label></div>
+    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><label class="adm-l">Fast månadsavgift 236 (kr, endast Energianalys)<input type="number" min="0" step="0.01" data-cfg="fixedFee236" value="${esc(cfg.fixedFee236??"")}" placeholder="Ej verifierad"></label><div class="note">235 använder samma 370 kr som befintlig Homey-modell. Avgiften för 236 måste bekräftas.</div></div>
   <div class="card"><h2>Fastigheter</h2><div class="note" style="margin:0 0 8px">Rum som hör till Dekarsön 236. Allt annat räknas som 235.</div>
     ${zones.map(z=>`<label class="stat" style="cursor:pointer"><span>${esc(z.name)}</span><input type="checkbox" data-z236="${z.id}" ${cfg.zones236.includes(z.id)?"checked":""}></label>`).join("")||`<div class="note">Rum hämtas när du är ansluten.</div>`}</div>
   <div class="card"><h2>Statusrutor</h2>${Object.keys(stNames).map(k=>`<label class="stat" style="cursor:pointer"><span>${stNames[k]}</span><input type="checkbox" data-st="${k}" ${st[k]?"checked":""}></label>`).join("")}
@@ -3805,10 +3805,11 @@ document.addEventListener("click",async e=>{
     else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";draw();}
     else if(act==="batall"){cfg.ui.status.batAll=!cfg.ui.status.batAll;persist();draw();return;}
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
-    else if(act==="elnu"){openModal("elnu","");try{await runFlow(ELNU_FLOW);state.flash.elnu=true;}catch(e){state.flash.elnuErr=e.message;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
+    else if(act==="elnu"){openModal("elnu","");return;}
+    else if(act==="elnuSend"){b.disabled=true;try{await runFlow(ELNU_FLOW);state.flash.elnu=true;delete state.flash.elnuErr;}catch(e){state.flash.elnuErr=e.message;delete state.flash.elnu;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
     else if(act==="flow"){if(b.dataset.confirm&&!confirm(b.dataset.confirm))return;await runFlow(id);state.flash[id]=true;draw();setTimeout(()=>{delete state.flash[id];draw();},1800);}
     else if(act==="zone"){const to=b.dataset.to==="true",z=b.dataset.zone;
-      for(const d of propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&zoneName(d)===z))await setCap(d.id,"onoff",to);draw();}
+      const targets=propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&zoneName(d)===z);b.disabled=true;const results=await Promise.allSettled(targets.map(d=>setCap(d.id,"onoff",to)));const failed=targets.filter((d,i)=>results[i].status==="rejected");if(!isDemo()){await refresh({force:true});}else await draw();const unconfirmed=targets.filter(d=>state.refreshFailed||capVal(state.devices[d.id],"onoff")!==to||state.devices[d.id]?.available===false);state.groupResult={zone:z,ok:targets.length-new Set([...failed,...unconfirmed]).size,total:targets.length,failed:[...new Set([...failed,...unconfirmed])].map(devName)};await draw();}
     else if(act==="lock"){const d=state.devices[b.dataset.dev],to=b.dataset.to==="true";if(b.dataset.cf?!confirm((to?"Låsa ":"Låsa upp ")+devName(d)+"?"):(!to&&!confirm("Låsa upp "+devName(d)+"?")))return;await setCap(d.id,"locked",to);draw();}
     else if(act==="lampoff"){await setCap(b.dataset.dev,"onoff",false);draw();return;}
     else if(act==="alloff"){
@@ -3818,7 +3819,7 @@ document.addEventListener("click",async e=>{
     else if(act==="login"){if(!cfg.workerUrl){showErr("Fyll i serveradressen först.");return;}location.href=cfg.workerUrl.replace(/\/$/,"")+"/login";}
     else if(act==="logout"){try{await fetch(base()+"/logout",{method:"POST",headers:{"Authorization":"Bearer "+cfg.session}});}catch(e){}cfg.session="";persist();gateUpdate();state.devices={};draw();refresh({force:true});}
     else if(act==="pin"){if($("#pinIn").value===cfg.pin){state.adminOk=true;draw();}else{$("#pinIn").value="";$("#pinIn").placeholder="Fel PIN";}}
-    else if(act==="export"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(cfg,null,2)],{type:"application/json"}));a.download="energicentral-installningar.json";a.click();}
+    else if(act==="export"){const safe=clone(cfg);for(const k of Object.keys(safe))if(/session|password|token|secret|key|pin|ical|calurl|sheet.*url/i.test(k))delete safe[k];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(safe,null,2)],{type:"application/json"}));a.download="energicentral-installningar.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
     else if(act==="reset"){if(confirm("Återställa alla inställningar i den här webbläsaren?")){localStorage.removeItem("homeyDash2");cfg=activeCfg();state.cache={};state.devices={};refresh({force:true});}}
   }catch(err){showErr("Åtgärden misslyckades: "+err.message);}
 });
@@ -3848,7 +3849,8 @@ document.addEventListener("change",async e=>{
     if(t.id==="from"){state.from=t.value;draw();return;}
     if(t.id==="to"){state.to=t.value;draw();return;}
     if(t.id==="imp"){const f=t.files[0];if(!f)return;const j=JSON.parse(await f.text());const d=clone(DEFAULTS);
-      cfg={...d,...j,ids:{...d.ids,...(j.ids||{})},ui:{devices:{...(j.ui&&j.ui.devices)},flows:{...(j.ui&&j.ui.flows)},status:{...d.ui.status,...(j.ui&&j.ui.status)}}};persist();state.cache={};refresh({force:true});return;}
+      const protectedFields={};for(const k of Object.keys(cfg))if(/session|password|token|secret|key|pin|ical|calurl|sheet.*url/i.test(k))protectedFields[k]=cfg[k];
+      for(const k of Object.keys(j))if(/session|password|token|secret|key|pin|ical|calurl|sheet.*url/i.test(k))delete j[k];cfg={...d,...j,...protectedFields,ids:{...d.ids,...(j.ids||{})},ui:{devices:{...(j.ui&&j.ui.devices)},flows:{...(j.ui&&j.ui.flows)},status:{...d.ui.status,...(j.ui&&j.ui.status)}}};persist();state.cache={};refresh({force:true});return;}
     if(t.dataset.cfg){
       const path=t.dataset.cfg.split("."),val=t.type==="checkbox"?t.checked:t.value.trim();
       if(path[0]==="ids")cfg.ids[path[1]]=val;else if(path[0]==="markup")cfg.markup=parseFloat(String(val).replace(",","."))||0;else cfg[path[0]]=val;
