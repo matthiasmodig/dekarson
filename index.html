@@ -178,6 +178,9 @@ dialog::backdrop{background:#0009}
 .normnote{font-size:12px;color:var(--mut)}
 @media(max-width:800px){.drift-global{top:56px}.drift-panel{padding:7px 8px}.drift-panel .note{font-size:12px}}
 body.panel .drift-global{top:0}
+ 
+.mobile-nav{display:none}
+@media(max-width:800px){.side{overflow:visible}.side #nav{display:none}.mobile-nav{display:flex;align-items:center;gap:8px;width:100%;font-weight:600}.mobile-nav select{flex:1;min-width:0}.drift-global{top:52px}}
 </style>
 </head>
 <body>
@@ -188,6 +191,7 @@ body.panel .drift-global{top:0}
 <div class="app">
 <aside class="side">
   <div class="brand">Dekarsön 235</div>
+  <label class="mobile-nav">Meny <select id="mobileNav" aria-label="Meny"></select></label>
   <nav id="nav">
     <button data-tab="oversikt" aria-selected="true">Översikt</button>
     <button data-tab="styr" aria-selected="false">Enheter</button>
@@ -873,7 +877,7 @@ function applyTheme(m){const r=document.documentElement;if(m==="light"||m==="dar
   document.querySelectorAll("#segTheme button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.theme===(m||"auto")));}
 function setPanel(on){document.body.classList.toggle("panel",on);}
 function drawProp(){
-  {const sp=$("#segProp");if(sp)sp.style.display=["oversikt","energianalys"].includes(state.tab)?"":"none";}
+  {const sp=$("#segProp");if(sp)sp.style.display=["oversikt","energi","energianalys","klimat","status"].includes(state.tab)?"":"none";}
   $("#segProp").innerHTML=PROPS.map(p=>`<button data-prop="${p.k}" aria-pressed="${state.prop===p.k}">${p.name}</button>`).join("");
 }
 
@@ -1983,7 +1987,7 @@ async function renderEnergyCheck(){
   h+=`<section class="grp"><h3>Energifördelning och utetemperatur</h3><div class="card"><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div>${energyAnalysisChart(series,names,colors)}</div>
     <div class="note">Streckad stapel visar ett ofullständigt intervall. Utetemperaturen är en gemensam referens för 235 och 236.</div>
     <div class="grid" style="margin-top:12px">${keys.map((k,i)=>tile(names[i],fmt(valid.length?valid.reduce((n,r)=>n+r.vals[i],0):null,2),"kWh",valid.length+(dailyMode?" dygn med kategorivärden":" kvartsvärden med kategorier"))).join("")}</div></section>`;
-  h+=`<section class="grp"><h3>Periodvärden</h3><div class="card" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th><th>Rörlig kr</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
+  h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th><th>Rörlig kr</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
     ${series.slice().reverse().map(p=>`<tr><td>${esc(p.label)}</td><td>${p.status}</td><td>${fmt(p.total,3)}</td><td>${fmt(p.cost,2)}</td><td>${fmt(p.measured,1)}${p.expected>0?" / "+fmt(p.expected,0):""}</td><td>${fmt(p.pricedMinutes,1)}</td></tr>`).join("")}
   </tbody></table>${series.length?"":'<div class="note">Ingen detaljerad historik i vald period. Välj dygn, vecka eller månad för äldre värden.</div>'}</div>
     <div class="note">Rörlig kostnad uppskattas med observerat Tibber-timpris + 0,448 kr/kWh.</div>
@@ -2007,6 +2011,7 @@ async function renderEnergyCheck(){
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
+  state.eaExport={prop,names,series,from:R.s,to:R.e};
   $("#p-energianalys").innerHTML=h;
   $("#cmp").value=state.cmp;
   $("#eaRes").onchange=e=>{state.eaRes=e.target.value;draw();};
@@ -2546,7 +2551,7 @@ async function renderKlimat(){
   const groupedSensors=new Set([cfg.ids.floor,cfg.ids.nibe,NIBE_HOMEY_ID,cfg.ids.tesla,cfg.ids.ventilation,cfg.ids.fastighet,cfg.ids.entre]);
   if(state.prop==="235")groupedSensors.add(cfg.ids.ute);
   const all=propDevices().filter(d=>capVal(d,"measure_temperature")!=null&&!excluded(d)&&!groupedSensors.has(d.id));
-  const zones=[...new Set(all.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv"));
+  const zones=[...new Set(all.map(zn))].sort((a,b)=>a.localeCompare(b,"sv"));
   const hideK=d=>{const z=zn(d),n=devName(d);return (/tvättstuga/i.test(z)&&!/^temperatursensor/i.test(n))||(/kök/i.test(z)&&/^diskmaskin/i.test(n));};
   const tsFirst=d=>/^temperatursensor/i.test(devName(d))?0:1;
   const list=all.filter(d=>!hideK(d)&&(!state.climZone||zn(d)===state.climZone)).sort((a,b)=>zn(a).localeCompare(zn(b),"sv")||tsFirst(a)-tsFirst(b)||a.name.localeCompare(b.name,"sv"));
@@ -2554,13 +2559,14 @@ async function renderKlimat(){
   if(state.prop==="235"){
     h+=`<section class="grp"><h3>Utomhus och värmesystem</h3><div class="grid">${tile("Utetemperatur",fmt(nibeBT(1),1),"°C","myUplink · BT1")}<div class="card"><b>Värmepump NIBE</b><div class="note">Fullständiga driftvärden och historik</div><button class="btn sm" data-goto="varmepump">Visa värmepump</button></div></div></section>`+golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
   }
+  const temps=list.filter(d=>d.available!==false&&Number.isFinite(capVal(d,"measure_temperature")));if(temps.length){const ordered=[...temps].sort((a,b)=>capVal(a,"measure_temperature")-capVal(b,"measure_temperature"));const lo=ordered[0],hi=ordered[ordered.length-1];h+=grp("Klimatöversikt",tile("Lägsta i urval",fmt(capVal(lo,"measure_temperature"),1),"°C",devName(lo))+tile("Högsta i urval",fmt(capVal(hi,"measure_temperature"),1),"°C",devName(hi))+tile("Tillgängliga givare",temps.length,"st","Ej tillgängliga: "+(list.length-temps.length)),3);}
   h+=`<div class="bar"><b>Rum för rum</b><label>Visa <select id="climzone"><option value="">Alla rum</option>${zones.map(z=>`<option ${z===state.climZone?"selected":""}>${esc(z)}</option>`).join("")}</select></label></div>`;
   if(!list.length)h+=`<div class="card">Inga temperaturgivare hittades för ${PROPS.find(p=>p.k===state.prop).name}.</div>`;
   else{
     const byZone={};for(const d of list)(byZone[zn(d)]=byZone[zn(d)]||[]).push(d);
     for(const z of Object.keys(byZone)){
       h+=`<section class="grp"><h3>${ic(z)}${esc(z)}</h3><div class="grid">${byZone[z].map(d=>{const hu=capVal(d,"measure_humidity"),bat=capVal(d,"measure_battery");
-        return `<div class="card kcard" data-sens="${esc(d.id)}|measure_temperature" tabindex="0" role="button" title="Visa diagram över tid"><div class="top2"><span class="nm">${esc(d.id===cfg.ids.slab?"Betongplatta":devName(d))}</span></div><div class="big">${fmt(capVal(d,"measure_temperature"),1)} <small>°C</small></div><div class="meta">${hu!=null?`<span data-sens="${esc(d.id)}|measure_humidity" title="Visa fuktdiagram" style="text-decoration:underline dotted">Luftfuktighet ${fmt(hu,0)} %</span>`:""}${bat!=null?`<span>Batteri ${fmt(bat,0)} %</span>`:""}</div>${wxExtra(d)}</div>`;}).join("")}</div></section>`;
+        return `<div class="card kcard" data-sens="${esc(d.id)}|measure_temperature" tabindex="0" role="button" title="Visa diagram över tid"><div class="top2"><span class="nm">${esc(d.id===cfg.ids.slab?"Betongplatta":devName(d))}</span></div>${deviceDrift(d).length?`<div class="drift-tag">⚠ ${esc(deviceDrift(d).map(a=>a.reason).join(" · "))}</div>`:""}<div class="big">${fmt(capVal(d,"measure_temperature"),1)} <small>°C</small></div><div class="meta">${hu!=null?`<span data-sens="${esc(d.id)}|measure_humidity" title="Visa fuktdiagram" style="text-decoration:underline dotted">Luftfuktighet ${fmt(hu,0)} %</span>`:""}${bat!=null?`<span>Batteri ${fmt(bat,0)} %</span>`:""}</div>${wxExtra(d)}</div>`;}).join("")}</div></section>`;
     }
     h+=`<div class="note">Klicka på en temperatur eller luftfuktighet för diagram över tid.</div>`;
   }
@@ -3383,6 +3389,7 @@ function renderAdmin(){
   const stNames={lights:"Tända lampor",sockets:"Uttag på",locks:"Lås",open:"Kontakter aktiva",alarms:"Larm",motion:"Rörelse",battery:"Svagt batteri",temps:"Temperaturer"};
   const idf=(k,l)=>`<label class="adm-l">${l}<input type="text" data-cfg="ids.${k}" value="${esc(cfg.ids[k])}"></label>`;
   let h=`<div class="grid wide">${attnHtml()}
+  <div class="card"><h2>Värmepumpens referensvärden</h2><div class="note">Frivilliga lokala bedömningsgränser. Ändrar inte NIBE:s inställningar. Kontrollera driftläge och meny 7.1.10.3 först.</div>${[["hpGmLow","Gradminuter min"],["hpGmHigh","Gradminuter max"],["hpHeatLow","ΔT värmebärare min (°C)"],["hpHeatHigh","ΔT värmebärare max (°C)"]].map(([k,l])=>`<label class="adm-l">${l}<input type="number" step="any" data-cfg="${k}" value="${esc(cfg[k]??"")}" placeholder="Ej inställt"></label>`).join("")}</div>
   <div class="card"><h2>Anslutning</h2>
     <label class="adm-l">Anslutningssätt<select data-cfg="mode"><option value="cloud" ${isCloud()?"selected":""}>Via inloggning (överallt)</option><option value="local" ${!isCloud()?"selected":""}>Direkt hemma (API-nyckel)</option></select></label>
     ${isCloud()?`<label class="adm-l">Serveradress<input type="text" data-cfg="workerUrl" value="${esc(cfg.workerUrl)}" placeholder="https://dekarson-api.NAMN.workers.dev"></label>
@@ -3591,6 +3598,7 @@ function allDrift(){
     if(!nibeFresh(nibeSnapshot()))rows.push({level:"warn",name:"myUplink",zone:"Värmepump",reason:"Driftdata saknas eller är äldre än 3 minuter"});
     if(vpPhasePower()==null)rows.push({level:"warn",name:"VP L1–L3",zone:"Värmepump",reason:"Komplett effektmätning saknas"});
   }
+  if(state.prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&catPower().flag)rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
   if(state.refreshFailed)rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
   return rows.sort((a,b)=>Number(b.level==="bad")-Number(a.level==="bad"));
 }
@@ -3599,7 +3607,7 @@ function driftList(rows){
 }
 function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
-  if(!Object.keys(state.devices||{}).length){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
+  if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
   const rows=allDrift();
   el.innerHTML='<div class="drift-panel '+(rows.length?"alert":"")+'"><b style="color:var(--'+(rows.length?"bad":"good")+')">'+(rows.length?"⚠ "+rows.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">Dekarsön '+esc(state.prop)+'</span><button class="btn sm" data-goto="status">Visa status</button></div>';
 }
@@ -3614,11 +3622,12 @@ function hpNormHtml(d,point,fresh){
   const v=id=>fresh&&Number.isFinite(point(id)?.value)?point(id).value:null;
   const hz=v("5927"),gm=v("781"),a=v("8"),b=v("1708"),bt10=v("13"),bt11=v("14"),brine=bt10!=null&&bt11!=null?bt10-bt11:null;
   const running=Number.isFinite(hz)&&hz>0;
-  const limits=cfg.hpNorm||{},gmLow=limits.gmLow,gmHigh=limits.gmHigh,heatLow=limits.heatLow,heatHigh=limits.heatHigh;
+  const read=k=>cfg[k]!=null&&String(cfg[k]).trim()!==""&&Number.isFinite(Number(cfg[k]))?Number(cfg[k]):null;
+  const gmLow=read("hpGmLow"),gmHigh=read("hpGmHigh"),heatLow=read("hpHeatLow"),heatHigh=read("hpHeatHigh");
   return '<section class="grp"><h3>Driftvärden och riktvärden</h3><div class="note">Indikativ bedömning, inte ett NIBE-larm. Köldbärarens riktvärde gäller efter stabil kompressordrift. Egna värmesystemgränser måste verifieras före användning.</div><div class="grid">'+
     normCard("ΔT köldbärare",brine,"°C",2,5,running?"NIBE: 2–5 °C vid stabil drift; ögonblicksbild":"Kompressor av eller drift okänd",running)+
-    normCard("ΔT värmebärare",fresh?d.heating:null,"°C",heatLow,heatHigh,"Installations- och driftlägesberoende; egna gränser krävs",false)+
-    normCard("Gradminuter",gm,"GM",gmLow,gmHigh,"Värmebehov; jämför med pumpens egna start- och tillsatsinställningar",false)+
+    normCard("ΔT värmebärare",fresh?d.heating:null,"°C",heatLow,heatHigh,"Egna referensvärden, bedöms endast med kompressorn igång",running)+
+    normCard("Gradminuter",gm,"GM",gmLow,gmHigh,"Egna gränser från pumpens start- och tillsatsinställningar; inget NIBE-larm",true)+
     normCard("Framledning mot börvärde",a!=null&&b!=null?a-b:null,"°C",null,null,"Avvikelse visas utan fast norm vid varmvatten eller driftväxling",false)+'</div></section>';
 }
 
@@ -3717,14 +3726,15 @@ async function renderIdrott(){
 }
 
 const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
-function navIcons(){document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
+function navIcons(){const menu=$("#mobileNav");if(menu)menu.innerHTML=[...document.querySelectorAll("#nav button:not([hidden])")].map(b=>`<option value="${esc(b.dataset.tab)}">${esc(b.textContent.trim())}</option>`).join("");document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="kameror"&&!CAMERAS_ON)t="oversikt";
   if(t==="timpris")t="oversikt";
   if(t==="idrott"&&!SPORT_ON)t="oversikt";
   if(t==="plan"){t="styr";state.styrView="hus";state.husRoom=null;}else if(t==="styr"&&state.styrView==="hus")state.styrView="styr";
-  state.tab=t;state.prop=(t==="oversikt"||t==="energianalys")?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
+  state.tab=t;state.prop=(["oversikt","energi","energianalys","klimat","status"].includes(t))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
+  if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
   for(const k of ["oversikt","energi","energianalys","varmepump","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
   const stale=t!=="idrott"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
@@ -3819,6 +3829,7 @@ document.addEventListener("click",async e=>{
     else if(act==="login"){if(!cfg.workerUrl){showErr("Fyll i serveradressen först.");return;}location.href=cfg.workerUrl.replace(/\/$/,"")+"/login";}
     else if(act==="logout"){try{await fetch(base()+"/logout",{method:"POST",headers:{"Authorization":"Bearer "+cfg.session}});}catch(e){}cfg.session="";persist();gateUpdate();state.devices={};draw();refresh({force:true});}
     else if(act==="pin"){if($("#pinIn").value===cfg.pin){state.adminOk=true;draw();}else{$("#pinIn").value="";$("#pinIn").placeholder="Fel PIN";}}
+    else if(act==="eaExport"){const ex=state.eaExport;if(!ex||ex.prop!==state.prop)return;const csv=v=>'"'+String(v??"").replaceAll('"','""')+'"',num=v=>Number.isFinite(v)?String(v).replace(".",","):"";const lines=[["Period","Status","Total kWh","Rörlig kr","Mätminuter","Prissatta minuter","myUplink °C","Äldre givare °C",...ex.names.map(n=>n+" kWh"),...ex.names.map(n=>n+" kr")],...ex.series.map(p=>[p.label,p.status,num(p.total),num(p.cost),num(p.measured),num(p.pricedMinutes),num(p.out),num(p.oldOut),...ex.names.map((_,i)=>num(p.categories?.[i])),...ex.names.map((_,i)=>num(p.costs?.[i]))])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(csv).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download="dekarson-"+ex.prop+"-"+ex.from+"-"+ex.to+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
     else if(act==="export"){const safe=clone(cfg);for(const k of Object.keys(safe))if(/session|password|token|secret|key|pin|ical|calurl|sheet.*url/i.test(k))delete safe[k];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(safe,null,2)],{type:"application/json"}));a.download="energicentral-installningar.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
     else if(act==="reset"){if(confirm("Återställa alla inställningar i den här webbläsaren?")){localStorage.removeItem("homeyDash2");cfg=activeCfg();state.cache={};state.devices={};refresh({force:true});}}
   }catch(err){showErr("Åtgärden misslyckades: "+err.message);}
@@ -3838,6 +3849,7 @@ document.addEventListener("change",async e=>{
     if(t.dataset&&t.dataset.plan){cfg.plan=cfg.plan||{};cfg.plan[t.dataset.plan]=t.value;if(t.dataset.plan==="to"||t.dataset.plan==="from"){const sl=planSlots();if(cfg.plan.from&&cfg.plan.to&&cfg.plan.from>cfg.plan.to){if(t.dataset.plan==="from")cfg.plan.to=sl[sl.length-1].k;else cfg.plan.from=sl[0].k;}}persist();draw();return;}
     if(t.dataset.eagroup!=null){state.eaGroups??={};state.eaGroups[state.prop]??={};state.eaGroups[state.prop][t.dataset.eagroup]=t.checked;draw();return;}
     if(t.id==="eaTemperature"){state.eaTemperature=t.checked;draw();return;}
+    if(t.id==="mobileNav"){showTab(t.value);return;}
     if(t.id==="styrSearch"){state.styrSearch=t.value;draw();return;}
     if(t.id==="styrFilter"){state.styrFilter=t.value;draw();return;}
     if(t.id==="styrzone"){state.styrZone=t.value;draw();return;}
