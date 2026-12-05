@@ -559,9 +559,9 @@ function applyDagbok(S,D){
 /* Övrigt = Entréplatta (Homeys definition). Läses direkt från rapportenhet om ID anges i Admin, annars summan av de två mätarna. */
 function buildOvr(S){
   if(S.ovr&&!S.ovr.comp&&cfg.ids.ovr)return S;
-  const parts=[S.entre].filter(Boolean);if(!parts.length){S.ovr=null;return S;}
+  const parts=[S.entre,S.golv].filter(Boolean);if(!parts.length){S.ovr=null;return S;}
   const o={kwh:{},kr:{},comp:true,est:parts.some(p=>p.est)};
-  for(const m of ["kwh","kr"])for(const p of parts)for(const d of Object.keys(p[m]||{})){if(p[m][d]!=null)o[m][d]=(o[m][d]||0)+p[m][d];}
+  for(const m of ["kwh","kr"])for(const p of parts)for(const d of Object.keys(p[m]||{})){if(p===S.golv&&d>="2026-12-05")continue;if(p[m][d]!=null)o[m][d]=(o[m][d]||0)+p[m][d];}
   S.ovr=o;return S;
 }
 /* kr saknas i Homey för vissa enheter: uppskatta med dygnets snittpris (kr/kWh) för hela huset. Rapportenhet i Homey ger exakt värde. */
