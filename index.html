@@ -758,7 +758,7 @@ function ventGroup(){
 /* ΔT kommer från Homeys Logic-variabler (Delta T VP / Golvvärme / Uterum). Homey är sanningen; dashboarden räknar inte själv. */
 async function loadVars(){
   if(isDemo())return null;
-  try{if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};}catch(e){return null;}
+  try{if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};state.logicFetchFailed=false;}catch(e){state.logicFetchFailed=true;return null;}
   return state.vars.v;
 }
 /* Fördelning av traktorns uppmätta effekt: Homey-variablerna är källa, annars samma regel räknad här (MV på: högst 15 W laddning, resten MV; MV av: allt laddning) */
@@ -877,7 +877,7 @@ function applyTheme(m){const r=document.documentElement;if(m==="light"||m==="dar
   document.querySelectorAll("#segTheme button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.theme===(m||"auto")));}
 function setPanel(on){document.body.classList.toggle("panel",on);}
 function drawProp(){
-  {const sp=$("#segProp");if(sp)sp.style.display=["oversikt","energi","energianalys","klimat","status"].includes(state.tab)?"":"none";}
+  {const sp=$("#segProp");if(sp)sp.style.display=(["oversikt","energi","energianalys","klimat","status"].includes(state.tab)||state.tab==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?"":"none";}
   $("#segProp").innerHTML=PROPS.map(p=>`<button data-prop="${p.k}" aria-pressed="${state.prop===p.k}">${p.name}</button>`).join("");
 }
 
@@ -1000,7 +1000,7 @@ async function devModalHtml(id){
     const vals=days.map(x=>kw&&kw[x]!=null?kw[x]:null);
     if(vals.some(x=>x!=null))h+=`<div class="card" style="margin-top:14px"><h2>Energi per dygn, 14 dygn (kWh)</h2>${barChart(vals,null,days.map(labelDate),"kWh")}<div class="note">Skillnaden i Homeys ackumulerade mätare per dygn.</div></div>`;}catch(e){}}
   if(hasP||on){const x=await onoffModalHtml(id);h+=x.replace(/^<div class="mhead">[\s\S]*?<\/div>/,"");}
-  else h+=`<div class="note" style="margin-top:12px">Klicka på ett värde för att se diagram över tid.</div>`;
+  else h+=(cap.meter_power?await deviceEnergyHtml(d,...sensRange()):"")+`<div class="note" style="margin-top:12px">Klicka på ett värde för att se diagram över tid.</div>`;
   return h;}
 /* El nu: visar läget i dashboarden och skickar samma rapport till WhatsApp via ett eget Homey-flöde */
 const ELNU_FLOW="e308c047-44ea-41b3-93a4-266962abe524",ELNU={live:"560efffc-57e8-4277-a202-933f2f6efb58",month:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",price:"d58b4538-b597-4d48-b58d-1794b7ff6d64"};
@@ -1510,7 +1510,7 @@ async function renderOversikt(){
     g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:delta(rd,rdp,"")},{v:kd,un:"kWh",dec:1,sub:delta(kd,kdp,"")});
     g1+=tileA('data-tpavg="1"',"Elpris nu",pnow!=null?fmt(pnow,2):"–","kr/kWh",ph0!=null?"Nästa 8 h i snitt: "+fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2):"Tibber + påslag");
     const elGrp=grp("El just nu",g1,4);
-    h+=elGrp+catPowerHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="elbil"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
+    h+=elGrp+catPowerHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
@@ -3060,7 +3060,7 @@ function devCard(d){
   return h+`</div>`;
 }
 function viewSw(act,cur,opts){return `<div class="seg" role="tablist" style="margin-bottom:12px">${opts.map(([k,l])=>`<button data-act="${act}" data-v="${k}" role="tab" aria-pressed="${cur===k}">${l}</button>`).join("")}</div>`;}
-function styrSwitch(){const v=["flows","sonos"].includes(state.styrView)?state.styrView:"styr";return viewSw("styrview",v,[["styr","Styrningar"],["flows","Flows"],["sonos","Sonos"]]);}
+function styrSwitch(){const v=["flows","sonos"].includes(state.styrView)?state.styrView:"styr";return viewSw("styrview",v,state.prop==="236"?[["styr","Enheter"]]:[["styr","Enheter"],["flows","Flows"],["sonos","Sonos"]]);}
 function styrSwitchOld(){const v=state.styrView==="flows"?"flows":"styr";
   return `<div class="seg" role="tablist" style="display:flex;gap:6px;margin-bottom:12px"><button class="btn ${v==="styr"?"pri":""}" data-act="styrview" data-v="styr" role="tab" aria-selected="${v==="styr"}">Styrningar</button><button class="btn ${v==="flows"?"pri":""}" data-act="styrview" data-v="flows" role="tab" aria-selected="${v==="flows"}">Flows</button></div>`;}
 /* ---------- Planritning Dekarsön 235 (SVG, ritad efter husritningen) ---------- */
@@ -3289,15 +3289,15 @@ async function renderStyr(){
   if(state.styrView==="hus"){await loadVars();renderHus();return;}
   await loadVars();
   const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[cfg.ids.vp236]);
-  const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&(hasOnoff(d)&&isShown(d)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature));
+  const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&(hasOnoff(d)&&isShown(d)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
   const hidden=propDevices().filter(d=>hasOnoff(d)&&!idsGrp.has(d.id)&&cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].show===false);
   const q=(state.styrSearch||"").toLocaleLowerCase("sv"),rooms=[...new Set(devs.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv")),zsel=rooms.includes(state.styrZone)?state.styrZone:"";
-  const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"||state.styrFilter==="sensor"&&!hasOnoff(d)));
+  const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"||state.styrFilter==="sensor"&&!hasOnoff(d)||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
   const by={};for(const d of list)(by[zoneName(d)]=by[zoneName(d)]||[]).push(d);
-  let h=styrSwitch()+(state.groupResult?`<div class="card" role="status"><b>${esc(state.groupResult.zone)}: ${state.groupResult.ok} av ${state.groupResult.total} bekräftade</b>${state.groupResult.failed.length?`<div class="drift-tag">Ej bekräftade: ${esc(state.groupResult.failed.join(", "))}</div>`:""}</div>`:"")+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"],["sensor","Temperaturgivare"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${snabbFlows()}`;
+  let h=styrSwitch()+(state.groupResult?`<div class="card" role="status"><b>${esc(state.groupResult.zone)}: ${state.groupResult.ok} av ${state.groupResult.total} bekräftade</b>${state.groupResult.failed.length?`<div class="drift-tag">Ej bekräftade: ${esc(state.groupResult.failed.join(", "))}</div>`:""}</div>`:"")+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"],["sensor","Temperaturgivare"],["meter","Energimätare"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${state.prop==="235"?snabbFlows():""}`;
   for(const z of Object.keys(by).sort((a,b)=>a.localeCompare(b,"sv"))){
-    const lights=by[z].filter(isLamp),anyOn=lights.some(d=>d.capabilitiesObj.onoff.value);
-    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort((a,b)=>devName(a).localeCompare(devName(b),"sv")).map(d=>hasOnoff(d)?devCard(d):'<div class="card"><b>'+esc(devName(d))+'</b><div class="note">'+esc(zoneName(d))+'</div><div>'+fmt(capVal(d,"measure_temperature"),1)+' °C</div>'+driftList(deviceDrift(d).map(a=>({...a,name:devName(d),zone:zoneName(d)})))+'</div>').join("")}</div>`;
+    const lights=by[z].filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)),anyOn=lights.some(d=>d.capabilitiesObj.onoff.value);
+    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort((a,b)=>devName(a).localeCompare(devName(b),"sv")).map(d=>hasOnoff(d)?devCard(d):'<div class="card"><b>'+esc(devName(d))+'</b><div class="note">'+esc(zoneName(d))+'</div>'+(capVal(d,"measure_temperature")!=null?'<div>'+fmt(capVal(d,"measure_temperature"),1)+' °C</div>':'')+(capVal(d,"measure_power")!=null?'<div>'+fmt(capVal(d,"measure_power"),0)+' W</div>':'')+driftList(deviceDrift(d).map(a=>({...a,name:devName(d),zone:zoneName(d)})))+'<button class="btn sm" data-devopen="'+esc(d.id)+'">Visa mätvärden och historik</button></div>').join("")}</div>`;
   }
   if(hidden.length)h+=`<div class="zonehead"><b>Dolda (${hidden.length})</b></div><div class="bar">${hidden.map(d=>`<button class="btn sm" data-act="unhide" data-dev="${esc(d.id)}">Visa ${esc(devName(d))}</button>`).join("")}</div>`;
   if(!list.length)h+=`<div class="card">Inga enheter att visa. Välj vilka som ska synas under Admin.</div>`;
@@ -3672,6 +3672,7 @@ function allDrift(prop=state.prop){
     rows.push(...hpReferenceDrift());
   }
   if(prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&categoryBalance235Flag())rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
+  if(state.logicFetchFailed&&prop==="235")rows.push({level:"warn",name:"Homey Logic",zone:"System",reason:"Senaste variabelhämtning misslyckades"});
   if(state.refreshFailed&&prop==="235")rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
   return rows.sort((a,b)=>Number(b.level==="bad")-Number(a.level==="bad"));
 }
@@ -3710,7 +3711,7 @@ function systemDriftHtml(){
     tile("Homey",state.refreshFailed?"Fel":last?"Hämtad":"–","","Senaste lyckade enhetshämtning: "+stamp(last))+
     tile("myUplink",nibeFresh(d)?"Aktuell":"–","","Senaste mätning: "+stamp(Date.parse(d?.collectedAt||"")))+
     tile("Shelly VP",vpPhasePower()==null?"Ofullständig":"3 av 3","","Tillförd effekt: "+fmt(vpPhasePower(),0)+" W")+
-    tile("Logic",state.vars?.t?"Hämtad":"–","","Senaste lyckade läsning: "+stamp(state.vars?.t))+
+    tile("Logic",state.logicFetchFailed?"Fel":state.vars?.t?"Hämtad":"–","","Senaste lyckade läsning: "+stamp(state.vars?.t))+
     '</div><div class="note">Tibber, Google Sheets och WhatsApp kräver separata verifierade hälsokontroller; här visas ingen grön status utan underlag.</div></section>';
 }
 
@@ -3884,7 +3885,7 @@ function showTab(t){
   if(t==="timpris")t="oversikt";
   if(t==="idrott"&&!SPORT_ON)t="oversikt";
   if(t==="plan"){t="styr";state.styrView="hus";state.husRoom=null;}else if(t==="styr"&&state.styrView==="hus")state.styrView="styr";
-  state.tab=t;state.prop=(["oversikt","energi","energianalys","klimat","status"].includes(t))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
+  state.tab=t;state.prop=(["oversikt","energi","energianalys","klimat","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
   if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
   for(const k of ["oversikt","energi","energianalys","varmepump","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
@@ -3897,7 +3898,7 @@ function showTab(t){
    ===================================================================== */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-goto]");if(b)showTab(b.dataset.goto);});
 $("#nav").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b)showTab(b.dataset.tab);});
-$("#segProp").addEventListener("click",e=>{const b=e.target.closest("[data-prop]");if(!b)return;state.prop=state.ovProp=b.dataset.prop;drawProp();draw();});
+$("#segProp").addEventListener("click",e=>{const b=e.target.closest("[data-prop]");if(!b)return;state.prop=state.ovProp=b.dataset.prop;state.styrZone="";state.groupResult=null;drawProp();draw();});
 
 document.addEventListener("click",async e=>{
   {const a=e.target.closest("[data-spsport]"),b=e.target.closest("[data-spliga]"),c=e.target.closest("[data-spview]");
@@ -3965,7 +3966,7 @@ document.addEventListener("click",async e=>{
     else if(act==="garageport"){const d=state.devices[b.dataset.dev];if(!d)return;if(!confirm((b.dataset.nm||"Garageporten")+": öppna eller stänga porten?"))return;await setCap(d.id,"onoff",true);draw();}
     else if(act==="roomwin"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husWin(r))await setCap(d.id,"onoff",to);draw();}
     else if(act==="roomlights"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husDevs(r).filter(d=>isLamp(d)&&hasOnoff(d)))await setCap(d.id,"onoff",to);draw();}
-    else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";draw();}
+    else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";state.prop=["flows","sonos"].includes(state.styrView)?"235":state.ovProp||"235";drawProp();draw();}
     else if(act==="batall"){cfg.ui.status.batAll=!cfg.ui.status.batAll;persist();draw();return;}
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
     else if(act==="elnu"){openModal("elnu","");return;}
