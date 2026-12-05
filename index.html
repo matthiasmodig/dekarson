@@ -184,6 +184,7 @@ dialog::backdrop{background:#0009}
     <button data-tab="plan" aria-selected="false">Planritning</button>
     <button data-tab="energi" aria-selected="false">Energi</button>
     <button data-tab="energianalys" aria-selected="false">Energianalys</button>
+    <button data-tab="varmepump" aria-selected="false">Värmepump</button>
     <button data-tab="klimat" aria-selected="false">Värme &amp; klimat</button>
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
@@ -211,6 +212,7 @@ dialog::backdrop{background:#0009}
   <section id="p-kort" class="hide"></section>
   <section id="p-energi" class="hide"></section>
   <section id="p-energianalys" class="hide"></section>
+  <section id="p-varmepump" class="hide"></section>
   <section id="p-klimat" class="hide"></section>
   <section id="p-kameror" class="hide"></section>
   <section id="p-idrott" class="hide"></section>
@@ -3160,12 +3162,28 @@ async function refresh(opts={}){
     setStatus("Fel",true);
   }finally{busy=false;}
 }
+async function renderHeatPump(){
+ const el=$("#p-varmepump");await loadVars();
+ const v=id=>Object.values(state.vars?.v||{}).find(x=>x.id===id)?.value;
+ let d=null;try{if(!isDemo())d=JSON.parse(v("da9eb713-eff5-4368-845d-630b51504292")||"null");}catch{}
+ const age=Date.now()-Date.parse(d?.collectedAt||"");
+ const fresh=Number.isFinite(age)&&age>=-60000&&age<=180000;
+ const point=id=>d?.points?.find(p=>String(p.id)===id);
+ const time=t=>Number.isFinite(Date.parse(t))?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}):"–";
+ const card=(label,value,unit,note)=>tile(label,typeof value==="number"&&Number.isFinite(value)?fmt(value,2):"–",unit,note);
+ const groups=[["Värmesystem",[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["781","Gradminuter"]]],["Köldbärare",[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"]]],["Kompressor",[["5927","Kompressorfrekvens"]]],["Varmvatten",[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"]]],["Energi och effektivitet",[["22130","NIBE momentan använd effekt (jämförelse)"],["24982","Termisk effekt"],["28392","Total produktion"],["28393","NIBE total konsumtion (jämförelse)"]]]];
+ let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata mottagen':'Driftdata saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+' · Elförbrukning mäts endast via Shelly.</div><div class="grid">'+card("Momentan COP",fresh?d.cop:null,"","Uppskattat värde")+card("Tillförd effekt",fresh?d.watts:null,"W","Shelly VP L1–L3")+card("Termisk effekt",fresh?point("24982")?.value:null,"kW","myUplink")+card("Delta T värme",fresh?d.heating:null,"°C","Framledning − retur")+card("Delta T köldbärare",fresh?d.brine:null,"°C","In − ut")+card("Utetemperatur",fresh?point("4")?.value:null,"°C","BT1 · "+time(point("4")?.timestamp))+'</div></section>';
+ for(const [name,items] of groups){h+='<section class="grp"><h3>'+name+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);return card(label,fresh?p?.value:null,esc(p?.unit||""),"Mätt: "+time(p?.timestamp));}).join("")+'</div></section>';}
+ el.innerHTML=h;
+}
+
 async function draw(){
   state.keepFocus=document.activeElement&&["q","aq"].includes(document.activeElement.id);
   const dqf=document.activeElement&&document.activeElement.id==="dq";
   if(state.tab==="oversikt"){await renderOversikt();if(dqf){const q=$("#dq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}}
   else if(state.tab==="energi"){await renderEnergi();fitDiagram();}
   else if(state.tab==="energianalys")await renderEnergyCheck();
+  else if(state.tab==="varmepump")await renderHeatPump();
   else if(state.tab==="klimat")await renderKlimat();
   else if(state.tab==="kameror")renderKameror();
   else if(state.tab==="idrott")await renderIdrott();
@@ -3252,7 +3270,7 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
+const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
 function navIcons(){document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="kameror"&&!CAMERAS_ON)t="oversikt";
@@ -3261,7 +3279,7 @@ function showTab(t){
   if(t==="plan"){t="styr";state.styrView="hus";state.husRoom=null;}else if(t==="styr"&&state.styrView==="hus")state.styrView="styr";
   state.tab=t;state.prop=t==="oversikt"?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
-  for(const k of ["oversikt","energi","energianalys","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
+  for(const k of ["oversikt","energi","energianalys","varmepump","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
   const stale=t!=="idrott"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
 }
