@@ -3218,15 +3218,15 @@ async function renderStyr(){
   if(state.styrView==="hus"){await loadVars();renderHus();return;}
   await loadVars();
   const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[cfg.ids.vp236]);
-  const devs=propDevices().filter(d=>hasOnoff(d)&&isShown(d)&&!idsGrp.has(d.id));
+  const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&(hasOnoff(d)&&isShown(d)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature));
   const hidden=propDevices().filter(d=>hasOnoff(d)&&!idsGrp.has(d.id)&&cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].show===false);
   const q=(state.styrSearch||"").toLocaleLowerCase("sv"),rooms=[...new Set(devs.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv")),zsel=rooms.includes(state.styrZone)?state.styrZone:"";
-  const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"));
+  const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"||state.styrFilter==="sensor"&&!hasOnoff(d)));
   const by={};for(const d of list)(by[zoneName(d)]=by[zoneName(d)]||[]).push(d);
-  let h=styrSwitch()+(state.groupResult?`<div class="card" role="status"><b>${esc(state.groupResult.zone)}: ${state.groupResult.ok} av ${state.groupResult.total} bekräftade</b>${state.groupResult.failed.length?`<div class="drift-tag">Ej bekräftade: ${esc(state.groupResult.failed.join(", "))}</div>`:""}</div>`:"")+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${snabbFlows()}`;
+  let h=styrSwitch()+(state.groupResult?`<div class="card" role="status"><b>${esc(state.groupResult.zone)}: ${state.groupResult.ok} av ${state.groupResult.total} bekräftade</b>${state.groupResult.failed.length?`<div class="drift-tag">Ej bekräftade: ${esc(state.groupResult.failed.join(", "))}</div>`:""}</div>`:"")+`<div class="bar"><label>Sök <input type="search" id="styrSearch" value="${esc(state.styrSearch||"")}" placeholder="Namn eller rum"></label><label>Typ/status <select id="styrFilter">${[["","Alla"],["on","Aktiva"],["drift","Driftavvikelser"],["lamp","Belysning"],["socket","Uttag"],["sensor","Temperaturgivare"]].map(([k,l])=>`<option value="${k}" ${k===(state.styrFilter||"")?"selected":""}>${l}</option>`).join("")}</select></label><label>Rum <select id="styrzone"><option value="">Alla rum</option>${rooms.map(z=>`<option ${z===zsel?"selected":""}>${esc(z)}</option>`).join("")}</select></label><span class="grow"></span></div>${snabbFlows()}`;
   for(const z of Object.keys(by).sort((a,b)=>a.localeCompare(b,"sv"))){
     const lights=by[z].filter(isLamp),anyOn=lights.some(d=>d.capabilitiesObj.onoff.value);
-    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort((a,b)=>devName(a).localeCompare(devName(b),"sv")).map(devCard).join("")}</div>`;
+    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort((a,b)=>devName(a).localeCompare(devName(b),"sv")).map(d=>hasOnoff(d)?devCard(d):'<div class="card"><b>'+esc(devName(d))+'</b><div class="note">'+esc(zoneName(d))+'</div><div>'+fmt(capVal(d,"measure_temperature"),1)+' °C</div>'+driftList(deviceDrift(d).map(a=>({...a,name:devName(d),zone:zoneName(d)})))+'</div>').join("")}</div>`;
   }
   if(hidden.length)h+=`<div class="zonehead"><b>Dolda (${hidden.length})</b></div><div class="bar">${hidden.map(d=>`<button class="btn sm" data-act="unhide" data-dev="${esc(d.id)}">Visa ${esc(devName(d))}</button>`).join("")}</div>`;
   if(!list.length)h+=`<div class="card">Inga enheter att visa. Välj vilka som ska synas under Admin.</div>`;
@@ -3592,14 +3592,14 @@ function deviceDrift(d){
   const b=capVal(d,"measure_battery");if(Number.isFinite(b)&&b<=20)a.push({level:"warn",reason:"Lågt batteri · "+fmt(b,0)+" %"});
   return a;
 }
-function allDrift(){
-  const rows=[];for(const d of propDevices())for(const a of deviceDrift(d))rows.push({...a,name:devName(d),zone:zoneName(d),id:d.id});
-  if(state.prop==="235"&&!isDemo()){
+function allDrift(prop=state.prop){
+  const rows=[];for(const d of countable(Object.values(state.devices||{})).filter(d=>propOf(d)===prop))for(const a of deviceDrift(d))rows.push({...a,name:devName(d),zone:zoneName(d),id:d.id});
+  if(prop==="235"&&!isDemo()){
     if(!nibeFresh(nibeSnapshot()))rows.push({level:"warn",name:"myUplink",zone:"Värmepump",reason:"Driftdata saknas eller är äldre än 3 minuter"});
     if(vpPhasePower()==null)rows.push({level:"warn",name:"VP L1–L3",zone:"Värmepump",reason:"Komplett effektmätning saknas"});
   }
-  if(state.prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&catPower().flag)rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
-  if(state.refreshFailed)rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
+  if(prop==="235"&&state.prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&catPower().flag)rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
+  if(state.refreshFailed&&prop==="235")rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
   return rows.sort((a,b)=>Number(b.level==="bad")-Number(a.level==="bad"));
 }
 function driftList(rows){
@@ -3608,8 +3608,8 @@ function driftList(rows){
 function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
   if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
-  const rows=allDrift();
-  el.innerHTML='<div class="drift-panel '+(rows.length?"alert":"")+'"><b style="color:var(--'+(rows.length?"bad":"good")+')">'+(rows.length?"⚠ "+rows.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">Dekarsön '+esc(state.prop)+'</span><button class="btn sm" data-goto="status">Visa status</button></div>';
+  const a235=allDrift("235"),a236=allDrift("236"),rows=[...a235,...a236];
+  el.innerHTML='<div class="drift-panel '+(rows.length?"alert":"")+'"><b style="color:var(--'+(rows.length?"bad":"good")+')">'+(rows.length?"⚠ "+rows.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.length+' · 236: '+a236.length+'</span><button class="btn sm" data-goto="status">Visa status</button></div>';
 }
 function normCard(label,value,unit,low,high,context,applicable){
   const valid=Number.isFinite(value),active=valid&&applicable&&Number.isFinite(low)&&Number.isFinite(high)&&high>low;
