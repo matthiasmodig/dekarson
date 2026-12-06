@@ -41,6 +41,15 @@ run("Full-month totals only; missing and partial periods excluded",()=>{
   assert.equal(fees.monthsInRange({s:"2026-10-25",e:"2026-12-06"}).join(),"2026-11");
   delete M.kr["2026-11-02"];assert.equal(fees.completeMonthReport(M,"2026-11","2026-12-06"),null);
 });
+run("Month-to-date aligns calendar dates without overflowing short months",()=>{
+ const f=new Function("addDays","diffDays","dayArray",cut("function monthComparisonRange(","function calcRange(")+"\nreturn {monthComparisonRange,comparisonArray,comparableTotals};")(plusDays,(a,b)=>(Date.parse(b)-Date.parse(a))/86400000,(T,u,a,n)=>Array.from({length:n},(_,i)=>T[u][plusDays(a,i)]??null));
+ assert.equal(f.monthComparisonRange("2026-12-01","2026-12-06").ps,"2026-11-01");
+ assert.equal(f.monthComparisonRange("2026-12-01","2026-12-06").pe,"2026-11-06");
+ assert.equal(f.monthComparisonRange("2026-12-01","2026-12-06",true).pe,"2025-12-06");
+ assert.equal(f.monthComparisonRange("2026-03-01","2026-03-31").pe,"2026-02-28");
+ assert.equal(f.comparisonArray({kr:{"2026-02-28":10,"2026-03-01":99}},"kr",{ps:"2026-02-01",pe:"2026-02-28",len:31}).slice(-4).join(","),"10,,,");
+ assert(!f.comparableTotals({n:31,missing:0,v:100},{n:28,missing:0,v:100}));
+});
 const auth=new Function(worker.replace("export default {","const worker={")+"\nreturn {canControl,bearer,sessionIdentity};")();
 run("Default and optional control permissions",()=>{assert(auth.canControl("household",{}));assert(!auth.canControl("reader",{CONTROL_USERS:"owner"}));assert(auth.canControl("owner",{CONTROL_USERS:"owner"}));assert(auth.canControl("1",{CONTROL_USERS:"owner"}))});
 run("Token format validation",()=>{const req=t=>({headers:{get:()=>t}});assert.equal(auth.bearer(req("bad")),null);assert.equal(auth.bearer(req("Bearer "+"a".repeat(64))),"a".repeat(64))});
