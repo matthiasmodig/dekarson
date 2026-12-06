@@ -1103,11 +1103,12 @@ function elNuHtml(){
   const cur=demo?1.12:v(pr,"meter_price_h0"),avg=demo?0.98:v(pr,"meter_price_this_day_avg"),kr=demo?1860:v(mon,"meter_money_this_month"),kwh=demo?1320:v(mon,"meter_kwh_this_month");
   const now=new Date(),parts=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(now).map(x=>[x.type,Number(x.value)]));
   const days=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),el=parts.day-1+parts.hour/24+parts.minute/1440,FIX=MONTHLY_FIXED_FEE_235;
-  const fk=el>0&&kr!=null&&kr>=FIX?FIX+(kr-FIX)*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
+  const variable=kr!=null&&(demo||kr>=FIX)?kr-(demo?0:FIX):null;
+  const fk=el>0&&variable!=null?variable*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
   const mn=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long"}).format(now);
   const sent=state.flash.elnuErr?`<div class="warn">Kunde inte skicka till WhatsApp: ${esc(state.flash.elnuErr)}</div>`:state.flash.elnu?'<div class="note" style="color:var(--good);font-weight:600">Skickat till WhatsApp-gruppen ✓</div>':'<div class="note">Rapporten skickas bara om du trycker på Skicka till WhatsApp.</div>';
   return `<div class="mhead"><h2>El nu · Dekarsön 235</h2><span class="grow"></span><button class="btn pri" data-act="elnuSend">Skicka till WhatsApp</button><button class="btn" data-close="1">Stäng</button></div>
-  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,kr!=null?fmt(kr,0):"–","kr",kwh!=null?fmt(kwh,0)+" kWh":"–")}${tile("Prognos "+mn,fk!=null?fmt(fk,0):"–","kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"inkl. "+FIX+" kr fasta avgifter")}</div>
+  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(variable,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Exkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Exkl. fast avgift")}</div>
   <div style="margin-top:10px">${sent}</div>${demo?'<div class="note">Demodata.</div>':""}`;
 }
 function safeRestartBtn(){
@@ -2136,10 +2137,6 @@ async function renderEnergyCheck(){
       })
     };
   });
-  const feeMonthly=MONTHLY_FIXED_FEE_235; // 235 och 236 har samma fasta månadsavgift enligt ägarens beslut.
-  let feeMonths=0;
-  for(let day=R.s.slice(0,7)+"-01";day<=R.e&&day<=today;day=addDays(day,32).slice(0,7)+"-01")if(day>=R.s)feeMonths++;
-  const fees=feeMonthly==null?null:feeMonthly*feeMonths;
   const modern=selected.filter(r=>!r.legacy),compareDates=R.ps?R.ps+" till "+R.pe:"Avstängd";
   const compareNote=R.ps?compareDates+" · "+prev.length+(dailyMode?" dygnsvärden":" kvartsvärden")+" · "+fmt(sum(prev,"m")/60,1)+" mättimmar i ny historik":compareDates;
   const coverage=fmt(sum(modern,"m")/60,1)+" av "+fmt(series.reduce((n,p)=>n+p.expected,0)/60,1)+" mättimmar i ny historik";
@@ -2206,7 +2203,6 @@ async function renderEnergyCheckLegacy(){
  const sums=keys.map(k=>valid.length?valid.reduce((a,d)=>a+S[k][metric][d],0):null);
  const sum=valid.length?sums.reduce((a,b)=>a+b,0):null,diff=total==null?null:total-sum;
  const negative=metric==="kwh"&&valid.some(d=>keys.some(k=>S[k][metric][d]<-0.01));
- const fixed=metric==="kr"?valid.filter(d=>d.endsWith("-01")).length*MONTHLY_FIXED_FEE_235:0;
  h+=`<section class="grp"><h3>${metric==="kr"?"Kostnadsbalans":"Energibalans"}</h3><div class="card"><div class="note">${valid.length} av ${days.length} dygn med komplett underlag. Endast gemensamma dygn summeras.</div><table><tr><th>Kategori</th><th>${unit}</th></tr><tr><td>Hela huset</td><td>${f(total)}</td></tr>${names.map((n,i)=>`<tr><td>${n}</td><td>${f(sums[i])}</td></tr>`).join("")}<tr><th>Summerade kategorier</th><th>${f(sum)}</th></tr><tr><th>Avvikelse</th><th>${f(diff)}</th></tr></table><div class="note">${diff==null?"Otillräckligt underlag":negative?"Negativ kategori – kontrollera mätvärden":Math.abs(diff)<=0.01?"Aritmetisk balans OK":"Avvikelse – kontrollera mätvärden"}${valid.length<days.length?" · Ofullständig period":""}. Hushållsström är en beräknad restpost, inte en oberoende mätning.</div>${metric==="kr"?`<div class="note">Fast avgift ingår inte i kostnadsbalansen eller restposten.</div>`:""}</div></section>`;
  }
  h+='<section class="grp"><h3>Dygnskontroll</h3><div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Hus kWh</th><th>Summa kWh</th><th>Diff kWh</th><th>Diff kr</th><th>Status</th></tr>';
