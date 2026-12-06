@@ -254,6 +254,7 @@ body.panel .drift-global{top:0}
 <div class="top">
   <div class="seg" id="segProp" role="group" aria-label="Fastighet"></div>
   <span class="grow"></span>
+  <span id="globalDrift" aria-live="polite" hidden></span>
   <button class="btn sm" id="refreshBtn" title="Hämta ny data från Homey nu">Uppdatera</button>
   <span class="status" id="status"></span>
 </div>
@@ -261,7 +262,7 @@ body.panel .drift-global{top:0}
 <main>
   <div id="demoWarn" class="warn hide">Demoläge: allt du ser är exempeldata. Gå till Admin, ange Homeys IP och API-nyckel och stäng av demoläget.</div>
   <div id="errBox" class="warn hide"></div>
-  <div id="globalDrift" class="drift-global" aria-live="polite"></div>
+
   <section id="p-oversikt"></section>
   <section id="p-kort" class="hide"></section>
   <section id="p-energi" class="hide"></section>
@@ -773,13 +774,16 @@ function calcRange(){
   return {s,e,len,ps,pe};
 }
 function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const f=v/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p;}
-function multiLine(ser,labels){
-  const rid='bcr'+(++BCID),W=1000,H=300,L=52,B=28,T=10,R=8,n=labels.length;
-  const all=ser.flatMap(x=>x.vals).filter(Number.isFinite);if(!all.length||!n)return `<div class="note">Ingen data för perioden.</div>`;
+function multiLine(ser,labels,opts={}){
+  const secondary=ser.find(s=>s.axis==="right"),right=secondary?.vals.filter(Number.isFinite)||[],dual=right.length>0;
+  const rmin=dual?Math.floor(Math.min(...right))-1:0,rmax=dual?Math.ceil(Math.max(...right))+1:1;
+  const rid='bcr'+(++BCID),W=1000,H=300,L=58,B=28,T=dual?32:10,R=dual?64:8,n=labels.length;
+  const all=ser.filter(x=>!dual||x.axis!=="right").flatMap(x=>x.vals).filter(Number.isFinite);if(!all.length||!n)return `<div class="note">Ingen data för perioden.</div>`;
   const lowest=Math.min(...all),min=lowest<0?-niceMax(-lowest):0;
   const max=niceMax(Math.max(...all,min<0?0.0001:0.1)),bw=(W-L-R)/Math.max(1,n-1),y=v=>T+(H-T-B)*(max-v)/(max-min),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
   for(let i=0;i<=4;i++){const v=min+(max-min)*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,max-min<10?1:0)}</text>`;}
-  for(const s of ser){const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+y(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
+  if(dual){for(let i=0;i<=4;i++){const v=rmin+(rmax-rmin)*i/4,yy=T+(H-T-B)*i/4;g+=`<text x="${W-R+7}" y="${yy+4}" style="fill:${secondary.color}" text-anchor="start">${fmt(v,1)}°</text>`;}g+=`<text x="${L}" y="14" text-anchor="start">${esc(ser[0].unit||ser[0].name)}</text><text x="${W-5}" y="14" text-anchor="end" style="fill:${secondary.color}">Ute °C ↓</text>`;}
+  for(const s of ser){const sy=dual&&s.axis==="right"?v=>T+(H-T-B)*(v-rmin)/(rmax-rmin):y;const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+sy(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
     for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4" pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
   const step=Math.max(1,Math.ceil(n/10));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
   for(let i=0;i<n;i++){const txt=labels[i]+": "+ser.map(s=>s.name+" "+(Number.isFinite(s.vals[i])?fmt(s.vals[i],Math.abs(s.vals[i])<10?1:0)+" "+s.unit:"–")).join(" · ");
@@ -3000,6 +3004,7 @@ async function renderModal(){
   if(m.t==="fas236"){body.innerHTML=fas236Html();return;}
   if(m.t==="h236"){body.innerHTML=`<div class="mhead"><h2>Dekarsön 236 · timmar och effekt</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`+await hist236Html();return;}
   if(m.t==="dev"){body.innerHTML=await devModalHtml(m.k);return;}
+  if(m.t==="drift"){body.innerHTML=driftPopupHtml();return;}
   if(m.t==="status"){body.innerHTML=statusModalHtml(m.k);return;}
   if(m.t==="cal"){body.innerHTML=calModalHtml();return;}
   if(m.t==="room"){body.innerHTML=roomModalHtml(m.k);return;}
@@ -3896,10 +3901,10 @@ async function hpHistoryModalHtml(k){
   const compare=key!=="4"&&data.some(x=>Number.isFinite(x.v)&&Number.isFinite(x.out));
   const series=[{name:label,color:"#4d8bd6",unit,vals:data.map(x=>x.v)}];
   const labels=data.map(x=>fmtLabel(x.d));
-  if(compare&&unit==="°C")series.push({name:"Utetemperatur · BT1",color:"#e58a22",unit:"°C",vals:data.map(x=>x.out)});
+  if(compare)series.push({name:"Utetemperatur · BT1 (omvänd skala)",color:"#e58a22",unit:"°C",axis:"right",vals:data.map(x=>x.out)});
   h+='<div class="card" style="margin-top:12px">'+multiLine(series,labels)+'</div>';
-  if(compare&&unit!=="°C")h+='<div class="card" style="margin-top:8px"><h3>Utetemperatur · samma tidsperiod</h3>'+multiLine([{name:"Utetemperatur · BT1",color:"#e58a22",unit:"°C",vals:data.map(x=>x.out)}],labels)+'</div>';
-  if(compare){const pairs=data.filter(x=>Number.isFinite(x.v)&&Number.isFinite(x.out));h+='<div class="note">Jämförelse med myUplink BT1: '+pairs.length+' matchade tidsintervall. Diagram med olika enheter har separata skalor.</div>';}
+
+  if(compare){const pairs=data.filter(x=>Number.isFinite(x.v)&&Number.isFinite(x.out));h+='<div class="note">Jämförelse med myUplink BT1: '+pairs.length+' matchade tidsintervall. Utetemperaturen har omvänd skala till höger: kallare väder visas högre. Skalorna är oberoende; kurvornas korsning innebär inte lika mätvärden.</div>';}
   else if(key!=="4")h+='<div class="note">Matchande utetemperaturhistorik saknas för vald period.</div>';
   h+='<details class="det"><summary>Visa periodvärden</summary><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Period",esc(unit||label),...(compare?["Ute · °C"]:[])],body:[...data].reverse().map(x=>[esc(x.d),fmt(x.v,2),...(compare?[fmt(x.out,1)]:[])])})+'</div></details><div class="note">Historiken visar registrerade intervall. Saknade värden visas inte som noll; arkivet kan sakna äldre dygn eller vissa parametrar. Aktuell dag kan vara ofullständig.</div>';
   return h;
@@ -4077,9 +4082,16 @@ function systemDriftHtml(){
 
 function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
-  if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
-  const a235=allDrift("235"),a236=allDrift("236"),rows=[...a235,...a236],alarms=rows.filter(a=>a.level!=="info"),infos=rows.filter(a=>a.level==="info");
-  el.innerHTML='<div class="drift-panel '+(alarms.length?"alert":"")+'"><b style="color:var(--'+(alarms.length?"bad":"good")+')">'+(alarms.length?"⚠ "+alarms.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.filter(a=>a.level!=="info").length+' · 236: '+a236.filter(a=>a.level!=="info").length+'</span>'+ (infos.length?'<span class="note" style="margin:0">'+infos.map(a=>esc(a.reason)).join(' · ')+'</span>':'')+'<button class="btn sm" data-goto="status">Visa status</button></div>';
+  el.hidden=state.tab!=="oversikt";
+  if(el.hidden){el.innerHTML="";return;}
+  if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<button class="btn sm" data-driftopen title="Inväntar driftdata">Drift –</button>';return;}
+  const count=[...allDrift("235"),...allDrift("236")].filter(a=>a.level!=="info").length;
+  el.innerHTML='<button class="btn sm" data-driftopen style="white-space:nowrap;color:var(--'+(count?"bad":"good")+')" aria-label="Visa driftavvikelser">'+(count?'⚠ '+count+' driftavvikelse'+(count===1?'':'r'):'✓ Drift OK')+'</button>';
+}
+function driftPopupHtml(){
+  const head='<div class="mhead"><h2>Driftavvikelser</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>';
+  if(!Object.keys(state.devices||{}).length&&!state.refreshFailed)return head+'<div class="note">Inväntar driftdata.</div>';
+  return head+["235","236"].map(p=>{const rows=allDrift(p);return '<section class="grp"><h3>Dekarsön '+p+' · '+rows.filter(a=>a.level!=="info").length+' avvikelser</h3><div class="card">'+driftList(rows)+'</div></section>';}).join("");
 }
 function normCard(label,value,unit,low,high,context,applicable){
   const valid=Number.isFinite(value),active=valid&&applicable&&Number.isFinite(low)&&Number.isFinite(high)&&high>low;
@@ -4321,6 +4333,7 @@ $("#nav").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if
 $("#segProp").addEventListener("click",e=>{const b=e.target.closest("[data-prop]");if(!b)return;state.prop=state.ovProp=b.dataset.prop;state.styrZone="";state.groupResult=null;drawProp();draw();});
 
 document.addEventListener("click",async e=>{
+  if(e.target.closest("[data-driftopen]")){openModal("drift","");return;}
   {const a=e.target.closest("[data-spsport]"),b=e.target.closest("[data-spliga]"),c=e.target.closest("[data-spview]");
    if(a){state.sp.sport=a.dataset.spsport;spSave();$("#p-idrott").innerHTML="";draw();return;}
    if(b){state.sp.liga=b.dataset.spliga;state.sp.view="matcher";spSave();$("#p-idrott").innerHTML="";draw();return;}
