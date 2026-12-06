@@ -3302,7 +3302,7 @@ function renderHus(){
     if(r.none)return {f:"var(--soft)",o:.6};
     if(mode==="temp"){if(!i.tp)return {f:"var(--soft)",o:.55};const t=i.tp.t,h=Math.round(215-Math.min(1,Math.max(0,(t-14)/12))*195);return {f:`hsl(${h} 75% 55%)`,o:.4};}
     if(mode==="lamp"){if(!i.lamps.length)return {f:"var(--soft)",o:.55};return i.on?{f:"hsl(45 95% 55%)",o:.6}:{f:"var(--soft)",o:.8};}
-    if(!i.ds.length)return {f:"var(--soft)",o:.55};const h=Math.round(140-Math.min(1,i.w/1500)*140);return i.w>5?{f:`hsl(${h} 75% 50%)`,o:.45}:{f:"var(--soft)",o:.8};};
+    if(!i.ds.length)return {f:"var(--soft)",o:.55};const h=Math.round(140-Math.min(1,(i.w??0)/1500)*140);return i.w>5?{f:`hsl(${h} 75% 50%)`,o:.45}:{f:"var(--soft)",o:.8};};
   const val=(r,i)=>{if(r.none)return "";if(mode==="temp")return i.tp?fmt(i.tp.t,1)+" °C"+(i.tp.slab?" platta":""):"–";if(mode==="lamp")return i.lamps.length?`${i.on} av ${i.lamps.length} tända`:"Inga lampor";return i.ds.length&&Number.isFinite(i.w)?(i.w>=1000?fmt(i.w/1000,2)+" kW":fmt(i.w,0)+" W"):"–";};
   let g="";
   for(const r of HUS_ROOMS){const i=husInfo(r),c=col(r,i),cx=r.x+r.w/2,cy=r.y+r.h/2,fs=r.w<170?19:r.w<250?22:26;
@@ -3896,7 +3896,8 @@ function observedDriftUpdate(){
   const next={};
   for(const p of ["235","236"])for(const a of allDrift(p)){
     const reason=a.reason.startsWith("Lågt batteri")?"Lågt batteri":a.reason;
-    const k=JSON.stringify([p,a.id||a.name,reason]);
+    const identity=a.id?.startsWith("room-temp-")?reason.split(" · ")[0]:reason;
+    const k=JSON.stringify([p,a.id||a.name,identity]);
     next[k]={prop:p,name:a.name,zone:a.zone,reason,level:a.level,since:log.active[k]?.since||now};
     if(!log.active[k])log.events.unshift({...next[k],at:now,kind:"upptäckt"});
   }
@@ -4025,7 +4026,7 @@ async function draw(){
   else if(state.tab==="styr")await renderStyr();
   else if(state.tab==="status")renderStatus();
   else renderAdmin();
-  if(state.modal&&$("#dlg").open)await renderModal();
+  if(state.modal&&$("#dlg").open&&state.modal.t!=="roomTempSettings")await renderModal();
   globalDrift();
 }
 /* =====================================================================
