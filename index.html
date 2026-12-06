@@ -462,6 +462,7 @@ async function fetchMerged(devId,cap,minDate,conv){
    FASTIGHET, ENHETER, FLOWS
    ===================================================================== */
 function propOf(d){
+  if(d.id===cfg.ids.vp236)return "236";
   let z=d.zone,guard=0;
   while(z&&guard++<8){if(cfg.zones236.includes(z))return "236";const zz=state.zones[z];z=zz&&zz.parent;}
   return "235";
@@ -916,7 +917,7 @@ function applyTheme(m){const r=document.documentElement;if(m==="light"||m==="dar
   document.querySelectorAll("#segTheme button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.theme===(m||"auto")));}
 function setPanel(on){document.body.classList.toggle("panel",on);}
 function drawProp(){
-  {const sp=$("#segProp");if(sp)sp.style.display=(["oversikt","energi","energianalys","klimat","status"].includes(state.tab)||state.tab==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?"":"none";}
+  {const sp=$("#segProp");if(sp)sp.style.display=(["oversikt","energi","energianalys","varmepump","klimat","status"].includes(state.tab)||state.tab==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?"":"none";}
   $("#segProp").innerHTML=PROPS.map(p=>`<button data-prop="${p.k}" aria-pressed="${state.prop===p.k}">${p.name}</button>`).join("");
 }
 
@@ -2198,7 +2199,7 @@ async function renderEnergi(){
   h+=tileA('data-daily="kr"',"Snittpris",fmt(avg,2),"kr/kWh",pavg!=null?delta(avg,pavg,"mot "+fmt(pavg,2)):"");
   h+=dualTile('data-daily="kr"',"Per dygn",{v:cur.kr.v!=null?cur.kr.v/dK:null,un:"kr",sub:prv&&prv.kr.v!=null?delta(cur.kr.v/dK,prv.kr.v/pdK,""):""},{v:cur.kwh.v!=null?cur.kwh.v/dW:null,un:"kWh",sub:prv&&prv.kwh.v!=null?delta(cur.kwh.v/dW,prv.kwh.v/pdW,""):""});
   h+=`</div></section>`;
-  if(!is235)h+=await dagbokHtml(false);
+  if(!is235)h+=heatPump236Html()+await dagbokHtml(false);
   if(is235){try{h+=await kortSections(R);}catch(e){h+=`<div class="note">Energikort kunde inte läsas: ${esc(e.message)}</div>`;}}
 
   const curA=dayArray(T,u,R.s,R.len),prvA=R.ps?dayArray(T,u,R.ps,R.len):null;
@@ -2665,7 +2666,7 @@ function wxExtra(d){
 async function renderKlimat(){
   await loadVars();
   const zn=d=>d.id===cfg.ids.slab?"Uterum":zoneName(d);
-  const groupedSensors=new Set([cfg.ids.floor,cfg.ids.nibe,NIBE_HOMEY_ID,cfg.ids.tesla,cfg.ids.ventilation,cfg.ids.fastighet,cfg.ids.entre]);
+  const groupedSensors=new Set([cfg.ids.floor,cfg.ids.nibe,NIBE_HOMEY_ID,cfg.ids.tesla,cfg.ids.ventilation,cfg.ids.fastighet,cfg.ids.entre,cfg.ids.vp236]);
   if(state.prop==="235")groupedSensors.add(cfg.ids.ute);
   const all=propDevices().filter(d=>capVal(d,"measure_temperature")!=null&&!excluded(d)&&!groupedSensors.has(d.id)&&!/väderstation utomhus/i.test(devName(d)));
   const zones=[...new Set(all.map(zn))].sort((a,b)=>a.localeCompare(b,"sv"));
@@ -2677,6 +2678,7 @@ async function renderKlimat(){
     h+=`<section class="grp"><h3>Utomhus och värmesystem</h3><div class="grid">${hpHistoryTile("4","Utetemperatur",nibeBT(1),"°C","myUplink · BT1")}${hpHistoryTile("8","Framledning",nibeBT(2),"°C","BT2")}${hpHistoryTile("10","Returledning",nibeBT(3),"°C","BT3")}${hpHistoryTile("deltaHeat","ΔT värmebärare",nibeHeatingDelta(),"°C","Fram − retur")}${hpHistoryTile("w","Värmepump eleffekt",vpPhasePower(),"W","Shelly VP L1–L3")}${hpHistoryTile("11","Varmvatten topp",nibeBT(7),"°C","BT7")}${hpHistoryTile("12","Varmvatten laddning",nibeBT(6),"°C","BT6")}<div class="card"><b>Värmepump NIBE</b><div class="note">Fullständiga driftvärden och historik</div><button class="btn sm" data-goto="varmepump">Visa värmepump</button></div></div></section>`+golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
   }
 
+  if(state.prop==="236")h+=heatPump236Html();
   h+=`<div class="bar"><b>Rum för rum</b><label>Visa <select id="climzone"><option value="">Alla rum</option>${zones.map(z=>`<option ${z===state.climZone?"selected":""}>${esc(z)}</option>`).join("")}</select></label></div>`;
   if(!list.length)h+=`<div class="card">Inga temperaturgivare hittades för ${PROPS.find(p=>p.k===state.prop).name}.</div>`;
   else{
@@ -3457,7 +3459,7 @@ async function renderStyr(){
   if(state.styrView==="sonos"){renderSonos();return;}
   if(state.styrView==="hus"){await loadVars();renderHus();return;}
   await loadVars();
-  const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[cfg.ids.vp236]);
+  const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[]);
   const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&((hasOnoff(d)&&isShown(d)||deviceRoomRank(d)===0&&!excluded(d)&&cfg.ui.devices[d.id]?.show!==false)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
   const hidden=propDevices().filter(d=>hasOnoff(d)&&!idsGrp.has(d.id)&&cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].show===false);
   const q=(state.styrSearch||"").toLocaleLowerCase("sv"),rooms=[...new Set(devs.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv")),zsel=rooms.includes(state.styrZone)?state.styrZone:"";
@@ -3641,7 +3643,7 @@ function renderAdmin(){
     <div class="bar" style="margin-top:10px"><button class="btn pri" data-act="test">Testa anslutningen</button></div><div id="connOut" class="note" style="white-space:pre-wrap"></div>
     <div class="note">Uppgifterna sparas bara i den här webbläsaren, aldrig på någon server. Adressen kan vara en IP (192.168.1.50) eller en hel adress med https://.</div></div>
   <div class="card"><h2>Energikällor</h2>
-    <label class="adm-l">Timeffekt-ark, CSV-länk (Google Sheets: Arkiv → Dela → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv" value="${esc(cfg.sheetCsv||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv"></label>${idf("tibber","Tibber, hela huset (enhets-ID)")}${idf("hush","Hushållsel")}${idf("uppv","Uppvärmning")}${idf("vp","Värmepump")}${idf("ovr","Övrigt (valfritt)")}${idf("d236","Dekarsön 236, virtuell energiöversikt")}${idf("live235","Effektmätare 235 (Tibber Pulse)")}${idf("price","Elpris-enhet (Tibber)")}${idf("tesla","Tesla (bil)")}${idf("teslaE","Energiöversikt Tesla")}${idf("nibe","NIBE värmepump")}${idf("trLoad","Traktor, laddning (uttag)")}${idf("trHeat","Traktor, motorvärmare")}${idf("floor","Golvvärme Uterum")}${idf("entre","Entrévärme utomhus (entréplatta)")}${idf("slab","Betongplatta Uterum (sensor)")}${idf("vp236","Luftvärmepump 236")}${idf("trRep","Traktor, rapportenhet med kr (valfritt)")}${idf("golvRep","Golvvärme, rapportenhet med kr (valfritt)")}
+    <label class="adm-l">Timeffekt-ark, CSV-länk (Google Sheets: Arkiv → Dela → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv" value="${esc(cfg.sheetCsv||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv"></label>${idf("tibber","Tibber, hela huset (enhets-ID)")}${idf("hush","Hushållsel")}${idf("uppv","Uppvärmning")}${idf("vp","Värmepump")}${idf("ovr","Övrigt (valfritt)")}${idf("d236","Dekarsön 236, virtuell energiöversikt")}${idf("vp236","Dekarsön 236, luftvärmepumpens Shelly-mätare")}${idf("live235","Effektmätare 235 (Tibber Pulse)")}${idf("price","Elpris-enhet (Tibber)")}${idf("tesla","Tesla (bil)")}${idf("teslaE","Energiöversikt Tesla")}${idf("nibe","NIBE värmepump")}${idf("trLoad","Traktor, laddning (uttag)")}${idf("trHeat","Traktor, motorvärmare")}${idf("floor","Golvvärme Uterum")}${idf("entre","Entrévärme utomhus (entréplatta)")}${idf("slab","Betongplatta Uterum (sensor)")}${idf("vp236","Luftvärmepump 236")}${idf("trRep","Traktor, rapportenhet med kr (valfritt)")}${idf("golvRep","Golvvärme, rapportenhet med kr (valfritt)")}
     <label class="adm-l">Dekarsön 236 · timeffekt-ark, CSV-länk (kalkylarket "Timmedeleffekt Dekarsön 236" → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv236" value="${esc(cfg.sheetCsv236||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1300079826&output=csv"></label>
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
@@ -3813,8 +3815,23 @@ async function hpHistoryModalHtml(k){
   return h;
 }
 
+function heatPump236Html(){
+  const d=state.devices[cfg.ids.vp236],heading="Luftvärmepump · Dekarsön 236";
+  if(!d||propOf(d)!=="236")return grp(heading,'<div class="card">Mätaren saknas eller är inte tilldelad Dekarsön 236. Kontrollera Homey och Admin.</div>',4);
+  const v=k=>d.available!==false?capVal(d,k):null,on=v("onoff"),w=v("measure_power"),status=on===false?"Uttag av":on===true?"Uttag på":"Okänd status",attrs='data-onoff="'+esc(d.id)+'"';
+  return grp(heading,
+    tileA(attrs,"Strömförsörjning",status,"",d.available===false?"Saknar kontakt":"Shelly · klicka för styrning och historik")+
+    tileA(attrs,"Aktuell effekt",fmt(w,0),"W","Fysisk mätare")+
+    tileA(attrs,"Energi totalt",fmt(v("meter_power"),3),"kWh","Ackumulerad mätarställning")+
+    tileA(attrs,"Ström",fmt(v("measure_current"),2),"A","Spänning "+fmt(v("measure_voltage"),1)+" V"),
+    4,"Mätningen kommer från Shelly-uttaget, inte värmepumpens interna styrsystem. På/av avser uttagets strömförsörjning. Klicka på ett kort för valbar energi-, kostnads- och effekthistorik.");
+}
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
+ if(state.prop==="236"){
+   el.innerHTML=heatPump236Html()+'<section class="grp"><h3>Historik</h3><div class="note">Öppna ett kort för periodval. COP, kompressorvarvtal och interna temperaturer kan inte utläsas från Shelly-mätaren.</div></section>';
+   return;
+ }
  const d=isDemo()?null:nibeSnapshot();
  const fresh=nibeFresh(d);
  const point=id=>d?.points?.find(p=>String(p.id)===id);
@@ -4158,7 +4175,7 @@ function showTab(t){
   if(t==="timpris")t="oversikt";
   if(t==="idrott"&&!SPORT_ON)t="oversikt";
   if(t==="plan"){t="styr";state.styrView="hus";state.husRoom=null;}else if(t==="styr"&&state.styrView==="hus")state.styrView="styr";
-  state.tab=t;state.prop=(["oversikt","energi","energianalys","klimat","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
+  state.tab=t;state.prop=(["oversikt","energi","energianalys","varmepump","klimat","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
   if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
   for(const k of ["oversikt","energi","energianalys","varmepump","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
