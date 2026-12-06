@@ -4118,13 +4118,13 @@ function hpSchematic(point,fresh){
   const pump=(x,y,v,title,unit)=>'<g><circle cx="'+x+'" cy="'+y+'" r="20" fill="var(--card)" stroke="'+color(v)+'" stroke-width="3"/><path d="M'+(x-8)+' '+(y-10)+' L'+(x+10)+' '+y+' L'+(x-8)+' '+(y+10)+' Z" fill="'+color(v)+'"/>'+label(x,y+36,title,12,'text-anchor="middle" font-weight="700"')+label(x,y+51,stateText(v)+' · '+unit,11,'text-anchor="middle" fill="'+color(v)+'"')+'</g>';
   const pipe=(d,c,sw=5)=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+sw+'" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
   const heat="#df7351",cold="#4d8bd6",returnColor="#4a91b8";
-  const head=label(570,37,"NIBE S1255",38,'font-weight="800" text-anchor="middle"')+label(570,72,"Utetemperatur "+temp("4"),30,'font-weight="700" text-anchor="middle"');
-  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 1140 570" role="img" aria-label="NIBE S1255, illustrerade komponenter och jämförelse med husets golvvärme" fill="currentColor">'+
-  head+'<g transform="translate(0 26)">'+
+  const head=label(570,49,"NIBE S1255",52,'font-weight="800" text-anchor="middle"')+label(570,95,"Utetemperatur "+temp("4"),40,'font-weight="700" text-anchor="middle"');
+  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 1140 600" role="img" aria-label="NIBE S1255, illustrerade komponenter och jämförelse med husets golvvärme" fill="currentColor">'+
+  head+'<g transform="translate(0 56)">'+
   label(120,92,"Köldbärare",18,'text-anchor="middle" font-weight="700"')+
   box("In · BT10",temp("13"),"Från borrhål",12,110,216)+box("Ut · BT11",temp("14"),"Till borrhål",12,185,216)+box("ΔT köldbärare",f(diff(n("13"),n("14")),"°C"),"In − ut",12,260,216)+
   '<rect x="260" y="82" width="370" height="360" rx="14" fill="var(--soft)" stroke="var(--line)" stroke-width="2"/><rect x="276" y="98" width="338" height="34" rx="6" fill="var(--card)" stroke="var(--line)"/>'+
-  label(445,120,hpOperatingStatus(point,fresh),14,'font-weight="700" text-anchor="middle"' )+
+  label(445,120,hpOperatingStatus(point,fresh),17,'font-weight="700" text-anchor="middle"' )+
   // Illustrated cabinet: evaporator, condenser, compressor, expansion valve and pumps.
   pipe("M228 140 H300 V175",cold)+pipe("M300 245 V215 H228",cold)+
   pipe("M580 175 H650 V140 H680",heat)+pipe("M680 215 H650 V245 H580",returnColor)+
@@ -4139,7 +4139,7 @@ function hpSchematic(point,fresh){
   pump(335,318,gp2,"Köldbärarpump GP2",f(gp2,"%",0))+pump(555,318,gp1,"Värmebärarpump GP1",f(gp1,"%",0))+
   '<g><rect x="382" y="297" width="116" height="43" rx="6" fill="var(--card)" stroke="'+color(aux)+'" stroke-width="2"/><path d="M393 313 h10 l5 -7 8 14 8 -14 8 14 5 -7 h13" fill="none" stroke="'+color(aux)+'" stroke-width="2"/>'+label(440,332,"Eltillsats "+f(aux,"kW",1),11,'text-anchor="middle"')+'</g>'+
   label(280,389,"El: "+f(w,"W",0),13,'font-weight="700"')+label(400,389,"Värme: "+f(kw,"kW",2),13,'font-weight="700"')+label(540,389,"COP: "+f(hpLiveCop(kw,w),"",2),13,'font-weight="700"')+
-  label(280,409,"Gradminuter: "+f(n("781"),"GM",0),12)+label(280,429,"Driftläge: "+hpModeLabel(mode,fresh),12)+
+  label(280,409,"Gradminuter: "+f(n("781"),"GM",0),12)+label(280,429,"Driftläge: "+hpModeLabel(mode,fresh),15)+
   // Main comparison: same rows and same units, not the conservatory circuit.
   label(785,92,"Värmepump · VP",17,'font-weight="700" text-anchor="middle"')+label(1015,92,"Golvvärme · hus",17,'font-weight="700" text-anchor="middle"')+
   box("Framledning · BT2",temp("8"),"Börvärde "+temp("1708"),680,110,210)+box("Framledning · givare 1",f(ff,"°C"),"VP − hus "+f(diff(n("8"),ff),"°C"),910,110,218)+
