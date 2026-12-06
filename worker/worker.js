@@ -1,4 +1,5 @@
-/* Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
+/* Kontoregister v1 – produktionspublicering.
+   Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
    Hemligheter (Cloudflare secrets): CLIENT_ID, CLIENT_SECRET, ALLOWED_EMAIL, USERS
    USERS = JSON med användare till inloggningssidan: {"matthias":"pbkdf2$100000$salt$hash","anna":"..."}; skapa varje värde med: node worker/hash.js "lösenord"
    Variabel: SITE_ORIGIN (t.ex. https://dekarson.matthiasmodig.se)
