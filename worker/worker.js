@@ -4,7 +4,7 @@
    Variabel: SITE_ORIGIN (t.ex. https://dekarson.matthiasmodig.se)
    KV-bindning: KV */
 const ATHOM = "https://api.athom.com";
-const SESSION_TTL = 60 * 60 * 24 * 30;
+export { AccountRegistry } from "./accounts.mjs";
 
 const ALLOWED = [
   ["GET", /^\/api\/manager\/devices\/device\/?$/],
@@ -28,20 +28,35 @@ export default {
       "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
       "Access-Control-Max-Age": "86400",
       "Vary": "Origin",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
     };
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
+      if (url.pathname === "/account-health" && req.method === "GET") { const r=await registryCall(env,"/health",{});return json(r.body,r.status,cors); }
       if (url.pathname === "/auth" && req.method === "POST") return await auth(req, env, cors);
       if (url.pathname === "/login") return await login(url, env);
       if (url.pathname === "/callback") return await callback(url, env, req);
-      if (url.pathname === "/logout") {
+      if (url.pathname === "/logout" && req.method === "POST") {
         const s = bearer(req);
-        if (s) { SESS.delete(s); await env.KV.delete("sess:" + s); }
+        if (s) { await registryCall(env,"/logout",{token:s}); await env.KV.delete("sess:" + s); }
         return json({ ok: true }, 200, cors);
       }
-      if (url.pathname === "/me") {
-        const ok = await sessionOk(req, env);
-        return json({ ok }, ok ? 200 : 401, cors);
+      if (url.pathname === "/me" && req.method === "GET") {
+        const {identity:i}=await accountContext(req,env);
+        return json(i?{ok:true,user:i.owner?"Homey":i.user,canControl:i.role!=="viewer",canAdmin:i.role==="admin",role:i.role}:{ok:false},i?200:401,cors);
+      }
+      if (url.pathname === "/account" && ["GET","POST"].includes(req.method)) {
+        const c=await accountContext(req,env);
+        if(!c.identity)return json({error:"Inte inloggad."},401,cors);
+        let b={};if(req.method==="POST"){
+          const raw=await req.text();if(raw.length>12000)return json({error:"För stor begäran."},413,cors);
+          try{b=JSON.parse(raw);}catch{return json({error:"Ogiltig begäran."},400,cors);}
+          if(!b||typeof b!=="object"||Array.isArray(b))return json({error:"Ogiltig begäran."},400,cors);
+        }
+        const rr=await registryCall(env,req.method==="GET"?"/overview":"/mutate",{...b,token:c.token,legacy:c.legacy});
+        return json(rr.body,rr.status,cors);
       }
       if (url.pathname === "/cal" && req.method === "POST") {
         if (!(await sessionOk(req, env))) return json({ error: "Inte inloggad" }, 401, cors);
@@ -82,14 +97,16 @@ export default {
         return json(await tibberCurrent(env, false), 200, cors);
       }
       if (url.pathname.startsWith("/api/")) {
-        if (!(await sessionOk(req, env))) return json({ error: "Inte inloggad" }, 401, cors);
+        const mutation=req.method!=="GET",{identity:i}=await accountContext(req,env);
+        if (!i) return json({ error: "Inte inloggad" }, 401, cors);
+        if (mutation && i.role==="viewer") return json({error:"Kontot saknar styrbehörighet"},403,cors);
         const allowed = ALLOWED.some(([m, re]) => m === req.method && re.test(url.pathname));
         if (!allowed) return json({ error: "Anropet är inte tillåtet" }, 403, cors);
         return await proxy(req, url, env, cors);
       }
       return json({ ok: true, service: "dekarson-energicentral" }, 200, cors);
     } catch (e) {
-      return json({ error: String(e && e.message || e) }, 502, cors);
+      return json({ error: "Datakällan eller servern kunde inte slutföra anropet." }, 502, cors);
     }
   },
   async scheduled(event, env, ctx) {
@@ -155,56 +172,43 @@ async function tibberCurrent(env, fromCron) {
 }
 
 const json = (o, status = 200, headers = {}) =>
-  new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", ...headers } });
-const bearer = (req) => (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "") || null;
+  new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff", ...headers } });
+const bearer = (req) => (req.headers.get("Authorization") || "").match(/^Bearer\s+([a-f0-9]{64})$/i)?.[1] || null;
 const rand = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-/* Minnescache i workern (per instans) så varje anrop inte kostar KV-läsningar: sessioner 5 min, Homey-inloggning till dess den går ut. */
-const SESS = new Map();
-let HS = null;
-async function sessionOk(req, env) {
-  const s = bearer(req);
-  if (!(s && s.length === 64)) return false;
-  const c = SESS.get(s);
-  if (c && c > Date.now()) return true;
-  const ok = !!(await env.KV.get("sess:" + s));
-  if (ok) SESS.set(s, Date.now() + 5 * 60 * 1000);
-  return ok;
+/* Sessioner kontrolleras mot det centrala registret på varje anrop. Äldre KV-sessioner
+   godtas endast för oförändrade konton, tills de löper ut eller återkallas. */
+let HS=null;
+async function registryCall(env,path,body){
+  if(!env.ACCOUNT_REGISTRY)throw Error("Account registry binding missing");
+  const stub=env.ACCOUNT_REGISTRY.get(env.ACCOUNT_REGISTRY.idFromName("accounts-v1"));
+  const r=await stub.fetch("https://accounts.internal"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  return {status:r.status,body:await r.json()};
+}
+async function accountContext(req,env){
+  const token=bearer(req);if(!token)return {token:null,identity:null};
+  const r=await registryCall(env,"/session",{token});
+  if(r.status!==200)throw Error("Session validation failed");
+  return {token,legacy:null,identity:r.body.identity||null};
+}
+async function sessionIdentity(req,env){return (await accountContext(req,env)).identity?.user||null;}
+async function sessionOk(req,env){return !!(await sessionIdentity(req,env));}
+/* Valfri serverstyrd behörighet: lämna CONTROL_USERS odefinierad för oförändrad hushållsstyrning.
+   Om listan aktiveras har endast angivna användarnamn och det verifierade Homey-ägarkontot styrbehörighet. */
+function canControl(user,env){
+  if(!user)return false;
+  if(user==="1")return true;
+  if(env.CONTROL_USERS===undefined)return true;
+  return String(env.CONTROL_USERS).split(",").map(x=>x.trim().toLowerCase()).filter(Boolean).includes(String(user).toLowerCase());
 }
 
-const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-const unhex = (s) => new Uint8Array((s.match(/../g) || []).map((h) => parseInt(h, 16)));
-async function verifyPw(pw, rec) {
-  const [kind, it, salt, hash] = String(rec).split("$");
-  if (kind !== "pbkdf2" || !salt || !hash) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(salt), iterations: Math.min(100000, +it || 100000) }, key, 256);
-  const got = hex(bits);
-  let d = got.length ^ hash.length;
-  for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ (hash.charCodeAt(i) || 0);
-  return d === 0;
+/* Inloggning och lösenordskontroll sker i kontoregistret. */
+async function auth(req,env,cors){
+  let b;try{const raw=await req.text();if(raw.length>12000)return json({error:"För stor begäran."},413,cors);b=JSON.parse(raw);}catch{return json({error:"Ogiltig begäran"},400,cors);}
+  if(!b||typeof b!=="object")return json({error:"Ogiltig begäran"},400,cors);
+  const rr=await registryCall(env,"/auth",{user:b.user,pass:b.pass,ip:req.headers.get("CF-Connecting-IP")||"unknown"});
+  return json(rr.body,rr.status,cors);
 }
-/* Inloggningssidan: användarnamn + lösenord mot USERS. Max 8 felförsök per IP och 15 minuter. */
-async function auth(req, env, cors) {
-  const ip = req.headers.get("CF-Connecting-IP") || "x", rk = "rl:" + ip;
-  const n = +(await env.KV.get(rk)) || 0;
-  if (n >= 8) return json({ error: "För många försök. Vänta 15 minuter." }, 429, cors);
-  let b;
-  try { b = await req.json(); } catch (e) { return json({ error: "Ogiltig begäran" }, 400, cors); }
-  let users = {};
-  try { users = JSON.parse(env.USERS || "{}"); } catch (e) { return json({ error: "USERS är inte giltig JSON i Cloudflare." }, 500, cors); }
-  const name = String(b.user || "").trim().toLowerCase(), rec = Object.prototype.hasOwnProperty.call(users, name) ? users[name] : null;
-  const ok = rec ? await verifyPw(String(b.pass || ""), rec) : (await verifyPw("x", "pbkdf2$100000$00$00"), false);
-  if (!ok) {
-    await env.KV.put(rk, String(n + 1), { expirationTtl: 900 });
-    return json({ error: "Fel användarnamn eller lösenord." }, 401, cors);
-  }
-  await env.KV.delete(rk);
-  const sess = rand();
-  await env.KV.put("sess:" + sess, name, { expirationTtl: SESSION_TTL });
-  return json({ session: sess, user: name }, 200, cors);
-}
-
 function login(url, env) {
   const redirect = url.origin + "/callback";
   const state = rand().slice(0, 24);
@@ -215,7 +219,7 @@ function login(url, env) {
   u.searchParams.set("state", state);
   return new Response(null, {
     status: 302,
-    headers: { Location: u.toString(), "Set-Cookie": `st=${state}; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax` },
+    headers: { Location: u.toString(), "Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "Set-Cookie": `st=${state}; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax` },
   });
 }
 
@@ -245,9 +249,10 @@ async function callback(url, env, req) {
     return new Response("Det här kontot har inte åtkomst.", { status: 403 });
   }
   await env.KV.put("athom", JSON.stringify(tok));
-  const sess = rand();
-  await env.KV.put("sess:" + sess, "1", { expirationTtl: SESSION_TTL });
-  return new Response(null, { status: 302, headers: { Location: env.SITE_ORIGIN + "/#session=" + sess } });
+  const issued=await registryCall(env,"/owner",{});
+  if(issued.status!==200||!issued.body.session)throw Error("Owner session unavailable");
+  const sess=issued.body.session;
+  return new Response(null, { status: 302, headers: { Location: env.SITE_ORIGIN + "/#session=" + sess, "Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "Set-Cookie":"st=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax" } });
 }
 
 async function athomAccess(env) {
