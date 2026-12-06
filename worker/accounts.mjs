@@ -6,7 +6,7 @@ const TTL=30*86400000, WINDOW=15*60000, ITER=100000;
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const normalize=x=>String(x??"").normalize("NFKC").trim().toLowerCase();
 const validName=x=>typeof x==="string"&&x!=="1"&&x!=="constructor"&&x!=="prototype"&&/^[\p{L}\p{N}][\p{L}\p{N}._-]{2,63}$/u.test(x);
-const validPass=x=>typeof x==="string"&&x.length>=12&&x.length<=1024;
+const validPass=x=>typeof x==="string"&&x.length>=4&&x.length<=1024;
 const roles=new Set(["admin","controller","viewer"]);
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,"0")).join("");
 const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
@@ -115,7 +115,7 @@ export class AccountRegistry {
     const target=self?normalize(b.newUser||i.user):normalize(b.target);
     if(!target||target==="1"||target==="constructor"||target==="prototype"||target==="__proto__")return err("Ogiltigt användarnamn.");
     const needsPassword=a==="create"||a==="reset"||self&&b.newPassword!==undefined&&b.newPassword!=="";
-    if(needsPassword&&!validPass(b.newPassword))return err("Nytt lösenord måste vara minst 12 och högst 1024 tecken.");
+    if(needsPassword&&!validPass(b.newPassword))return err("Nytt lösenord måste vara minst 4 och högst 1024 tecken.");
     if((a==="create"||self&&target!==i.user)&&!validName(target))return err("Användarnamn måste vara 3–64 tecken: bokstäver, siffror, punkt, bindestreck eller understreck.");
     if((a==="create"||a==="role")&&!roles.has(b.role))return err("Ogiltig behörighet.");
     if(self&&target===i.user&&!needsPassword)return err("Ange nytt användarnamn eller lösenord.");
