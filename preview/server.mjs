@@ -45,6 +45,12 @@ const server=http.createServer(async(req,res)=>{
   const token=(req.headers.authorization||"").match(/^Bearer ([a-f0-9]{64})$/)?.[1],session=token&&sessions.get(token);
   if(!session)return json(res,401,{error:"Logga in i testmiljön"});
   if(path==="/logout"&&method==="POST"){sessions.delete(token);try{await fetch(upstream+"/logout",{method:"POST",headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(5000)});}catch{}return json(res,200,{ok:true});}
+  if(path==="/account"&&method==="GET"){
+   const r=await fetch(upstream+"/me",{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(10000)});
+   if(!r.ok)return json(res,r.status,{error:"Inloggningen kunde inte verifieras."});
+   const j=await r.json();return json(res,200,{accountVersion:1,user:j.user||"Inloggad",role:"viewer",owner:false,canAdmin:false,canControl:false,scope:"both",preview:true,users:[]});
+  }
+  if(path==="/account"&&method==="POST")return json(res,403,{error:"Testmiljön tillåter inga verkliga kontoändringar."});
   if(!readAllowed(method,path))return json(res,403,{error:"Testmiljön tillåter endast läsning. Inget kommando skickades."});
   const r=await fetch(upstream+path+url.search,{method:"GET",headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(25000)});
   if(r.status===401)sessions.delete(token);
