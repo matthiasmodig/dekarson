@@ -3687,10 +3687,12 @@ async function accountModalHtml(){
   const roles=[["viewer","Läsbehörighet"],["controller","Läs och styr"],["admin","Administratör"]];
   const opts=v=>roles.map(([k,l])=>'<option value="'+k+'" '+(v===k?'selected':'')+'>'+l+'</option>').join("");
   const input=(name,label,type="text",value="")=>'<label class="adm-l">'+label+'<input name="'+name+'" type="'+type+'" '+(type==="password"?(name==="currentPassword"?'autocomplete="current-password"':'autocomplete="new-password"'):'autocomplete="off"')+' value="'+esc(value)+'"></label>';
-  const reauth=a.owner?'<div class="note">Ägarinloggningen måste vara färsk (15 minuter).</div>':input("currentPassword","Nuvarande lösenord","password");
-  const form=(action,body,button)=>'<form data-account-form="'+action+'" class="card" style="margin-top:8px">'+body+reauth+'<button type="submit" class="btn pri">'+button+'</button></form>';
+  const reauth=a.owner?'<div class="note">Ägarinloggningen måste vara färsk (15 minuter).</div>':input("currentPassword","Ditt eget nuvarande administratörslösenord (inte den nya användarens)","password");
+  const form=(action,body,button)=>'<form data-account-form="'+action+'" class="card" style="margin-top:8px">'+body+reauth+'<button type="submit" class="btn pri">'+button+'</button><div class="note" data-account-result role="alert" style="margin-top:8px;white-space:pre-wrap"></div></form>';
   let h=head+'<div class="note">Inloggad: '+esc(a.user)+' · '+esc(roles.find(x=>x[0]===a.role)?.[1]||a.role)+' · båda fastigheterna</div><div id="accountResult" role="status"></div>';
   if(!a.owner)h+=form("self",'<h3>Mitt konto</h3>'+input("newUser","Nytt användarnamn","text",a.user)+input("newPassword","Nytt lösenord (minst 4 tecken, lämna tomt för oförändrat)","password"),"Spara mitt konto");
+  if(a.preview)return h+'<div class="warn">DEV är skrivskyddad. Skapa användare på produktionssidan.</div>';
+  if(!a.canAdmin)h+='<div class="warn">Detta konto saknar administratörsbehörighet. Endast administratörer kan skapa andra användare.</div>';
   if(a.canAdmin){
     h+='<h3>Registrerade användare</h3><div style="overflow:auto">'+tableHtml({head:["Användarnamn","Behörighet","Status"],body:a.users.map(u=>[esc(u.user),esc(roles.find(x=>x[0]===u.role)?.[1]||u.role),u.disabled?"Spärrad":"Aktiv"])})+'</div>';
     if(a.needsOwnerLogin)h+='<div class="warn">Logga in på nytt med Homey innan kontoändringar.</div>';
@@ -3703,7 +3705,7 @@ async function accountModalHtml(){
 async function accountRequest(payload){
   const res=await fetch(base()+"/account",{method:payload?"POST":"GET",headers:{"Authorization":"Bearer "+cfg.session,"Content-Type":"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
   let j;try{j=await res.json();}catch{throw Error("Kontotjänsten kunde inte nås.");}
-  if(!res.ok)throw Error(j.error||"Kontotjänsten svarade "+res.status);
+  if(!res.ok)throw Error((j.error||"Kontotjänsten svarade")+" (HTTP "+res.status+")");
   if(j.accountVersion!==1)throw Error("Kontotjänsten är ännu inte aktiverad på servern.");
   return j;
 }
@@ -4434,9 +4436,9 @@ document.addEventListener("submit",async e=>{
   const f=e.target.closest("[data-account-form]");if(!f)return;e.preventDefault();
   const b=Object.fromEntries(new FormData(f)),action=f.dataset.accountForm==="manage"?b.operation:f.dataset.accountForm;delete b.operation;
   if(["delete","disable","reset","role","revoke"].includes(action)&&!confirm("Bekräfta kontoändringen för "+b.target+"?"))return;
-  const btn=f.querySelector('button[type="submit"]'),out=$("#accountResult");btn.disabled=true;
+  const btn=f.querySelector('button[type="submit"]'),out=f.querySelector("[data-account-result]");btn.disabled=true;if(out)out.textContent="Sparar…";
   try{const r=await accountRequest({...b,action});if(r.signedOut){cfg.session="";persist();state.modal=null;$("#dlg").close();gateUpdate();return;}await renderModal();const msg=$("#accountResult");if(msg)msg.textContent="Ändringen är sparad.";}
-  catch(err){if(out)out.textContent=err.message;btn.disabled=false;for(const p of f.querySelectorAll('input[type="password"]'))p.value="";}
+  catch(err){if(out){out.textContent="Kunde inte spara: "+err.message;out.style.color="var(--bad)";}btn.disabled=false;for(const p of f.querySelectorAll('input[type="password"]'))p.value="";}
 });
 document.addEventListener("input",e=>{
   const t=e.target;
