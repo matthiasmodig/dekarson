@@ -3174,7 +3174,18 @@ function husDevs(r,prop=state.prop){if(r.none)return [];
   if(r.id==="tvatt"&&prop===state.prop){for(const d of [...vpPhases(),...vvPhases(),...(cfg.ids.vvb||[]).map(id=>state.devices[id])]){if(d&&propOf(d)===prop&&!out.includes(d))out.push(d);}}
   return out;}
 /* Provisional, editable room air temperature ranges. No Homey setpoints are changed. */
-const ROOM_TEMP_DEFAULTS={garage:[10,18],badrum:[20,25],sovrum:[17,22],wic:[16,23],tvatt:[18,24],matplats:[19,24],vardagsrum:[19,24],kok:[19,24],hall:[17,23],wc:[18,24],allrum:[19,24],sov2:[17,23],sov3:[17,23],uterum:[10,25]};
+const ROOM_TEMP_DEFAULTS={garage:[13,18],badrum:[20,25],sovrum:[20,22],wic:[19,23],tvatt:[18,24],matplats:[20,24],vardagsrum:[20,24],kok:[20,24],hall:[20,24],wc:[18,24],allrum:[19,24],sov2:[17,23],sov3:[17,23],uterum:[5,25]};
+// Apply Matthias's updated ranges once, including existing locally saved settings.
+function migrateRoomTempRanges(c){
+  if(c.roomTempRevision==="2026-12-06-v2")return false;
+  const previous=c.roomTempRanges&&typeof c.roomTempRanges==="object"?c.roomTempRanges:{};
+  c.roomTempRanges={...previous};
+  for(const id of ["garage","wic","vardagsrum","matplats","kok","hall","sovrum","uterum"]){
+    const [min,max]=ROOM_TEMP_DEFAULTS[id];c.roomTempRanges[id]={...previous[id],min,max,enabled:previous[id]?.enabled!==false};
+  }
+  c.roomTempRevision="2026-12-06-v2";return true;
+}
+if(migrateRoomTempRanges(cfg))persist();
 function roomTempRange(id){
   const base=ROOM_TEMP_DEFAULTS[id];if(!base)return null;
   const c=cfg.roomTempRanges?.[id],valid=Number.isFinite(c?.min)&&Number.isFinite(c?.max)&&c.min<c.max;
