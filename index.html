@@ -194,6 +194,7 @@ body.panel .drift-global{top:0}
 #p-styr .dbot input{min-height:22px}
 .hp-system{max-width:850px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:620px;max-width:760px;margin:auto}.hp-system .note{font-size:11px}
 .ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
+.compact-details table{width:100%;border-collapse:collapse;font-size:12px}.compact-details th,.compact-details td{padding:6px 8px;line-height:1.3}
 .ea-period table{width:100%;border-collapse:collapse;font-size:12px}
 .ea-period th,.ea-period td{padding:5px 8px;line-height:1.25;white-space:nowrap}
 .ea-period td:not(:first-child):not(:nth-child(2)),.ea-period th:not(:first-child):not(:nth-child(2)){text-align:right;font-variant-numeric:tabular-nums}
@@ -2808,6 +2809,90 @@ function modalHead0(title){
   <div class="bar">${ps.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}<label>Jämför mot <select id="mcmp"><option value="prev">Föregående period</option><option value="yoy">Samma period året innan</option><option value="none">Ingen</option></select></label></div>
   <div class="note" style="margin:-4px 0 12px">${R.s===R.e?R.s:R.s+" till "+R.e}${R.ps?" · jämförelse "+(R.ps===R.pe?R.ps:R.ps+" till "+R.pe):""}</div>`;
 }
+
+/* Unified energy details: same sequence for all energy sources; no second pass. */
+function detailLiveRows(k){
+  const D=cfg.ids,rows=[],seen=new Set(),dev=(id,name,cap="measure_power")=>{
+    const d=state.devices[id];if(!d||seen.has(id)||!d.capabilitiesObj?.[cap])return;
+    seen.add(id);rows.push({name:name||devName(d),w:d.available===false?null:capVal(d,cap),id,source:"Mätt"});
+  };
+  const phases=()=>VP_PHASE_IDS.forEach((id,i)=>dev(id,"Värmepump L"+(i+1)));
+  const ev=which=>evDevices(which).forEach((d,i)=>d&&dev(d.id,which==="tesla"?"Tesla · Kombiuttag L"+(i+1):"ZOE · Vägguttag fasad"));
+  const tractor=which=>{const x=trSplit();for(const key of which==="both"?["trl","trm"]:[which])rows.push({name:key==="trl"?"Traktor laddning":"Traktor motorvärmare",w:key==="trl"?x.l:x.m,source:"Beräknad fördelning"});};
+  const ids={tvm:D.tvm,tkt:D.tkt,tsk:D.tsk,entre:D.entre,vent:D.ventilation,golv:D.floor,kok:D.koksfläkt,spot:D.spotKok,avl:D.avlopp};
+  if(k==="tibber"||k==="d236"){const {on}=consumersNow();for(const x of on)dev(x.d.id);}
+  else if(k==="uppv"){phases();dev(D.ventilation,"Ventilation");dev(D.floor,"Golvvärme uterum");}
+  else if(k==="hush"){for(const key of ["tvm","tkt","tsk","kok","spot","avl"])dev(ids[key]);}
+  else if(k==="ovr"){dev(D.entre,"Entréplatta");tractor("both");}
+  else if(k==="vp")phases();
+  else if(k==="elbil"){ev("tesla");ev("zoe");}
+  else if(k==="tesla"||k==="zoe")ev(k);
+  else if(k==="trl"||k==="trm")tractor(k);
+  else if(k==="traktor")tractor("both");
+  else if(ids[k])dev(ids[k]);
+  return rows.sort((a,b)=>(b.w??-1)-(a.w??-1)||a.name.localeCompare(b.name,"sv"));
+}
+function detailLiveTotal(k){
+  if(k==="tibber"||k==="d236")return liveEnergy().w;
+  const c=catPower(),map={uppv:c.upp,hush:c.rest,elbil:c.elbil,ovr:c.ov,tesla:c.tes,zoe:c.zoe,trl:c.trl,trm:c.trm,vp:vpPhasePower()};
+  if(Object.prototype.hasOwnProperty.call(map,k))return map[k];
+  const r=detailLiveRows(k);return r.length&&r.every(x=>Number.isFinite(x.w))?r.reduce((n,x)=>n+x.w,0):null;
+}
+function pairedRate(T,from,to){
+  let kwh=0,kr=0,days=0;
+  for(let d=from;d<=to;d=addDays(d,1)){const a=T.kwh?.[d],b=T.kr?.[d];if(Number.isFinite(a)&&Number.isFinite(b)){kwh+=a;kr+=b;days++;}}
+  return {rate:kwh>0?kr/kwh:null,days};
+}
+function detailComparison(T,from,to,ps,pe){
+  const a=sumRange(T,"kwh",from,to),b=sumRange(T,"kr",from,to),p=ps?sumRange(T,"kwh",ps,pe):null,q=ps?sumRange(T,"kr",ps,pe):null;
+  const rate=pairedRate(T,from,to);
+  const pct=(x,y)=>x&&y&&x.missing===0&&y.missing===0&&Number.isFinite(x.v)&&y.v>0?fmt(100*(x.v/y.v-1),1)+" %":"–";
+  return {a,b,p,q,rate,pctK:pct(a,p),pctKr:pct(b,q)};
+}
+function detailPeriodTable(T){
+  const today=todayStr(),yesterday=addDays(today,-1),week=addDays(today,-((new Date(today+"T00:00:00Z").getUTCDay()+6)%7)),month=today.slice(0,8)+"01";
+  const periods=[["Idag",today,today],["Denna vecka",week,today],["Denna månad",month,today]];
+  return tableHtml({head:["Period","Datum","kWh","kr","Jämförelse","Δ kWh","Δ kr","Data kWh / kr"],body:periods.map(([name,from,to])=>{
+    const len=diffDays(from,to)+1,pe=addDays(from,-1),ps=addDays(pe,-(len-1)),c=detailComparison(T,from,to,ps,pe);
+    return [name,from===to?from:from+" – "+to,fmt(c.a.v,2),fmt(c.b.v,2),ps===pe?ps:ps+" – "+pe,c.pctK,c.pctKr,(c.a.n-c.a.missing)+"/"+len+" · "+(c.b.n-c.b.missing)+"/"+len];
+  })});
+}
+function detailExtremes(T,R){
+  const end=R.e<todayStr()?R.e:addDays(todayStr(),-1),days=[];
+  for(let d=R.s;d<=end;d=addDays(d,1)){const e=T.kwh?.[d],c=T.kr?.[d];days.push({d,e,c,rate:e>0&&Number.isFinite(c)?c/e:null});}
+  const cards=(label,key,unit,desc)=>{
+    const rows=days.filter(x=>Number.isFinite(x[key])).sort((a,b)=>a[key]-b[key]);
+    const lo=rows[0],hi=rows[rows.length-1],one=desc?hi:lo;
+    return tile(label,fmt(one?.[key],2),unit,one?one.d:"Data saknas");
+  };
+  return cards("Högsta energi","e","kWh",true)+cards("Lägsta energi","e","kWh",false)+cards("Dyraste dygn","c","kr",true)+cards("Billigaste dygn","c","kr",false)+cards("Högsta snittpris","rate","kr/kWh",true)+cards("Lägsta snittpris","rate","kr/kWh",false);
+}
+function unifiedEnergyModal(k,T,R,name,S){
+  let h=modalHead(name);
+  if(!T)return h+'<div class="card">Ingen källa är angiven eller mätdata saknas.</div>';
+  const total=detailLiveTotal(k),rows=detailLiveRows(k),nowLabel=k==="tibber"||k==="d236"?"Fastighetens huvudmätare":k==="hush"?"Beräknad restpost":k==="trl"||k==="trm"?"Beräknad fördelning":"Aktuell effekt";
+  h+='<section class="grp"><h3>1 · Last just nu</h3><div class="grid">'+tile("Total effekt",fmt(total,0),"W",nowLabel)+'</div>';
+  if(rows.length)h+='<div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Enhet","Effekt","Källa"],body:rows.map(x=>[esc(x.name),Number.isFinite(x.w)?fmt(x.w,0)+" W":"–",x.source])})+'</div>';
+  h+='<div class="note">Visar identifierade mätare och fördelade laster. Delmätarna är inte nödvändigtvis en fullständig uppdelning av totalen. Summera inte huvudmätaren en gång till.</div></section>';
+  h+='<section class="grp"><h3>2 · Dagens, veckans och månadens förbrukning</h3><div class="card compact-details" style="overflow:auto">'+detailPeriodTable(T)+'</div><div class="note">Jämförelse mot föregående lika långa kalenderperiod. Dagens värde är hittills; jämförelsedygnet är avslutat. Procentsiffror visas endast när samtliga kalenderdatum har registrerade värden.</div></section>';
+  const c=detailComparison(T,R.s,R.e,R.ps,R.pe);
+  h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.s+" – "+R.e+(R.ps?" · Jämförelse "+R.ps+" – "+R.pe:""))+'</div><div class="rowN" style="--c:4">'+
+    tile("Energi",fmt(c.a.v,2),"kWh",R.ps?"Jämförelse "+fmt(c.p?.v,2)+" kWh · "+c.pctK:"")+
+    tile("Kostnad",fmt(c.b.v,2),"kr",R.ps?"Jämförelse "+fmt(c.q?.v,2)+" kr · "+c.pctKr:"")+
+    tile("Snittpris",fmt(c.rate.rate,2),"kr/kWh",c.rate.days+" matchade dygn")+
+    tile("Mättäckning",c.a.n-c.a.missing+" / "+c.a.n,"dygn","Kostnad "+(c.b.n-c.b.missing)+" / "+c.b.n)+'</div>';
+  for(const u of ["kwh","kr"]){if(u==="kr"&&!Object.keys(T.kr||{}).length){h+='<div class="note">Kostnadshistorik saknas.</div>';continue;}const ch=chartBlock(name,T,R,u);h+=ch.html||ch;}
+  h+='</section><section class="grp"><h3>4 · Högsta och lägsta dygn</h3><div class="grid">'+detailExtremes(T,R)+'</div><div class="note">Registrerade avslutade kalenderdygn inom vald period. Dagens ofullständiga värde är undantaget.</div></section>';
+  const mk=monthKeys(12);
+  h+='<section class="grp"><h3>5 · Månadshistorik</h3><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Månad","kWh","kr","Förra året kWh","Förra året kr"],body:mk.map(x=>[x,fmt(monthSum(T,"kwh",x),1),fmt(monthSum(T,"kr",x),2),fmt(monthSum(T,"kwh",(+x.slice(0,4)-1)+x.slice(4)),1),fmt(monthSum(T,"kr",(+x.slice(0,4)-1)+x.slice(4)),2)])})+'</div><div class="note">Registrerade värden. Pågående månad och historiska luckor kan göra jämförelsen ofullständig.</div></section>';
+  const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
+  h+='<details class="det"><summary>Visa dygnstabell</summary><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Dygn","kWh","kr","kr/kWh"],body:days.reverse().map(d=>{const a=T.kwh?.[d],b=T.kr?.[d];return [d,fmt(a,2),fmt(b,2),fmt(a>0&&Number.isFinite(b)?b/a:null,2)]})})+'</div></details>';
+  if(T.calc)h+='<div class="note">Beräknad fördelning: när traktorns motorvärmare är på räknas upp till 15 W som laddning och resten som motorvärmare. Annars räknas allt som laddning.</div>';
+  if(T.est)h+='<div class="note">Kostnader kan vara uppskattade från timpris eller dygnssnitt. Saknade priser visas inte som noll.</div>';
+  if(k==="elbil")h+='<section class="grp"><h3>Elbilar separat</h3><div class="grid">'+[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+teslaOldTile()+'</div></section>';
+  return h;
+}
+
 async function renderModal(){
   const m=state.modal,body=$("#dlgBody");let h="";
   if(m.t==="cam"){body.innerHTML=camModalHtml(m.k);camHydrate(true);return;}
@@ -2827,49 +2912,18 @@ async function renderModal(){
   if(m.t==="advent"){body.innerHTML=adventModalHtml();return;}
   if(m.t==="sens"){body.innerHTML=await sensModalHtml(m.k);return;}
   if(m.t==="card"&&m.k==="tesla_old"){body.innerHTML=modalHead("Tesla_OLD – Tessiehistorik")+`<div class="grid">${tile("2026 till 4 december","782,67","kWh","822,70 kr")}${tile("December till 4 december","25,70","kWh","37,78 kr")}${tile("Januari–november 2026","756,97","kWh","784,92 kr · differens från sparade värden")}</div><div class="note">Historiska Tessie-värden, avlästa 4 december 2026. Exakta månadsavslut och dygnsvärden saknas ännu. Följande återfunna loggpunkter är ackumulerade årsavläsningar, inte månadsförbrukning. Ingår aldrig i husets energisummering. Ny fysisk mätning från 5 december.</div><div class="card">${tableHtml({head:["Loggtid svensk tid","Ack. kWh","Ack. kr"],body:[["31 okt 19:00","292,87","276,92"],["30 nov 19:00","751,79","778,88"],["4 dec 07:00","782,67","822,70"]]})}</div>`;return;}
-  if(m.t==="card"&&m.k==="elbil"){const c=await kortCtx(addDays(todayStr(),-760)),R=c.R;
-    body.innerHTML=modalHead("ELBIL")+ `<div class="grid">${[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}${teslaOldTile()}</div>`;
-    return;}
   const c0=await kortCtx(addDays(todayStr(),-760));
+  if(m.t==="card"||m.t==="daily"){
+    const k=m.t==="daily"?mainKey():m.k,name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
+    if(state.modal!==m)return;
+    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S);
+    const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
+  }
   const bld=async(c)=>{const R=c.R,u=c.u;let h="";
-  if(m.t==="daily"){
-    const T=c.S[mainKey()],eu=c.u,un=unitName(eu);h=modalHead("Kostnad och förbrukning per dygn · "+PROPS.find(p=>p.k===state.prop).name);
-    const ch=chartBlock(eu==="kr"?"Kostnad":"Energi",T,R,eu);h+=ch.html||ch;
-    if(T){const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
-      h+=`<div class="card">${tableHtml({head:["Dygn","Veckodag","kWh","kr","kr/kWh"],body:days.map(d=>{const a=T.kwh[d],b=T.kr[d];return [d,WD[wdIdx(d)],fmt(a,1),fmt(b,0),a>0&&b!=null?fmt(b/a,2):"–"];}).reverse()})}</div>`;}
-  }else if(m.t==="card"){
-    const name=(korts().find(x=>x[0]===m.k)||[0,m.k==="tesla"?"Tesla Model Y":m.k==="zoe"?"Renault ZOE":m.k==="d236"?"Dekarsön 236":m.k])[1],T=c.S[m.k];h=modalHead(name);
-    if(!T)h+=`<div class="card">Ingen källa är angiven. Lägg till enhets-ID i Admin.</div>`;
-    else{
-      const eu=effU(T,u),un=unitName(eu),cur=sumRange(T,eu,R.s,R.e),prv=R.ps?sumRange(T,eu,R.ps,R.pe):null,co=sumRange(T,eu==="kr"?"kwh":"kr",R.s,R.e),l=dayList(T,eu,R.s,R.e).sort((a,b)=>b[1]-a[1]),days=l.length||1;
-      h+=`<div class="grid">${tile(eu==="kr"?"Kostnad":"Energi",fmt(cur.v,0),un,prv?delta(cur.v,prv.v,"mot "+fmt(prv.v,0)+" "+un):"","hero")}
-       ${tile("Snitt per dygn",fmt(cur.v!=null?cur.v/days:null,1),un,prv&&prv.v!=null?delta(cur.v/days,prv.v/Math.max(1,(R.len-prv.missing)),"mot jämförelsen"):"")}
-       ${tile("Högsta dygn",fmt(l[0]&&l[0][1],0),un,l[0]?l[0][0]+" ("+WD[wdIdx(l[0][0])]+")":"")}
-       ${tile("Lägsta dygn",fmt(l.length?l[l.length-1][1]:null,0),un,l.length?l[l.length-1][0]+" ("+WD[wdIdx(l[l.length-1][0])]+")":"")}
-       ${tile(eu==="kr"?"Energi":"Kostnad",fmt(co.v,0),eu==="kr"?"kWh":"kr","")}
-       ${tile("Dygn med data",l.length+" av "+R.len,"",cur.missing?cur.missing+" saknas":"Inga luckor")}</div>`;
-      if(eu!==u)h+=`<div class="note">Kronor finns inte i Homey för den här källan, så kWh visas.</div>`;
-      if(T.calc&&eu==="kr")h+=`<div class="note">≈ Kronor = beräknad kWh × timpriset (inkl. moms och påslag, Home Controls gemensamma elprismodell) för respektive timme; äldre dygn med dygnets snittpris.</div>`;else if(T.est&&eu==="kr")h+=`<div class="note">≈ Kronor är uppskattade: kWh gånger hela husets snittpris för respektive dygn. Skapa en rapportenhet i Homey för exakt kostnad (se Admin).</div>`;
-      if(T.calc){const ks=Object.keys(T.kwh||{}).sort();
-        h+=`<div class="note"><b>Beräknad fördelning.</b> Den fysiska mätaren på Traktor laddning mäter laddning och motorvärmare tillsammans. Homey-flödet fördelar mätt effekt efter motorvärmarens läge: när Traktor MV är på räknas upp till 15 W som laddning och resten som motorvärmare, annars räknas allt som laddning. Summan av laddning och MV är alltid den uppmätta effekten. Historik finns bara från och med att datainsamlingen började${ks.length?" ("+ks[0]+")":""}; inga värden före det är uppskattade.</div>`;
-        try{const id="logic:"+(m.k==="trl"?cfg.ids.trLoadW:cfg.ids.trMvW),es=isDemo()?[]:await logEntries(id,"var","last7Days"),sm={},ct={};
-          for(const e of es){if(e.v==null)continue;const k=hourKey(new Date(e.t));sm[k]=(sm[k]||0)+e.v;ct[k]=(ct[k]||0)+1;}
-          const ks2=Object.keys(sm).sort().slice(-168);
-          h+=ks2.length?`<div class="card" style="margin-bottom:14px"><h2>Effekt per timme, senaste 7 dygnen (beräknad, medel W)</h2>${barChart(ks2.map(k=>sm[k]/ct[k]),null,ks2.map(k=>k.slice(8,10)+"/"+k.slice(5,7)+" "+k.slice(11)+":00"),"W")}</div>`:`<div class="note">Ingen timhistorik för effekten ännu.</div>`;}catch(e){}}
-      const ch=chartBlock(name,T,R,eu);h+=(ch.html||ch);
-      const mk=monthKeys(12);
-      h+=`<div class="card" style="margin-bottom:14px"><h2>Månad för månad</h2>${barChart(mk.map(x=>monthSum(T,eu,x)),mk.map(x=>monthSum(T,eu,(+x.slice(0,4)-1)+x.slice(4))),mk.map(x=>MON[+x.slice(5)-1]),un)}
-        ${tableHtml({head:["Månad","kWh","kr","Förra året (kWh)"],body:mk.map(x=>[x,fmt(monthSum(T,"kwh",x),0),fmt(monthSum(T,"kr",x),0),fmt(monthSum(T,"kwh",(+x.slice(0,4)-1)+x.slice(4)),0)])})}</div>`;
-      const sm=Array(7).fill(0),n=Array(7).fill(0);for(const [d,v] of l){sm[wdIdx(d)]+=v;n[wdIdx(d)]++;}
-      h+=`<div class="card" style="margin-bottom:14px"><h2>Veckodagar, snitt</h2>${barChart(sm.map((x,i)=>n[i]?x/n[i]:null),null,WD,un)}</div>`;
-      h+=`<div class="card"><h2>Dyraste/högsta dygnen</h2>${tableHtml({head:["Dygn","Veckodag",un],body:l.slice(0,10).map(([d,v])=>[d,WD[wdIdx(d)],fmt(v,0)])})}</div>`;
-    }
-  }else{
     const d=CHARTS.find(x=>x.k===m.k);h=modalHead(d.title);
     h+=`<div class="card" style="margin-bottom:14px">${await d.build(c)}</div>`;
     if(d.more)h+=await d.more(c);
-    if(d.rows){const r=await d.rows(c);if(r)h+=`<div class="card" style="margin-top:14px">${tableHtml(r)}</div>`;}
-  }
+    if(d.rows){const r=await d.rows(c);if(r&&(MODAL_PASS!==2||!r.head.some(x=>/kWh/i.test(x))||!r.head.some(x=>/^kr$/i.test(x))))h+=`<div class="card" style="margin-top:14px">${tableHtml(r)}</div>`;}
   return h;};
   const u0=state.unit;let h1,h2;
   try{state.unit="kr";MODAL_PASS=1;h1=await bld({...c0,u:"kr"});state.unit="kwh";MODAL_PASS=2;h2=await bld({...c0,u:"kwh"});}finally{state.unit=u0;MODAL_PASS=0;}
