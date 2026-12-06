@@ -300,6 +300,57 @@ const DEFAULTS={
 };
 const SRC=[{k:"tibber",name:"Tibber, hela huset",total:true},{k:"hush",name:"Hushållsel"},{k:"uppv",name:"Uppvärmning"},{k:"vp",name:"Värmepump"},{k:"ovr",name:"Övrigt"}];
 const MONTHLY_FIXED_FEE_235=370;
+const COST_COMPARISON_NOTE="Kronor och kr/kWh avser rörlig elkostnad, utan fasta avgifter. Fast avgift 370 kr per fastighet redovisas enbart i totalrapport för hel avslutad kalendermånad.";
+// 235:s äldre husrapport och äldre Övrigt innehåller avgiften på månadens första dygn.
+// 236:s dagbok och befintliga mätserie redovisar rörlig kostnad; dra inte av en avgift som inte bokförts där.
+function variableHouseDayCost(prop,day,raw){
+  if(!Number.isFinite(raw))return null;
+  if(prop==="235"&&day.endsWith("-01"))return raw>=MONTHLY_FIXED_FEE_235?raw-MONTHLY_FIXED_FEE_235:null;
+  return raw;
+}
+function variableOtherDayCost(day,raw,containsFee){
+  if(!Number.isFinite(raw))return null;
+  if(containsFee&&day.endsWith("-01"))return raw>=MONTHLY_FIXED_FEE_235?raw-MONTHLY_FIXED_FEE_235:null;
+  return raw;
+}
+function normalizeComparisonCosts(S){
+  const T=S.tibber;
+  if(T&&!T.variableCost){
+    T.krIncludingBookedFee={...T.kr};T.kr={};
+    for(const [d,v] of Object.entries(T.krIncludingBookedFee)){const net=variableHouseDayCost("235",d,v);if(net!=null)T.kr[d]=net;}
+    T.variableCost=true;
+  }
+  const O=S.ovr;
+  if(O&&!O.variableCost){
+    O.kr={...O.kr};
+    for(const [d,v] of Object.entries(O.kr)){
+      if(d<"2026-12-05"&&d.endsWith("-01")&&(O.fromDagbok?.[d]||!O.comp)){
+        const net=variableOtherDayCost(d,v,true);if(net==null)delete O.kr[d];else O.kr[d]=net;
+      }
+    }
+    O.variableCost=true;
+  }
+  if(S.d236){S.d236.kr={...S.d236.kr};S.d236.variableCost=true;}
+  return S;
+}
+function completeMonthReport(T,ym,today=todayStr()){
+  const start=ym+"-01",end=addDays(addDays(start,32).slice(0,7)+"-01",-1);
+  if(end>=today)return null;
+  const e=sumRange(T,"kwh",start,end),c=sumRange(T,"kr",start,end);
+  if(e.missing||c.missing||!Number.isFinite(e.v)||!Number.isFinite(c.v))return null;
+  return {month:ym,energy:e.v,variable:c.v,fixed:MONTHLY_FIXED_FEE_235,total:c.v+MONTHLY_FIXED_FEE_235};
+}
+function fullMonthReportsHtml(T,months,prop){
+  const rows=months.map(m=>completeMonthReport(T,m)).filter(Boolean);
+  if(!rows.length)return '<div class="note">Totalrapport inklusive fast avgift kräver en hel avslutad kalendermånad med komplett dygnsunderlag.</div>';
+  return '<section class="grp"><h3>Totalrapport · hela månader · Dekarsön '+esc(prop)+'</h3><div class="card compact-details">'+tableHtml({head:["Månad","kWh","Rörlig kr","Fast avgift kr","Totalt kr"],body:rows.map(x=>[x.month,fmt(x.energy,2),fmt(x.variable,2),fmt(x.fixed,2),fmt(x.total,2)])})+'</div><div class="note">Endast hela avslutade månader med komplett underlag. Avgiften läggs till en gång; totalbeloppen används inte i jämförelser.</div></section>';
+}
+function monthsInRange(R){
+  const a=[];for(let m=R.s.slice(0,7)+"-01";m<=R.e;m=addDays(m,32).slice(0,7)+"-01"){
+    const end=addDays(addDays(m,32).slice(0,7)+"-01",-1);
+    if(m>=R.s&&end<=R.e)a.push(m.slice(0,7));
+  }return a;
+}
 const REFRESH_MS=300000; /* var 5:e minut; "Uppdatera" i toppen hämtar direkt (var 20:e sekund kostade 15x fler anrop mot Cloudflare) */
 const VP_PHASE_IDS=["0fe62068-ca36-419b-967f-19d7c3f1caa1","c80f5b43-ae65-489f-974f-c2f61de8e489","7550357e-2752-44a8-b58f-7ce73b43426a"];
 const VP_SUMMARY_ID="5191fb29-2933-46c5-beeb-2e331bf66a0e";
@@ -543,7 +594,7 @@ function seriesAdd(items){if(!items.length||items.some(x=>!x))return null;
     for(const d of dates)if(items.every(x=>Number.isFinite(x[metric]?.[d])))out[metric][d]=items.reduce((a,x)=>a+x[metric][d],0);}
   return out;}
 /* När timpris saknas används dygnets genomsnitt från Tibber, markerat som uppskattning. */
-function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b)){const net=b-(d.endsWith("-01")?MONTHLY_FIXED_FEE_235:0);if(!d.endsWith("-01")||net>=0)X.kr[d]=X.kwh[d]*net/a;}}X.est=true;}
+function evCostFromTibber(X,T){if(!X)return;for(const d of Object.keys(X.kwh||{})){const a=T?.kwh?.[d],b=T?.kr?.[d];if(X.kr[d]==null&&a>0&&Number.isFinite(b)){const net=T.variableCost?b:variableHouseDayCost("235",d,b);if(Number.isFinite(net))X.kr[d]=X.kwh[d]*net/a;}}X.est=true;}
 async function loadEvMeter(d,minDate,safe){if(!d)return null;
   const id=d.id,kwh=await safe(()=>fetchMerged(id,"meter_power",minDate,dailyFromCumulativeLive(capVal(d,"meter_power"))));
   // Kombiuttagens äldre historik avser VVB, inte billaddning.
@@ -575,7 +626,7 @@ async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
 
 async function loadSeries(minDate){
   const t=todayStr(),y=addDays(t,-1);
-  if(isDemo()){const D=addEstKr(demoSeries(minDate));buildOvr(D);D.zoe={kwh:{},kr:{}};D.elbil=D.tesla;return D;}
+  if(isDemo()){const D=demoSeries(minDate);D.tibber.variableCost=true;D.d236.variableCost=true;addEstKr(D);buildOvr(D);D.zoe={kwh:{},kr:{}};D.elbil=D.tesla;return D;}
   const S={};
   for(const src of SRC){
     const id=cfg.ids[src.k];if(!id){S[src.k]=null;continue;}
@@ -611,6 +662,7 @@ async function loadSeries(minDate){
   if(S.entre&&!Object.keys(S.entre.kr||{}).length)S.entre.hkr=await safe(()=>hourlyKrBest(cfg.ids.entre));
   addEstKr(S);buildOvr(S);
   try{applyDagbok(S,await loadDagbok());}catch(e){}
+  normalizeComparisonCosts(S);
   return await buildEvSeries(S,minDate,safe);
 }
 /* Dagbok-arket är facit för avslutade dygn: där en rad finns ersätter den Homeys dygnsvärden (rättar mätarhopp och luckor). Dagens dygn kommer alltid från Homey. */
@@ -682,7 +734,7 @@ function addEstKr(S){
   const T=S.tibber;if(!T)return S;
   for(const k of ["traktor","trl","trm","golv","entre","vent","kok","spot","avl","tvm","tkt","tsk"]){
     const X=S[k];if(!X||Object.keys(X.kr||{}).length)continue;
-    const kr={};for(const d of Object.keys(X.kwh)){const a=T.kwh[d],b=T.kr[d];if(X.hkr&&X.hkr[d]!=null)kr[d]=X.hkr[d];else if(a>0&&Number.isFinite(b)){const net=b-(d.endsWith("-01")?MONTHLY_FIXED_FEE_235:0);if(!d.endsWith("-01")||net>=0)kr[d]=X.kwh[d]*net/a;}}
+    const kr={};for(const d of Object.keys(X.kwh)){const a=T.kwh[d],b=T.kr[d];if(X.hkr&&X.hkr[d]!=null)kr[d]=X.hkr[d];else if(a>0&&Number.isFinite(b)){const net=T.variableCost?b:variableHouseDayCost("235",d,b);if(Number.isFinite(net))kr[d]=X.kwh[d]*net/a;}}
     X.kr=kr;X.est=true;}
   return S;
 }
@@ -1142,7 +1194,7 @@ async function deviceEnergyHtml(d,f,t){
       const e=Number.isFinite(kw?.[day])&&kw[day]>=0?kw[day]:null,r=archive[day];
       const expected=(energyDayStart(addDays(day,1))-energyDayStart(day))/60000;
       const complete=day<stockholmDay(new Date())&&r?.minutes>=expected-.1&&r?.pricedMinutes>=expected-.1&&Number.isFinite(r.cost)&&r.total>0;
-      const old=legacy[day]?.[prop==="235"?"tibber":"d236"],oldNet=Number.isFinite(old?.kr)?old.kr-(day.endsWith("-01")?MONTHLY_FIXED_FEE_235:0):null;
+      const old=legacy[day]?.[prop==="235"?"tibber":"d236"],oldNet=variableHouseDayCost(prop,day,old?.kr);
       const fallback=day<ENERGY_HISTORY_START&&day<stockholmDay(new Date())&&Number.isFinite(oldNet)&&old?.kwh>0;
       const rate=complete?r.cost/r.total:fallback?oldNet/old.kwh:null;
       const cost=e!=null&&Number.isFinite(rate)?e*rate:null;
@@ -1157,7 +1209,7 @@ async function deviceEnergyHtml(d,f,t){
       tile("Snittpris",fmt(den>0?num/den:null,2),"kr/kWh","Samma prissatta dygn")+'</div>'+
       '<div class="card" style="margin-top:10px"><h2>Energi (kWh)</h2>'+barChart(energy,null,labels,"kWh")+'</div>'+
       '<div class="card" style="margin-top:10px"><h2>Kostnad (kr)</h2>'+multiLine([{name:"Rörlig kostnad",color:"#4d8bd6",unit:"kr",vals:cost}],labels)+'</div>'+
-      '<div class="note">Dagskostnad uppskattas med fastighetens rörliga dygnssnitt från energiarkivet eller äldre dagbok (månadsavgiften dras av första dagen); inga fasta avgifter fördelas på enheten. Saknade prisdygn visas som luckor. Pågående dygn kan vara preliminärt. Periodvalet omfattar hela kalenderdygn.</div></section>';
+      '<div class="note">Dagskostnad uppskattas med fastighetens rörliga dygnssnitt från energiarkivet eller äldre dagbok (bokförd avgift tas bort för 235); inga fasta avgifter fördelas på enheten. Saknade prisdygn visas som luckor. Pågående dygn kan vara preliminärt. Periodvalet omfattar hela kalenderdygn.</div></section>';
   }catch(e){return '<div class="note">Energi- och kostnadshistorik kunde inte läsas: '+esc(e.message)+'</div>';}
 }
 
@@ -1543,7 +1595,7 @@ async function renderOversikt(){
   const sb=statusBar();let h=sb;
   if(state.prop==="235"){
     const tb=state.devices[cfg.ids.tibber],now=new Date(),frac=Math.max(now.getMinutes()+now.getSeconds()/60,1)/60;
-    const thisH=capVal(tb,"meter_kwh_this_hour"),kd=capVal(tb,"meter_kwh_this_day"),kdp=capVal(tb,"meter_kwh_last_day"),rd=capVal(tb,"meter_money_this_day"),rdp=capVal(tb,"meter_money_last_day");
+    const thisH=capVal(tb,"meter_kwh_this_hour"),kd=capVal(tb,"meter_kwh_this_day"),kdp=capVal(tb,"meter_kwh_last_day"),rd=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),rdp=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day"));
     let md=null;try{md=await medelData();}catch(err){}
     const ph0=capVal(state.devices[cfg.ids.elpris],"meter_price_h0"),pnow=ph0!=null?ph0:(e.price!=null?e.price:null);
     let g1="";
@@ -1632,7 +1684,7 @@ async function dagbokHtml(full){
   if(!full)days2=allDays.slice(0,14);else if(per==="7")days2=allDays.slice(0,7);else if(per==="31")days2=allDays.slice(0,31);else if(per==="mon")days2=allDays.filter(d=>d.startsWith(state.dagMon));
   days.length=0;days2.forEach(d=>days.push(d));
   const wd=d=>["sön","mån","tis","ons","tors","fre","lör"][new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)).getDay()];
-  const val=(d,c,m)=>{const x=D[d][c];return x&&x[m]!=null?x[m]:null;};
+  const val=(d,c,m)=>{const x=D[d][c],v=x&&x[m]!=null?x[m]:null;if(m!=="kr")return v;if(c==="tibber")return variableHouseDayCost("235",d,v);if(c==="ovrigt")return variableOtherDayCost(d,v,d<"2026-12-05");return v;};
   const mk=cols[0][0],tK=days.map(d=>val(d,mk,"kwh")||0),tR=days.map(d=>val(d,mk,"kr")),mxK=Math.max(1,...tK);
   const n=days.length,sK=tK.reduce((a,b)=>a+b,0),rr=tR.filter(x=>x!=null),sR=rr.reduce((a,b)=>a+b,0);
   const mi=tR.indexOf(Math.max(...rr)),hi=rr.length?mi:tK.indexOf(mxK);
@@ -1662,7 +1714,7 @@ async function dagbokHtml(full){
 }
 async function kortSections(R){
   const c=await kortCtx(addDays(todayStr(),-400));
-  let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde.</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
+  let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde. ${COST_COMPARISON_NOTE}</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
   for(const d of KORTCHARTS.map(k=>CHARTS.find(x=>x.k===k))){let b="";try{b=await d.build(c);}catch(e){b=`<div class="note err">${esc(e.message)}</div>`;}
     h+=`<div class="card chartcard" data-chart="${d.k}" tabindex="0" role="button"><h2>${d.title}</h2>${b}</div>`;}
   return h+`</div></section>`;
@@ -1683,7 +1735,7 @@ function cmpOptions(m){const M=CMP_M[m],out=[];
     out.push({k:"d:"+d.id+"|"+cap,z:zoneName(d),n:fi||devName(d)+(/\.\d+$/.test(cap)?" ("+cap.split(".").pop()+")":""),unit:M.unit,dec:M.dec});}}
   return out.sort((a,b)=>a.z.localeCompare(b.z,"sv")||a.n.localeCompare(b.n,"sv"));}
 function cmpMeta(tok,S){ /* namn, enhet och decimaler för en vald post */
-  if(tok.startsWith("e:")){const w=tok.endsWith("@kwh"),k=tok.slice(2).replace("@kwh",""),e=CMP_E.find(x=>x[0]===k);if(!e||!S||!S[k])return null;const eu=w?"kwh":effU(S[k],"kr");return {n:e[1]+(w||eu==="kwh"?" (kWh)":" (kr)"),unit:unitName(eu),dec:1,e:true};}
+  if(tok.startsWith("e:")){const w=tok.endsWith("@kwh"),k=tok.slice(2).replace("@kwh",""),e=CMP_E.find(x=>x[0]===k);if(!e||!S||!S[k])return null;const eu=w?"kwh":effU(S[k],"kr");return {n:e[1]+(w||eu==="kwh"?" (kWh)":" (rörliga kr)"),unit:unitName(eu),dec:1,e:true};}
   const [id,cap]=tok.slice(2).split("|"),d=state.devices[id];if(!d||capVal(d,cap)==null)return null;
   const m=Object.values(CMP_M).find(x=>x.rx&&x.rx.test(cap));
   const fi=id===cfg.ids.floor&&/\.(\d)$/.test(cap)&&/temperature/.test(cap)?FLOORSENS[+cap.slice(-1)-1]:null;
@@ -1719,7 +1771,7 @@ async function renderCompare(){
   /* valda poster (bort med dem som inte längre finns) */
   const metas=sel.map(tok=>({tok,mt:cmpMeta(tok,S)})).filter(x=>x.mt);
   const units=[...new Set(metas.map(x=>x.mt.unit))];
-  const opts=m==="energi"?CMP_E.filter(([k])=>S&&S[k]).flatMap(([k,n])=>[{k:"e:"+k,n:n+" (kr)",z:"Energikällor",unit:"kr"},{k:"e:"+k+"@kwh",n:n+" (kWh)",z:"Energikällor",unit:"kWh"}]):cmpOptions(m);
+  const opts=m==="energi"?CMP_E.filter(([k])=>S&&S[k]).flatMap(([k,n])=>[{k:"e:"+k,n:n+" (rörliga kr)",z:"Energikällor",unit:"kr"},{k:"e:"+k+"@kwh",n:n+" (kWh)",z:"Energikällor",unit:"kWh"}]):cmpOptions(m);
   h+=`<div class="card" style="margin:10px 0"><h2 style="margin:0 0 4px;font-size:16px">${metas.length}/8 valda · ${units.length}/4 olika enheter${units.length?" ("+units.map(esc).join(" och ")+")":""}</h2>
     <div class="note" style="margin:0 0 6px">Blanda gärna storheter, till exempel effekt och temperatur. Varje enhet får en egen Y-axel: den första till vänster, den andra till höger (streckad linje), den tredje yttersta vänster (prickad) och den fjärde yttersta höger. Max fyra olika enheter och åtta serier.</div>${state.cmpWarn?`<div class="warn" style="margin:0 0 6px">${esc(state.cmpWarn)}</div>`:""}`;
   const byZ={};for(const o of opts)(byZ[o.z]=byZ[o.z]||[]).push(o);
@@ -2110,11 +2162,7 @@ async function renderEnergyCheck(){
     <div class="note">Rörlig kostnad uppskattas med observerat Tibber-timpris + 0,448 kr/kWh. kr/kWh visas när all registrerad energi har pris; fasta avgifter ingår inte.</div>
     ${dailyMode&&start<ENERGY_HISTORY_START?`<div class="note">Äldre historik visar totalenergi och tillgänglig utetemperatur. ${is235?"":"Historisk totalenergi för 236 uppskattas från skillnaden mellan Homeys dygnsavläsningar."}</div>`:""}
   </section>`;
-  h+=`<section class="grp"><h3>Fasta avgifter</h3><div class="grid">
-    ${tile("Fast månadsavgift",fmt(feeMonthly,2),"kr","Dekarsön "+prop)}
-    ${tile("Avgifter i vald period",fmt(fees,2),"kr",feeMonths+" månadsstarter i perioden")}
-    ${tile("Registrerad kostnad inkl. avgift",fmt(priced.length&&fees!=null?sum(priced,"cost")+fees:null,2),"kr","Kostnad för prissatta mätminuter plus fasta avgifter")}
-  </div><div class="note">Avgiften bokförs den första i månaden.</div></section>`;
+  h+='<div class="note">'+COST_COMPARISON_NOTE+' Se totalrapporten under Energi → Hus eller Dekarsön 236.</div>';
   const energyBalance=valid.reduce((n,r)=>n+r.e-r.vals.reduce((x,y)=>x+y,0),0);
   const balancedCosts=valid.map(r=>({total:r.cost,categories:keys.map((_,i)=>categoryCost(r,i))})).filter(r=>r.categories.every(Number.isFinite));
   const costBalance=balancedCosts.reduce((n,r)=>n+r.total-r.categories.reduce((x,y)=>x+y,0),0);
@@ -2146,9 +2194,8 @@ async function renderEnergyCheckLegacy(){
  const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
  if(days.length<=366)h+=await energyCheckChart(S,days,keys,names);
  const priced=days.filter(d=>d<todayStr()&&Number.isFinite(S.tibber?.kr?.[d])&&Number.isFinite(S.tibber?.kwh?.[d]));
- const houseCost=priced.length?priced.reduce((a,d)=>a+S.tibber.kr[d],0):null,houseEnergy=priced.reduce((a,d)=>a+S.tibber.kwh[d],0),fee=priced.filter(d=>d.endsWith("-01")).length*MONTHLY_FIXED_FEE_235;
- const feeOK=priced.every(d=>!d.endsWith("-01")||S.tibber.kr[d]>=MONTHLY_FIXED_FEE_235);const variable=houseCost==null||!feeOK?null:houseCost-fee;
- h+='<section class="grp"><h3>Elkostnad – fast och rörlig</h3><div class="grid">'+tile("Total kostnad",fmt(houseCost,2),"kr",priced.length+" av "+days.length+" dygn (idag undantaget)")+tile("Fast avgift",fmt(priced.length?fee:null,2),"kr","370 kr per månadsskifte med underlag")+tile("Rörlig kostnad",fmt(variable,2),"kr","Total minus antagen fast avgift")+tile("Rörligt snittpris",fmt(variable!=null&&houseEnergy>0?variable/houseEnergy:null,2),"kr/kWh","Utan fast avgift")+tile("Totalt snittpris",fmt(houseCost!=null&&houseEnergy>0?houseCost/houseEnergy:null,2),"kr/kWh","Med fast avgift")+'</div><div class="note">Fördelningen antar att husets rapporterade kostnad innehåller 370 kr den första i månaden. Kontrollera mot faktura; avgiften läggs inte till en gång till. '+(!feeOK?"Varning: kostnaden den första understiger avgiften; rörligt pris visas inte.":"")+'</div></section>';
+ const variable=priced.length?priced.reduce((a,d)=>a+S.tibber.kr[d],0):null,houseEnergy=priced.reduce((a,d)=>a+S.tibber.kwh[d],0);
+ h+='<section class="grp"><h3>Rörlig elkostnad</h3><div class="grid">'+tile("Rörlig kostnad",fmt(variable,2),"kr","Utan fast avgift")+tile("Rörligt snittpris",fmt(variable!=null&&houseEnergy>0?variable/houseEnergy:null,2),"kr/kWh","Utan fast avgift")+'</div><div class="note">'+COST_COMPARISON_NOTE+'</div></section>';
  const completed=days.filter(d=>d>= "2026-12-05"&&d<todayStr());
  const stats=k=>{const ds=completed.filter(d=>Number.isFinite(S[k]?.kwh?.[d])&&Number.isFinite(S[k]?.kr?.[d]));const e=ds.reduce((a,d)=>a+S[k].kwh[d],0),c=ds.reduce((a,d)=>a+S[k].kr[d],0);return {n:ds.length,e:ds.length?e:null,c:ds.length?c:null,avg:e>0?c/e:null};};
  h+='<section class="grp"><h3>Nyckeltal per kategori</h3><div class="grid">'+[["uppv","Uppvärmning"],["hush","Hushållsström"],["elbil","ELBIL"],["ovr","Övrigt"],["tesla","Tesla"],["zoe","ZOE"]].map(([k,n])=>{const v=stats(k);return tile(n,fmt(v.e,2),"kWh",fmt(v.c,2)+" kr · "+fmt(v.avg,2)+" kr/kWh · "+fmt(v.n?v.e/v.n:null,2)+" kWh/dygn · "+v.n+" kompletta dygn");}).join("")+'</div></section>';
@@ -2160,7 +2207,7 @@ async function renderEnergyCheckLegacy(){
  const sum=valid.length?sums.reduce((a,b)=>a+b,0):null,diff=total==null?null:total-sum;
  const negative=metric==="kwh"&&valid.some(d=>keys.some(k=>S[k][metric][d]<-0.01));
  const fixed=metric==="kr"?valid.filter(d=>d.endsWith("-01")).length*MONTHLY_FIXED_FEE_235:0;
- h+=`<section class="grp"><h3>${metric==="kr"?"Kostnadsbalans":"Energibalans"}</h3><div class="card"><div class="note">${valid.length} av ${days.length} dygn med komplett underlag. Endast gemensamma dygn summeras.</div><table><tr><th>Kategori</th><th>${unit}</th></tr><tr><td>Hela huset</td><td>${f(total)}</td></tr>${names.map((n,i)=>`<tr><td>${n}</td><td>${f(sums[i])}</td></tr>`).join("")}<tr><th>Summerade kategorier</th><th>${f(sum)}</th></tr><tr><th>Avvikelse</th><th>${f(diff)}</th></tr></table><div class="note">${diff==null?"Otillräckligt underlag":negative?"Negativ kategori – kontrollera mätvärden":Math.abs(diff)<=0.01?"Aritmetisk balans OK":"Avvikelse – kontrollera mätvärden"}${valid.length<days.length?" · Ofullständig period":""}. Hushållsström är en beräknad restpost, inte en oberoende mätning.</div>${metric==="kr"?`<div class="note">Fast avgift enligt inställning: 370 kr/månad. ${fixed} kr för månadsskiften i de kompletta dygnen. Avgiften ingår i husets kostnad och kan ligga i restposten; ingen extra avgift adderas här.</div>`:""}</div></section>`;
+ h+=`<section class="grp"><h3>${metric==="kr"?"Kostnadsbalans":"Energibalans"}</h3><div class="card"><div class="note">${valid.length} av ${days.length} dygn med komplett underlag. Endast gemensamma dygn summeras.</div><table><tr><th>Kategori</th><th>${unit}</th></tr><tr><td>Hela huset</td><td>${f(total)}</td></tr>${names.map((n,i)=>`<tr><td>${n}</td><td>${f(sums[i])}</td></tr>`).join("")}<tr><th>Summerade kategorier</th><th>${f(sum)}</th></tr><tr><th>Avvikelse</th><th>${f(diff)}</th></tr></table><div class="note">${diff==null?"Otillräckligt underlag":negative?"Negativ kategori – kontrollera mätvärden":Math.abs(diff)<=0.01?"Aritmetisk balans OK":"Avvikelse – kontrollera mätvärden"}${valid.length<days.length?" · Ofullständig period":""}. Hushållsström är en beräknad restpost, inte en oberoende mätning.</div>${metric==="kr"?`<div class="note">Fast avgift ingår inte i kostnadsbalansen eller restposten.</div>`:""}</div></section>`;
  }
  h+='<section class="grp"><h3>Dygnskontroll</h3><div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Hus kWh</th><th>Summa kWh</th><th>Diff kWh</th><th>Diff kr</th><th>Status</th></tr>';
  for(const d of days.slice().reverse()){const v=["tibber",...keys].map(k=>S[k]?.kwh?.[d]),c=["tibber",...keys].map(k=>S[k]?.kr?.[d]),ok=d>="2026-12-05"&&v.every(Number.isFinite),ck=d>="2026-12-05"&&c.every(Number.isFinite),sum=ok?v.slice(1).reduce((a,b)=>a+b,0):null,df=ok?v[0]-sum:null,dc=ck?c[0]-c.slice(1).reduce((a,b)=>a+b,0):null;h+=`<tr><td>${d}</td><td>${f(v[0])}</td><td>${f(sum)}</td><td>${f(df)}</td><td>${f(dc)}</td><td>${d<"2026-12-05"?"Äldre modell":!ok||!ck?"Saknar underlag":v.slice(1).some(x=>x< -0.01)?"Negativ kategori":Math.abs(df)>0.01||Math.abs(dc)>0.01?"Avvikelse":d===todayStr()?"Preliminärt":"Balans OK"}</td></tr>`;}
@@ -2190,17 +2237,18 @@ async function renderEnergi(){
   const avg=cur.kwh.v>0&&cur.kr.v!=null?cur.kr.v/cur.kwh.v:null,pavg=prv&&prv.kwh.v>0&&prv.kr.v!=null?prv.kr.v/prv.kwh.v:null;
   const days=R.len-cur[u].missing||1,pdays=prv?R.len-prv[u].missing||1:1;
   if(is235){const tb=state.devices[cfg.ids.tibber];
-    const pk=capVal(tb,"meter_money_this_day"),pw=capVal(tb,"meter_kwh_this_day");let lk=capVal(tb,"meter_money_last_day"),lw=capVal(tb,"meter_kwh_last_day");
+    const pk=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),pw=capVal(tb,"meter_kwh_this_day");let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
-    h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText(pk,lk,"kr")},{v:pw,un:"kWh",sub:dayPaceText(pw,lw,"kWh")},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Idag visas andel av hela gårdagen och en rak dygnsprognos om hittillsvarande snitt fortsätter. Prognosen tar inte hänsyn till kommande elpriser eller ändrad last.")+catPowerHtml();}
-  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${R.ps?R.ps+" – "+R.pe:"Ingen jämförelse"}. Dagens värde, om det ingår, är preliminärt.</div><div class="rowN" style="--c:3">`;
+    h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText(pk,lk,"kr")},{v:pw,un:"kWh",sub:dayPaceText(pw,lw,"kWh")},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Idag visas andel av hela gårdagen och en rak dygnsprognos om hittillsvarande snitt fortsätter. Prognosen tar inte hänsyn till kommande elpriser eller ändrad last. Kronor avser rörlig kostnad.")+catPowerHtml();}
+  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${R.ps?R.ps+" – "+R.pe:"Ingen jämförelse"}. Dagens värde, om det ingår, är preliminärt. ${COST_COMPARISON_NOTE}</div><div class="rowN" style="--c:3">`;
   const dK=R.len-cur.kr.missing||1,dW=R.len-cur.kwh.missing||1,pdK=prv?R.len-prv.kr.missing||1:1,pdW=prv?R.len-prv.kwh.missing||1:1;
   h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):""},{v:cur.kwh.v,un:"kWh",sub:prv?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):""},"hero");
   h+=tileA('data-daily="kr"',"Snittpris",fmt(avg,2),"kr/kWh",pavg!=null?delta(avg,pavg,"mot "+fmt(pavg,2)):"");
   h+=dualTile('data-daily="kr"',"Per dygn",{v:cur.kr.v!=null?cur.kr.v/dK:null,un:"kr",sub:prv&&prv.kr.v!=null?delta(cur.kr.v/dK,prv.kr.v/pdK,""):""},{v:cur.kwh.v!=null?cur.kwh.v/dW:null,un:"kWh",sub:prv&&prv.kwh.v!=null?delta(cur.kwh.v/dW,prv.kwh.v/pdW,""):""});
   h+=`</div></section>`;
   if(!is235)h+=heatPump236Html()+await dagbokHtml(false);
-  if(is235){try{h+=await kortSections(R);}catch(e){h+=`<div class="note">Energikort kunde inte läsas: ${esc(e.message)}</div>`;}}
+  if(monthsInRange(R).length)h+=fullMonthReportsHtml(T,monthsInRange(R),state.prop);
+  if(is235){try{h+=await kortSections(R);}catch(e){h+=`<div class="note">Energikort kunde inte läsas: ${esc(e.message)}</div>`;}}else h+=`<section class="grp"><h3>Energikort</h3><div class="grid kgrid">${kCard("d236","Dekarsön 236",S,R,state.unit)}</div></section>`;
 
   const curA=dayArray(T,u,R.s,R.len),prvA=R.ps?dayArray(T,u,R.ps,R.len):null;
   const b=R.len<=45?1:(R.len<=200?7:30);
@@ -2735,7 +2783,7 @@ function kCard(k,name,S,R,u){
     <div class="top2"><span class="nm">${ic(name)}${name}</span><span class="live">${liveOf(k)}</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${col(kr.v,"kr",pk,T.est)}${col(kw.v,"kWh",pw,false)}</div>
     <div style="margin:4px 0 2px">${spark(sp)}</div>
-    <div class="meta">${kw.missing?`<span>Energi: ${kw.n-kw.missing}/${kw.n} dygn</span>`:""}${kr.missing?`<span>Kostnad: ${kr.n-kr.missing}/${kr.n} dygn</span>`:""}${avg?`<span>${avg}</span>`:""}${share?`<span>${share}</span>`:""}${T.est?`<span>≈ kr = kWh × timpris när den var igång</span>`:""}${eu==="kwh"&&u==="kr"?`<span>Kronor finns inte för den här källan</span>`:""}${T.calc?`<span>Beräknad fördelning, ej separat mätt${(()=>{const ks=Object.keys(T.kwh||{}).sort();return ks.length?" · historik från "+ks[0]:" · historik saknas ännu";})()}</span>`:""}</div></div>`;
+    <div class="meta"><span>kr exkl. fast avgift</span>${kw.missing?`<span>Energi: ${kw.n-kw.missing}/${kw.n} dygn</span>`:""}${kr.missing?`<span>Kostnad: ${kr.n-kr.missing}/${kr.n} dygn</span>`:""}${avg?`<span>${avg}</span>`:""}${share?`<span>${share}</span>`:""}${T.est?`<span>≈ kr = kWh × timpris när den var igång</span>`:""}${eu==="kwh"&&u==="kr"?`<span>Kronor finns inte för den här källan</span>`:""}${T.calc?`<span>Beräknad fördelning, ej separat mätt${(()=>{const ks=Object.keys(T.kwh||{}).sort();return ks.length?" · historik från "+ks[0]:" · historik saknas ännu";})()}</span>`:""}</div></div>`;
 }
 /* ---- diagramdefinitioner ---- */
 function monthKeys(n){const t=todayStr();const y=+t.slice(0,4),m=+t.slice(5,7),a=[];for(let i=n-1;i>=0;i--){let mm=m-i,yy=y;while(mm<1){mm+=12;yy--;}a.push(yy+"-"+pad(mm));}return a;}
@@ -2781,18 +2829,18 @@ const CHARTS=[
      const cur=mk.map(f),prev=mk.map(m=>f(py(m)));
      return `<div class="card" style="margin-top:14px"><h2>Snittpris per månad (kr/kWh)</h2><div class="legend"><span><i style="background:var(--cur)"></i>Månad</span><span><i style="background:var(--prev)"></i>Samma månad året innan</span></div>${barChart(cur,prev.some(x=>x!=null)?prev:null,mk.map(m=>MON[+m.slice(5)-1]),"kr/kWh",mk.map(m=>py(m)))}</div>`;}},
  {k:"sources",title:"Förbrukare i jämförelse",async build(c){
-   const rows=kortsByCost(c).filter(x=>x[0]!==mainKey()).map(([k,n])=>({name:n,v:c.S[k]?sumRange(c.S[k],effU(c.S[k],c.u),c.R.s,c.R.e).v:null})).filter(r=>r.v!=null);
-   const T0=mainT(c);return rows.length?hbars(rows,unitName(effU(T0,c.u))):`<div class="note">Ingen data.</div>`;},
+   const rows=korts().filter(x=>x[0]!==mainKey()).map(([k,n])=>({name:n,v:sumRange(c.S[k],c.u,c.R.s,c.R.e).v})).filter(r=>Number.isFinite(r.v)).sort((a,b)=>b.v-a.v);
+   return '<div class="note">'+(c.u==="kr"?"Rörlig kostnad · inga fasta avgifter":"Energiförbrukning")+' · delposter ingår i huvudkategorierna och ska inte summeras.</div>'+(rows.length?hbars(rows,unitName(c.u)):'<div class="note">Ingen data.</div>');},
    async more(c){
-     const list=kortsByCost(c).filter(x=>x[0]!==mainKey()&&c.S[x[0]]),b=c.R.len<=45?1:(c.R.len<=200?7:30),cols=["var(--cur)","var(--on)","var(--good)","var(--bad)","#a56bd6","#2bb3c0"];
+     const list=kortsByCost(c).filter(x=>x[0]!==mainKey()&&c.S[x[0]]&&sumRange(c.S[x[0]],c.u,c.R.s,c.R.e).v!=null),b=c.R.len<=45?1:(c.R.len<=200?7:30),cols=["var(--cur)","var(--on)","var(--good)","var(--bad)","#a56bd6","#2bb3c0"];
      if(!list.length)return "";
-     const ser=list.map(([k,n],i)=>{const T=c.S[k],eu=effU(T,c.u);return {name:n,color:cols[i%cols.length],vals:bucketize(dayArray(T,eu,c.R.s,c.R.len),b),unit:unitName(eu)};});
+     const ser=list.map(([k,n],i)=>{const T=c.S[k],eu=c.u;return {name:n,color:cols[i%cols.length],vals:bucketize(dayArray(T,eu,c.R.s,c.R.len),b),unit:unitName(eu)};});
      const labels=ser[0].vals.map((_,i)=>labelDate(addDays(c.R.s,i*b)));
      return `<div class="card" style="margin-top:14px"><h2>Förbrukare över tid (per ${b===1?"dygn":b===7?"vecka":"30 dagar"})</h2>${multiLine(ser,labels)}</div>`;},
-   async rows(c){return {head:["Källa","kWh","kr","Andel av totalen (kWh)"],body:kortsByCost(c).map(([k,n])=>{const T=c.S[k];if(!T)return [n,"–","–","–"];const a=sumRange(T,"kwh",c.R.s,c.R.e).v,b=sumRange(T,"kr",c.R.s,c.R.e).v,t=c.S[mainKey()]?sumRange(c.S[mainKey()],"kwh",c.R.s,c.R.e).v:null;return [n,fmt(a,0),fmt(b,0),t>0&&a!=null?fmt(a/t*100,0)+" %":"–"];})};}},
+   async rows(c){return {head:["Källa","kWh","Rörlig kr","Andel av totalen (kWh)"],body:kortsByCost(c).map(([k,n])=>{const T=c.S[k];if(!T)return [n,"–","–","–"];const a=sumRange(T,"kwh",c.R.s,c.R.e).v,b=sumRange(T,"kr",c.R.s,c.R.e).v,t=c.S[mainKey()]?sumRange(c.S[mainKey()],"kwh",c.R.s,c.R.e).v:null;return [n,fmt(a,0),fmt(b,0),t>0&&a!=null?fmt(a/t*100,0)+" %":"–"];})};}},
  {k:"share",title:"Fördelning av förbrukningen",async build(c){
    if(state.prop!=="235")return `<div class="note">Gäller Dekarsön 235.</div>`;
-   const eu=effU(c.S.tibber,c.u),v=k=>c.S[k]?Math.max(0,sumRange(c.S[k],eu,c.R.s,c.R.e).v||0):0,parts=[["Hushållsel",v("hush"),"var(--cur)"],["Uppvärmning",v("uppv"),"var(--on)"],["Tesla",v("tesla"),"#8b5cf6"],["Traktor laddning",v("trl"),"#10b981"],["Traktor MV",v("trm"),"#f97316"],["Övrigt",v("ovr"),"var(--prev)"]],tot=parts.reduce((a,p)=>a+p[1],0);
+   const eu=effU(c.S.tibber,c.u),v=k=>c.S[k]?Math.max(0,sumRange(c.S[k],eu,c.R.s,c.R.e).v||0):0,parts=[["Hushållsel",v("hush"),"var(--cur)"],["Uppvärmning",v("uppv"),"var(--on)"],["ELBIL",v("elbil"),"#269b68"],["Övrigt",v("ovr"),"var(--prev)"]],tot=parts.reduce((a,p)=>a+p[1],0);
    if(!tot)return `<div class="note">Ingen data.</div>`;
    return `<div class="stack">${parts.map(p=>`<i style="width:${p[1]/tot*100}%;background:${p[2]}" title="${p[0]}"></i>`).join("")}</div>`+parts.map(p=>`<div class="stat"><span><span class="dot" style="background:${p[2]}"></span>${p[0]}</span><span>${fmt(p[1],0)} ${unitName(eu)} · ${fmt(p[1]/tot*100,0)} %</span></div>`).join("");}},
  {k:"weeks",title:"Per vecka, senaste 26 veckorna",async build(c){
@@ -2893,6 +2941,7 @@ function detailExtremes(T,R){
 function unifiedEnergyModal(k,T,R,name,S){
   let h=modalHead(name);
   if(!T)return h+'<div class="card">Ingen källa är angiven eller mätdata saknas.</div>';
+  h+='<div class="note">'+COST_COMPARISON_NOTE+'</div>';
   const total=detailLiveTotal(k),rows=detailLiveRows(k),nowLabel=k==="tibber"||k==="d236"?"Fastighetens huvudmätare":k==="hush"?"Beräknad restpost":k==="trl"||k==="trm"?"Beräknad fördelning":"Aktuell effekt";
   h+='<section class="grp"><h3>1 · Last just nu</h3><div class="grid">'+tile("Total effekt",fmt(total,0),"W",nowLabel)+'</div>';
   if(rows.length)h+='<div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Enhet","Effekt","Källa"],body:rows.map(x=>[esc(x.name),Number.isFinite(x.w)?fmt(x.w,0)+" W":"–",x.source])})+'</div>';
@@ -2908,6 +2957,7 @@ function unifiedEnergyModal(k,T,R,name,S){
   h+='</section><section class="grp"><h3>4 · Högsta och lägsta dygn</h3><div class="grid">'+detailExtremes(T,R)+'</div><div class="note">Registrerade avslutade kalenderdygn inom vald period. Dagens ofullständiga värde är undantaget.</div></section>';
   const mk=monthKeys(12);
   h+='<section class="grp"><h3>5 · Månadshistorik</h3><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Månad","kWh","kr","Förra året kWh","Förra året kr"],body:mk.map(x=>[x,fmt(monthSum(T,"kwh",x),1),fmt(monthSum(T,"kr",x),2),fmt(monthSum(T,"kwh",(+x.slice(0,4)-1)+x.slice(4)),1),fmt(monthSum(T,"kr",(+x.slice(0,4)-1)+x.slice(4)),2)])})+'</div><div class="note">Registrerade värden. Pågående månad och historiska luckor kan göra jämförelsen ofullständig.</div></section>';
+  if(k==="tibber"||k==="d236")h+=fullMonthReportsHtml(T,mk,k==="tibber"?"235":"236");
   const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
   h+='<details class="det"><summary>Visa dygnstabell</summary><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Dygn","kWh","kr","kr/kWh"],body:days.reverse().map(d=>{const a=T.kwh?.[d],b=T.kr?.[d];return [d,fmt(a,2),fmt(b,2),fmt(a>0&&Number.isFinite(b)?b/a:null,2)]})})+'</div></details>';
   if(T.calc)h+='<div class="note">Beräknad fördelning: när traktorns motorvärmare är på räknas upp till 15 W som laddning och resten som motorvärmare. Annars räknas allt som laddning.</div>';
