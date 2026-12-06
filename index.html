@@ -192,7 +192,7 @@ body.panel .drift-global{top:0}
 #p-styr .dev .nm{font-size:13px}
 #p-styr .dbot{gap:5px}
 #p-styr .dbot input{min-height:22px}
-.hp-system{max-width:1150px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:780px;max-width:1080px;margin:auto}.hp-system .note{font-size:11px}
+.hp-system{max-width:1150px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:880px;max-width:1140px;margin:auto}.hp-system .note{font-size:11px}
 .ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
 
 .room-temp-editor{--min-bg:#e5f1ff;--min-ink:#123b73;--min-border:#2868b5;--max-bg:#fff0df;--max-ink:#783407;--max-border:#ad5916;--edit-bg:#fff3b3;--edit-ink:#513600;--edit-border:#916500;--invalid-bg:#ffe2e2;--invalid-ink:#7c1515;--invalid-border:#b82424}
@@ -1950,17 +1950,6 @@ async function energyAnalysisLegacyTotals(is235,start){
   if(Number.isFinite(yesterday))values[addDays(todayStr(),-1)]=yesterday;
   return values;
 }
-function eaCategorySummary(rows,count){
- const values=Array.from({length:count},(_,i)=>{const a=rows.map(r=>r.vals?.[i]).filter(v=>Number.isFinite(v)&&v>=0);return a.length?a.reduce((n,v)=>n+v,0):null;});
- const coverage=Array.from({length:count},(_,i)=>rows.filter(r=>Number.isFinite(r.vals?.[i])&&r.vals[i]>=0).length);
- return {values:values.some(Number.isFinite)?values:null,coverage,partial:rows.some(r=>r.bad||r.legacy)||coverage.some(n=>n<rows.length)};
-}
-function eaChartSelection(p,chosen,count){
- const all=chosen.length===count,known=chosen.map(i=>Number.isFinite(p.categories?.[i])&&p.categories[i]>=0?p.categories[i]:null);
- const knownSum=known.reduce((n,v)=>n+(v??0),0),any=known.some(Number.isFinite);
- const remainder=all&&Number.isFinite(p.total)&&p.total>=0?Math.max(0,p.total-knownSum):0;
- return {...p,categories:any?known:null,total:all&&Number.isFinite(p.total)?Math.max(p.total,knownSum):any?knownSum:null,remainder,partial:p.partial||known.some(v=>v==null)||all&&Number.isFinite(p.total)&&knownSum>p.total+0.001};
-}
 function energyAnalysisChart(periods,names,colors){
   const chosen=names.map((n,i)=>i).filter(i=>state.eaGroups?.[state.prop]?.[i]!==false),allSelected=chosen.length===names.length;
   periods=periods.map(p=>eaChartSelection(p,chosen,names.length));
@@ -2021,6 +2010,18 @@ function energyAnalysisChart(periods,names,colors){
   return `<div class="legend" style="flex-wrap:wrap">${legend.join("")}</div><div class="ea-plot" style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${Math.min(W,Math.max(520,periods.length*18+100))}px;display:block;margin:auto" role="img" aria-label="Elförbrukning per period och utetemperatur">${chart}</svg></div><div class="note" id="${id}">Tryck på diagrammet för att se periodens värden.</div>`;
 }
 
+
+function eaCategorySummary(rows,count){
+ const values=Array.from({length:count},(_,i)=>{const a=rows.map(r=>r.vals?.[i]).filter(v=>Number.isFinite(v)&&v>=0);return a.length?a.reduce((n,v)=>n+v,0):null;});
+ const coverage=Array.from({length:count},(_,i)=>rows.filter(r=>Number.isFinite(r.vals?.[i])&&r.vals[i]>=0).length);
+ return {values:values.some(Number.isFinite)?values:null,coverage,partial:rows.some(r=>r.bad||r.legacy)||coverage.some(n=>n<rows.length)};
+}
+function eaChartSelection(p,chosen,count){
+ const all=chosen.length===count,known=chosen.map(i=>Number.isFinite(p.categories?.[i])&&p.categories[i]>=0?p.categories[i]:null);
+ const knownSum=known.reduce((n,v)=>n+(v??0),0),any=known.some(Number.isFinite);
+ const remainder=all&&Number.isFinite(p.total)&&p.total>=0?Math.max(0,p.total-knownSum):0;
+ return {...p,categories:any?known:null,total:all&&Number.isFinite(p.total)?Math.max(p.total,knownSum):any?knownSum:null,remainder,partial:p.partial||known.some(v=>v==null)||all&&Number.isFinite(p.total)&&knownSum>p.total+0.001};
+}
 
 function energyClimateIndex(rows,base){
   const valid=rows.filter(r=>!r.bad&&!r.legacy&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
@@ -4075,33 +4076,52 @@ function hpSchematic(point,fresh){
   const temp=id=>f(n(id),"°C"),hz=n("5927"),w=vpPhasePower(),kw=n("24982"),gp1=n("55021"),gp2=n("55023"),aux=n("1756");
   const priority=point("55000"),mode=point("56150");
   const floor=state.devices[cfg.ids.floor],slab=state.devices[cfg.ids.slab],local=(d,c)=>d&&d.available!==false&&Number.isFinite(capVal(d,c))?capVal(d,c):null;
-  const ff=local(floor,"measure_temperature.1"),fr=local(floor,"measure_temperature.2"),uf=local(floor,"measure_temperature.3"),ur=local(floor,"measure_temperature.4"),st=local(slab,"measure_temperature"),floorOn=floor&&floor.available!==false&&typeof capVal(floor,"onoff")==="boolean"?Number(capVal(floor,"onoff")):null;
+  // Givare 1 och 2 är husets golvvärme; 3 och 4 hör till uterummet.
+  const ff=local(floor,"measure_temperature.1"),fr=local(floor,"measure_temperature.2"),uf=local(floor,"measure_temperature.3"),ur=local(floor,"measure_temperature.4"),st=local(slab,"measure_temperature");
+  const floorOn=floor&&floor.available!==false&&typeof capVal(floor,"onoff")==="boolean"?Number(capVal(floor,"onoff")):null;
   const display=p=>fresh&&typeof p?.display==="string"&&p.display?p.display:fresh&&typeof p?.value==="string"?p.value:"–";
   const color=v=>v==null?"var(--mut)":v>0?"var(--good)":"var(--mut)";
   const stateText=v=>v==null?"Okänd":v>0?"I drift":"Av";
-  const box=(label,v,sub,x,y,ww=210)=>'<g><rect x="'+x+'" y="'+y+'" width="'+ww+'" height="49" rx="6" fill="var(--soft)" stroke="var(--line)"/><text x="'+(x+10)+'" y="'+(y+14)+'" font-size="10">'+esc(label)+'</text><text x="'+(x+10)+'" y="'+(y+32)+'" font-weight="700" font-size="16">'+esc(v)+'</text><text x="'+(x+10)+'" y="'+(y+44)+'" font-size="9" fill="var(--mut)">'+esc(sub)+'</text></g>';
-  const indicator=(label,v,val,x,y)=>'<g><circle cx="'+(x+6)+'" cy="'+(y+8)+'" r="4" fill="'+color(v)+'"/><text x="'+(x+15)+'" y="'+(y+11)+'" font-size="11">'+esc(label)+'</text><text x="'+(x+15)+'" y="'+(y+25)+'" font-size="10" fill="'+color(v)+'">'+esc(stateText(v)+(val==="–"?"":" · "+val))+'</text></g>';
-  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 1030 315" role="img" aria-label="NIBE S1255, temperaturer, effekt och driftstatus" fill="currentColor">'+
-  '<rect x="260" y="46" width="240" height="216" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>'+
-  '<path d="M225 92H260M260 210H225" stroke="#4d8bd6" stroke-width="5"/><path d="M500 92H535M535 210H500" stroke="#df7351" stroke-width="5"/>'+
-  '<text x="380" y="22" text-anchor="middle" font-weight="700" font-size="14">NIBE S1255 · Ute '+esc(temp("4"))+'</text>'+
-  '<text x="120" y="40" text-anchor="middle" font-size="12" font-weight="700">Köldbärare</text><text x="640" y="40" text-anchor="middle" font-size="12" font-weight="700">Värmesystem</text>'+
-  box("In · BT10",temp("13"),"Från borrhål",15,52)+box("Ut · BT11",temp("14"),"Till borrhål",15,105)+box("ΔT köldbärare",f(diff(n("13"),n("14")),"°C"),"In − ut",15,158)+
-  indicator("Köldbärarpump GP2",gp2,f(gp2,"%",0),25,220)+
-  box("Framledning · BT2",temp("8"),"Börvärde "+temp("1708"),535,52)+box("Returledning · BT3",temp("10"),"Flöde BF1 "+f(n("58"),point("58")?.unit||""),535,105)+box("ΔT värmebärare",f(diff(n("8"),n("10")),"°C"),"Framledning − retur",535,158)+
-  indicator("Värmebärarpump GP1",gp1,f(gp1,"%",0),545,220)+
-  '<text x="380" y="66" text-anchor="middle" font-size="11">'+esc("Prioritet: "+display(priority))+'</text>'+
-  indicator("Kompressor",hz,f(hz,"Hz",0),276,77)+indicator("Eltillsats",aux,f(aux,"kW",1),276,109)+
-  '<text x="276" y="153" font-size="11">Eleffekt · Shelly: '+esc(f(w,"W",0))+'</text>'+
-  '<text x="276" y="170" font-size="11">Termisk effekt: '+esc(f(kw,"kW",2))+'</text>'+
-  '<text x="276" y="187" font-size="11">Gradminuter: '+esc(f(n("781"),"GM",0))+'</text>'+
-  '<text x="276" y="204" font-size="11">Driftläge: '+esc(display(mode))+'</text>'+
-  '<text x="276" y="225" font-size="11">Varmvatten topp: '+esc(temp("11"))+'</text>'+
-  '<text x="276" y="242" font-size="11">Varmvatten laddning: '+esc(temp("12"))+'</text>'+
-  '<path d="M745 92H780M780 210H745" stroke="#df7351" stroke-width="4" stroke-dasharray="5 3"/><text x="900" y="40" text-anchor="middle" font-size="12" font-weight="700">Golvvärme / uterum</text>'+
-  box("Golvvärme hus",f(ff,"°C")+" / "+f(fr,"°C"),"Fram / retur · ΔT "+f(diff(ff,fr),"°C"),785,52,230)+box("Uterum fram / retur",f(uf,"°C")+" / "+f(ur,"°C"),"ΔT "+f(diff(uf,ur),"°C"),785,105,230)+box("Betongplatta uterum",f(st,"°C"),"Golvvärme · "+f(local(floor,"measure_power"),"W",0),785,158,230)+indicator("Golvvärme uterum",floorOn,"–",795,220)+
-  '<text x="515" y="290" text-anchor="middle" font-size="11" fill="var(--mut)">Grön markör = rapporterad drift · grå = av eller okänd (se text)</text>'+
-  '</svg></div><div class="note">Principbild. Temperaturer, frekvens, pumpvarvtal och tillsats från myUplink; eleffekt från Shelly VP L1–L3. Inaktuella värden visas som –.</div></div></section>';
+  const label=(x,y,t,size=13,extra="")=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+esc(t)+'</text>';
+  const box=(title,value,sub,x,y,ww=210)=>'<g><rect x="'+x+'" y="'+y+'" width="'+ww+'" height="61" rx="8" fill="var(--soft)" stroke="var(--line)"/>'+label(x+12,y+16,title,12)+label(x+12,y+38,value,20,'font-weight="700"')+label(x+12,y+53,sub,11,'fill="var(--mut)"')+'</g>';
+  const pump=(x,y,v,title,unit)=>'<g><circle cx="'+x+'" cy="'+y+'" r="20" fill="var(--card)" stroke="'+color(v)+'" stroke-width="3"/><path d="M'+(x-8)+' '+(y-10)+' L'+(x+10)+' '+y+' L'+(x-8)+' '+(y+10)+' Z" fill="'+color(v)+'"/>'+label(x,y+36,title,12,'text-anchor="middle" font-weight="700"')+label(x,y+51,stateText(v)+' · '+unit,11,'text-anchor="middle" fill="'+color(v)+'"')+'</g>';
+  const pipe=(d,c,sw=5)=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+sw+'" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+  const heat="#df7351",cold="#4d8bd6",returnColor="#4a91b8";
+  const head=label(570,30,"NIBE S1255 · Bergvärmepump",25,'font-weight="800" text-anchor="middle"')+label(570,58,"Utetemperatur "+temp("4")+" · BT1",22,'font-weight="700" text-anchor="middle"');
+  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 1140 540" role="img" aria-label="NIBE S1255, illustrerade komponenter och jämförelse med husets golvvärme" fill="currentColor">'+
+  head+
+  label(120,92,"Köldbärare",18,'text-anchor="middle" font-weight="700"')+
+  box("In · BT10",temp("13"),"Från borrhål",12,110,216)+box("Ut · BT11",temp("14"),"Till borrhål",12,185,216)+box("ΔT köldbärare",f(diff(n("13"),n("14")),"°C"),"In − ut",12,260,216)+
+  '<rect x="260" y="82" width="370" height="360" rx="14" fill="var(--soft)" stroke="var(--line)" stroke-width="2"/><rect x="276" y="98" width="338" height="34" rx="6" fill="var(--card)" stroke="var(--line)"/>'+
+  label(289,120,"Prioritet: "+display(priority),13,'font-weight="700"')+
+  // Illustrated cabinet: evaporator, condenser, compressor, expansion valve and pumps.
+  pipe("M228 140 H300 V175",cold)+pipe("M300 245 V215 H228",cold)+
+  pipe("M580 175 H650 V140 H680",heat)+pipe("M680 215 H650 V245 H580",returnColor)+
+  '<rect x="300" y="150" width="52" height="112" rx="7" fill="#4d8bd6" fill-opacity=".12" stroke="'+cold+'" stroke-width="2"/>'+
+  '<rect x="528" y="150" width="52" height="112" rx="7" fill="#df7351" fill-opacity=".12" stroke="'+heat+'" stroke-width="2"/>'+
+  pipe("M309 164 h33 l-33 20 h33 l-33 20 h33 l-33 20 h33 l-33 20 h33",cold,2)+pipe("M537 164 h33 l-33 20 h33 l-33 20 h33 l-33 20 h33 l-33 20 h33",heat,2)+
+  label(326,282,"Förångare",11,'text-anchor="middle"')+label(554,282,"Kondensor",11,'text-anchor="middle"')+
+  pipe("M352 175 H405 M475 175 H528",heat,4)+pipe("M528 245 H462 M418 245 H352",cold,4)+
+  '<rect x="405" y="148" width="70" height="68" rx="21" fill="var(--card)" stroke="'+color(hz)+'" stroke-width="3"/><path d="M418 182 q8 -17 22 0 t22 0" fill="none" stroke="'+color(hz)+'" stroke-width="3"/>'+
+  label(440,160,"Kompressor",11,'text-anchor="middle" font-weight="700"')+label(440,203,stateText(hz)+" · "+f(hz,"Hz",0),11,'text-anchor="middle" fill="'+color(hz)+'"')+
+  '<path d="M418 232 L462 258 L462 232 L418 258 Z" fill="var(--card)" stroke="var(--mut)" stroke-width="2"/>'+label(440,279,"Expansionsventil",11,'text-anchor="middle"')+
+  pump(300,318,gp2,"Köldbärarpump GP2",f(gp2,"%",0))+pump(585,318,gp1,"Värmebärarpump GP1",f(gp1,"%",0))+
+  '<g><rect x="382" y="297" width="116" height="43" rx="6" fill="var(--card)" stroke="'+color(aux)+'" stroke-width="2"/><path d="M393 313 h10 l5 -7 8 14 8 -14 8 14 5 -7 h13" fill="none" stroke="'+color(aux)+'" stroke-width="2"/>'+label(440,332,"Eltillsats "+f(aux,"kW",1),11,'text-anchor="middle"')+'</g>'+
+  label(289,390,"Eleffekt: "+f(w,"W",0),14,'font-weight="700"')+label(465,390,"Termisk: "+f(kw,"kW",2),14,'font-weight="700"')+
+  label(289,411,"Gradminuter: "+f(n("781"),"GM",0),13)+label(289,429,"Driftläge: "+display(mode),12)+
+  // Main comparison: same rows and same units, not the conservatory circuit.
+  label(785,92,"Värmepump · VP",17,'font-weight="700" text-anchor="middle"')+label(1015,92,"Golvvärme · hus",17,'font-weight="700" text-anchor="middle"')+
+  box("Framledning · BT2",temp("8"),"Börvärde "+temp("1708"),680,110,210)+box("Framledning · givare 1",f(ff,"°C"),"VP − hus "+f(diff(n("8"),ff),"°C"),910,110,218)+
+  box("Returledning · BT3",temp("10"),"Flöde BF1 "+f(n("58"),point("58")?.unit||""),680,185,210)+box("Returledning · givare 2",f(fr,"°C"),"VP − hus "+f(diff(n("10"),fr),"°C"),910,185,218)+
+  box("ΔT värmebärare",f(diff(n("8"),n("10")),"°C"),"Framledning − retur",680,260,210)+box("ΔT golvvärme hus",f(diff(ff,fr),"°C"),"Framledning − retur",910,260,218)+
+  pipe("M890 140 H910",heat,4)+pipe("M890 215 H910",returnColor,4)+
+  '<rect x="680" y="339" width="448" height="103" rx="9" fill="var(--soft)" stroke="var(--line)"/>'+
+  label(695,361,"Varmvatten",15,'font-weight="700"')+label(695,387,"Topp · BT7: "+temp("11"),15)+label(695,410,"Laddning · BT6: "+temp("12"),15)+
+  label(908,361,"Golvvärme hus",14,'font-weight="700"')+pipe("M913 380 H1100 V393 H913 V406 H1100 V419 H913",heat,4)+
+  '<rect x="12" y="460" width="1116" height="58" rx="8" fill="var(--card)" stroke="var(--line)"/>'+
+  label(24,480,"Uterum · separat krets",14,'font-weight="700"')+label(24,502,"Fram "+f(uf,"°C")+" · retur "+f(ur,"°C")+" · ΔT "+f(diff(uf,ur),"°C"),13)+
+  label(440,502,"Betongplatta "+f(st,"°C"),13)+label(690,502,"Golvvärme "+stateText(floorOn)+" · "+f(local(floor,"measure_power"),"W",0),13,'fill="'+color(floorOn)+'"')+
+  '</svg></div><div class="note">Principillustration, inte ett verifierat installationsschema. VP-temperaturer från myUplink; husets golvvärme från givare 1 och 2. Uterumsgivare 3 och 4 visas separat. Skillnaderna är VP minus hus, inte värmeförlustmätningar. Grön markering = rapporterad drift. Eleffekt från Shelly VP L1–L3.</div></div></section>';
 }
 
 function hpReferenceData(){
