@@ -193,8 +193,7 @@ body.panel .drift-global{top:0}
 #p-styr .dbot{gap:5px}
 #p-styr .dbot input{min-height:22px}
 .hp-system{max-width:850px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:620px;max-width:760px;margin:auto}.hp-system .note{font-size:11px}
-.ea-plot{max-width:980px;margin:auto}
-.ea-plot svg{max-height:230px}
+.ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
 .ea-period table{width:100%;border-collapse:collapse;font-size:12px}
 .ea-period th,.ea-period td{padding:5px 8px;line-height:1.25;white-space:nowrap}
 .ea-period td:not(:first-child):not(:nth-child(2)),.ea-period th:not(:first-child):not(:nth-child(2)){text-align:right;font-variant-numeric:tabular-nums}
@@ -1528,7 +1527,7 @@ async function renderOversikt(){
     g1+=tileA('data-nowmodal="1"',"Hela huset",e.w!=null?fmt(e.w>=1000?e.w/1000:e.w,e.w>=1000?2:0):"–",e.w!=null&&e.w>=1000?"kW":"W","Aktuell förbrukning","hero");
     g1+=tileA('data-chart="hours"',"Pågående timmes medeleffekt",md&&md.hour?fmt(md.hour.v,2):"–","kW",md&&md.hour?"Ofullständig timme · "+fmt(md.hour.kwh,2)+" kWh på "+fmt(md.hour.min,0)+" min":"Inväntar mätvärde"+(md&&md.hourWhy?" · "+md.hourWhy:""));
     g1+=tileA('data-tpavg="1"',"Elpris nu",pnow!=null?fmt(pnow,2):"–","kr/kWh",ph0!=null?"Nästa 8 h i snitt: "+fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2):"Tibber + påslag");
-    g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:"Hittills idag"},{v:kd,un:"kWh",dec:1,sub:"Hittills idag"});
+    g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText(rd,rdp,"kr")},{v:kd,un:"kWh",dec:1,sub:dayPaceText(kd,kdp,"kWh")});
     h+=catPowerHtml(g1)+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
@@ -1739,6 +1738,13 @@ function catPower(){
   const sum=rest!=null?rest+known.reduce((a,b)=>a+b,0):null;
   return {hus,upp,tes,zoe,elbil,trl:sp.l,trm:sp.m,ov,rest,flag,diff:hus!=null&&sum!=null?hus-sum:null};
 }
+function dayPace(todayValue,yesterdayValue,now=Date.now(),day=stockholmDay(new Date(now))){
+  const begin=energyDayStart(day),end=energyDayStart(addDays(day,1)),fraction=Math.max(0,Math.min(1,(now-begin)/(end-begin)));
+  const pct=Number.isFinite(todayValue)&&Number.isFinite(yesterdayValue)&&yesterdayValue>0?100*todayValue/yesterdayValue:null;
+  const forecast=Number.isFinite(todayValue)&&fraction>=1/24?todayValue/fraction:null;
+  return {pct,forecast,forecastPct:forecast!=null&&yesterdayValue>0?100*forecast/yesterdayValue:null};
+}
+function dayPaceText(value,prev,unit){const p=dayPace(value,prev);return (p.pct==null?"–":fmt(p.pct,0)+" %")+" av hela igår · prognos "+(p.forecast==null?"–":fmt(p.forecast,1)+" "+unit)+(p.forecastPct==null?"":" ("+fmt(p.forecastPct,0)+" % av igår)");}
 function catPowerHtml(overviewRow=""){
   const c=catPower(),w=x=>x==null?"–":fmt(x,0),pc=x=>c.hus>0&&x!=null?fmt(x/c.hus*100,0)+" % av huset":"";
   return grp("Effekt per kategori",
@@ -1877,7 +1883,7 @@ function energyAnalysisChart(periods,names,colors){
     {name:"Utetemperatur · äldre givare",color:"#9a67c7",values:periods.map(p=>p.oldOut)}
   ].filter(s=>state.eaTemperature!==false&&s.values.some(Number.isFinite));
   if(!temperatureSeries.length&&!periods.some(p=>Number.isFinite(p.total)))return '<div class="note">Ingen data för perioden.</div>';
-  const id="eaChart"+(++BCID),W=Math.max(340,periods.length*25+100),H=205,L=50,R=43,T=24,B=30;
+  const id="eaChart"+(++BCID),W=Math.max(720,periods.length*20+100),H=240,L=50,R=43,T=24,B=30;
   const step=(W-L-R)/periods.length,base=H-B,height=base-T;
   const maxEnergy=niceMax(Math.max(0.1,...periods.map(p=>p.total??0)));
   const temps=temperatureSeries.flatMap(s=>s.values.filter(Number.isFinite));
@@ -1922,7 +1928,7 @@ function energyAnalysisChart(periods,names,colors){
   const legend=names.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${esc(n)}</span>`);
   if(periods.some(p=>Number.isFinite(p.total)&&!p.categories))legend.push('<span><i style="background:#9299a3"></i>Enbart totalenergi</span>');
   for(const s of temperatureSeries)legend.push(`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`);
-  return `<div class="legend" style="flex-wrap:wrap">${legend.join("")}</div><div class="ea-plot" style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:${Math.max(520,W)}px;max-width:none;display:block;margin:auto" role="img" aria-label="Elförbrukning per period och utetemperatur">${chart}</svg></div><div class="note" id="${id}">Tryck på diagrammet för att se periodens värden.</div>`;
+  return `<div class="legend" style="flex-wrap:wrap">${legend.join("")}</div><div class="ea-plot" style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${Math.min(W,Math.max(520,periods.length*18+100))}px;display:block;margin:auto" role="img" aria-label="Elförbrukning per period och utetemperatur">${chart}</svg></div><div class="note" id="${id}">Tryck på diagrammet för att se periodens värden.</div>`;
 }
 
 
@@ -2163,7 +2169,7 @@ async function renderEnergi(){
   if(is235){const tb=state.devices[cfg.ids.tibber];
     const pk=capVal(tb,"meter_money_this_day"),pw=capVal(tb,"meter_kwh_this_day");let lk=capVal(tb,"meter_money_last_day"),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
-    h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:"00:00–senaste mätning"},{v:pw,un:"kWh",sub:"Hittills idag"},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Idag är ett pågående dygn. Igår är hela avslutade dygnet; värdena gäller inte samma antal timmar.")+catPowerHtml();}
+    h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText(pk,lk,"kr")},{v:pw,un:"kWh",sub:dayPaceText(pw,lw,"kWh")},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Idag visas andel av hela gårdagen och en rak dygnsprognos om hittillsvarande snitt fortsätter. Prognosen tar inte hänsyn till kommande elpriser eller ändrad last.")+catPowerHtml();}
   h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${R.ps?R.ps+" – "+R.pe:"Ingen jämförelse"}. Dagens värde, om det ingår, är preliminärt.</div><div class="rowN" style="--c:3">`;
   const dK=R.len-cur.kr.missing||1,dW=R.len-cur.kwh.missing||1,pdK=prv?R.len-prv.kr.missing||1:1,pdW=prv?R.len-prv.kwh.missing||1:1;
   h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):""},{v:cur.kwh.v,un:"kWh",sub:prv?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):""},"hero");
@@ -3206,7 +3212,7 @@ function renderHus(){
   for(const r of HUS_ROOMS){const i=husInfo(r),c=col(r,i),cx=r.x+r.w/2,cy=r.y+r.h/2,fs=r.w<170?19:r.w<250?22:26;
     g+=`<g ${r.none?"":`class="hrm" data-room="${r.id}" tabindex="0" role="button" aria-label="${esc(r.n)}, ${esc(val(r,i))}"`} style="${r.none?"":"cursor:pointer"}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${c.f}" fill-opacity="${c.o}" stroke="var(--ink)" stroke-width="${r.dash?3:5}" ${r.dash?'stroke-dasharray="14 8"':""} rx="2"/>
       <text x="${cx}" y="${cy-(r.none?0:8)}" text-anchor="middle" style="font-size:${fs}px;font-weight:700;fill:var(--ink)">${esc(r.n)}</text>${r.none?"":`<text x="${cx}" y="${cy+fs-2}" text-anchor="middle" style="font-size:${fs-3}px;fill:var(--ink)">${esc(val(r,i))}</text>${(()=>{const L=husLine(r,i,mode,fs);return L?`<text x="${cx}" y="${cy+fs+fs-6}" text-anchor="middle" style="font-size:${L.f.toFixed(1)}px;fill:var(--ink);opacity:.8">${esc(L.t)}</text>`:"";})()}`}</g>`;
-    const alerts=husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d)})));if(r.id==="tvatt"&&!isDemo())alerts.push(...allDrift("235").filter(a=>a.zone==="Värmepump"));if(alerts.length&&!r.none)g+=`<g pointer-events="none"><title>${esc(alerts.map(a=>a.name+": "+a.reason).join(" · "))}</title><circle cx="${r.x+r.w-19}" cy="${r.y+19}" r="16" fill="var(--bad)" stroke="var(--card)" stroke-width="2"/><text x="${r.x+r.w-19}" y="${r.y+25}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">!</text></g>`;
+    const alerts=husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d)})));if(r.id==="tvatt"&&!isDemo())alerts.push(...allDrift("235").filter(a=>a.zone==="Värmepump"));if(alerts.length&&!r.none)g+=`<g pointer-events="none"><title>${esc(alerts.map(a=>a.name+": "+a.reason).join(" · "))}</title><circle cx="${r.x+r.w-19}" cy="${r.y+19}" r="16" fill="${alerts.some(a=>a.level!=="info")?"var(--bad)":"#287ca9"}" stroke="var(--card)" stroke-width="2"/><text x="${r.x+r.w-19}" y="${r.y+25}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">${alerts.some(a=>a.level!=="info")?"!":"i"}</text></g>`;
     g+=husWinMarks(r,0)+husPortG(r,0);
     {const all=r.none?[]:husCeil(r),cs=all.filter(d=>!husCeilPos(r,d)),dot=(d,x,y)=>{const on=!!capVal(d,"onoff");
       g+=`<g data-act="tgl" data-dev="${esc(d.id)}" tabindex="0" role="button" aria-label="${esc(devName(d))}: ${on?"tänd":"släckt"}" style="cursor:pointer"><title>${esc(devName(d))} · ${on?"tänd":"släckt"}</title><circle cx="${x}" cy="${y}" r="12" fill="${on?"hsl(45 95% 55%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="2.5"/><text x="${x}" y="${y+5}" text-anchor="middle" style="font-size:14px;font-weight:700;fill:${on?"#222":"var(--ink)"};pointer-events:none">${husLtr(d)}</text></g>`;};
@@ -3687,10 +3693,18 @@ async function renderHeatPump(){
 }
 
 
+function operatingNotice(d){
+  if(!d||d.available===false)return null;
+  const on=capVal(d,"onoff");
+  const rules=[[cfg.ids.avlopp,false,"bad","Avlopp är avstängt"],[cfg.ids.ventilation,false,"bad","Ventilation är avstängd"],[cfg.ids.entre,true,"warn","Entréplatta är påslagen"],[cfg.ids.trHeat,true,"info","Traktor motorvärmare är påslagen"],[cfg.ids.floor,true,"info","Golvvärme betongplatta uterum är påslagen"]];
+  const rule=rules.find(([id,expected])=>id&&d.id===id&&on===expected);
+  return rule?{level:rule[2],reason:rule[3]}:null;
+}
 function deviceDrift(d){
   const a=[]; if(!d)return a;
   if(d.available===false)a.push({level:"bad",reason:"Saknar kontakt"});
   for(const [cap,label] of [["alarm_smoke","Brandlarm"],["alarm_water","Vattenlarm"],["alarm_generic","Aktivt enhetslarm"]])if(capVal(d,cap)===true)a.push({level:"bad",reason:label});
+  const notice=operatingNotice(d);if(notice)a.push(notice);
   return a;
 }
 function categoryBalance235Flag(){const p=state.prop;try{state.prop="235";return catPower().flag;}finally{state.prop=p;}}
@@ -3704,10 +3718,10 @@ function allDrift(prop=state.prop){
   if(prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&categoryBalance235Flag())rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
   if(state.logicFetchFailed&&prop==="235")rows.push({level:"warn",name:"Homey Logic",zone:"System",reason:"Senaste variabelhämtning misslyckades"});
   if(state.refreshFailed&&prop==="235")rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
-  return rows.sort((a,b)=>Number(b.level==="bad")-Number(a.level==="bad"));
+  const rank={bad:0,warn:1,info:2};return rows.sort((a,b)=>(rank[a.level]??3)-(rank[b.level]??3));
 }
 function driftList(rows){
-  return rows.length?'<div class="drift-list">'+rows.map(a=>'<div><b style="color:var(--'+(a.level==="bad"?"bad":"mut")+')">'+(a.level==="bad"?"●":"▲")+' '+esc(a.name)+'</b> · '+esc(a.reason)+' <span class="note">'+esc(a.zone)+'</span></div>').join("")+'</div>':'<div class="note">Inga registrerade driftavvikelser i senast hämtade data.</div>';
+  return rows.length?'<div class="drift-list">'+rows.map(a=>'<div><b style="color:var(--'+(a.level==="bad"?"bad":"mut")+')">'+(a.level==="bad"?"●":a.level==="info"?"ℹ":"▲")+' '+esc(a.name)+'</b> · '+esc(a.reason)+' <span class="note">'+esc(a.zone)+'</span></div>').join("")+'</div>':'<div class="note">Inga registrerade driftavvikelser i senast hämtade data.</div>';
 }
 
 function observedDriftUpdate(){
@@ -3750,8 +3764,8 @@ function systemDriftHtml(){
 function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
   if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
-  const a235=allDrift("235"),a236=allDrift("236"),rows=[...a235,...a236];
-  el.innerHTML='<div class="drift-panel '+(rows.length?"alert":"")+'"><b style="color:var(--'+(rows.length?"bad":"good")+')">'+(rows.length?"⚠ "+rows.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.length+' · 236: '+a236.length+'</span><button class="btn sm" data-goto="status">Visa status</button></div>';
+  const a235=allDrift("235"),a236=allDrift("236"),rows=[...a235,...a236],alarms=rows.filter(a=>a.level!=="info"),infos=rows.filter(a=>a.level==="info");
+  el.innerHTML='<div class="drift-panel '+(alarms.length?"alert":"")+'"><b style="color:var(--'+(alarms.length?"bad":"good")+')">'+(alarms.length?"⚠ "+alarms.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.length+' · 236: '+a236.length+'</span>'+ (infos.length?'<span class="note" style="margin:0">'+infos.map(a=>esc(a.reason)).join(' · ')+'</span>':'')+'<button class="btn sm" data-goto="status">Visa status</button></div>';
 }
 function normCard(label,value,unit,low,high,context,applicable){
   const valid=Number.isFinite(value),active=valid&&applicable&&Number.isFinite(low)&&Number.isFinite(high)&&high>low;
