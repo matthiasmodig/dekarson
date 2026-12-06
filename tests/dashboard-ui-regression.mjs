@@ -7,7 +7,7 @@ function run(name,fn){fn();checks.push(name)}
 const cut=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+a.length);assert(i>=0&&j>i);return html.slice(i,j)};
 const fmt=(n,d=0)=>n==null?"–":Number(n).toFixed(d),esc=x=>String(x??"").replaceAll("<","&lt;");
 run("Dashboard syntax",()=>{for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[1].trim())new Function(m[1])});
-run("Worker syntax",()=>new Function(worker.replace("export default {","const worker={")));
+run("Worker syntax",()=>new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")));
 const state={prop:"235",eaGroups:{"235":{1:false,2:false,3:false}},eaTemperature:true};
 const chart=new Function("state","fmt","esc","niceMax","let BCID=0;\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc,x=>Math.max(1,x));
 const data=[{label:"Dag 1",shortLabel:"1",total:40,categories:[20,10,5,5],out:-4,status:"Mätt"},{label:"Dag 2",shortLabel:"2",total:30,categories:null,oldOut:-3,status:"Äldre"}];
@@ -50,7 +50,7 @@ run("Month-to-date aligns calendar dates without overflowing short months",()=>{
  assert.equal(f.comparisonArray({kr:{"2026-02-28":10,"2026-03-01":99}},"kr",{ps:"2026-02-01",pe:"2026-02-28",len:31}).slice(-4).join(","),"10,,,");
  assert(!f.comparableTotals({n:31,missing:0,v:100},{n:28,missing:0,v:100}));
 });
-const auth=new Function(worker.replace("export default {","const worker={")+"\nreturn {canControl,bearer,sessionIdentity};")();
+const auth=new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")+"\nreturn {canControl,bearer,sessionIdentity};")();
 run("Default and optional control permissions",()=>{assert(auth.canControl("household",{}));assert(!auth.canControl("reader",{CONTROL_USERS:"owner"}));assert(auth.canControl("owner",{CONTROL_USERS:"owner"}));assert(auth.canControl("1",{CONTROL_USERS:"owner"}))});
 run("Token format validation",()=>{const req=t=>({headers:{get:()=>t}});assert.equal(auth.bearer(req("bad")),null);assert.equal(auth.bearer(req("Bearer "+"a".repeat(64))),"a".repeat(64))});
 console.log(checks.length+" regression checks passed: "+checks.join("; "));
