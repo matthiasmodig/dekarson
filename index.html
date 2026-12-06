@@ -926,7 +926,7 @@ function attnHtml(){
   for(const d of L.alarms)att.push(`Larm: ${esc(devName(d))}`);
   for(const d of L.open)att.push(`Öppet: ${esc(devName(d))} (${esc(zoneName(d))})`);
   for(const x of L.locks.filter(x=>!x.ok))att.push(`Olåst: ${esc(devName(x.d))}`);
-  return `<div class="card ${att.length?"attn":""}" style="grid-column:1/-1"><h2>Behöver uppmärksamhet <span class="pill ${att.length?"bad":""}">${att.length}</span></h2>${att.length?`<ul style="margin:0;padding-left:18px">${att.map(x=>`<li>${x}</li>`).join("")}</ul>`:`<div class="note" style="margin:0">Inget just nu.</div>`}${batBtn(L)}</div>`;
+  return `<div class="card ${att.length?"attn":""}" style="grid-column:1/-1"><h2>Behöver uppmärksamhet <span class="pill ${att.length?"bad":""}">${att.length}</span></h2>${att.length?`<ul style="margin:0;padding-left:18px">${att.map(x=>`<li>${x}</li>`).join("")}</ul>`:`<div class="note" style="margin:0">Inget just nu.</div>`}</div>`;
 }
 function heatDevs(){return [[cfg.ids.floor,"Golvvärme"],[cfg.ids.entre,"Entréplatta"],[cfg.ids.trLoad,"Traktor laddning"],[cfg.ids.trHeat,"Traktor MV"],[cfg.ids.avlopp,"Avloppsbrunn"]].map(([id,n])=>[state.devices[id],n]).filter(x=>x[0]&&hasOnoff(x[0]));}
 function tempBar(){
@@ -1074,7 +1074,7 @@ function heatCards(){
   const sub=d=>{const dim=capVal(d,"dim"),kw=capVal(d,"meter_power");return (dim!=null&&capVal(d,"onoff")?Math.round(dim*100)+" % · ":"")+(kw!=null?fmt(kw,1)+" kWh totalt":"Ingen energimätare");};
   const t=(id,n)=>{const d=dv(id);return d&&hasOnoff(d)?onoffTile(d,n,n,sub(d),"",true):"";};
   const tr_=(id,n,k)=>{const d0=dv(id);if(!d0||!hasOnoff(d0))return "";const x=trSplit(),w=k==="l"?x.l:x.m,d={...d0,capabilitiesObj:{...d0.capabilitiesObj,measure_power:{...(d0.capabilitiesObj.measure_power||{}),value:w}}};return onoffTile(d,n,n,trSub(k,true),"",true);};
-  const r1=t(state.devices[cfg.ids.entre]?cfg.ids.entre:cfg.ids.floor,"Entréplatta");
+  const r1=t(cfg.ids.entre,"Entréplatta");
   const tz=dv(cfg.ids.tesla),teslaT=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level"),mn=capVal(tz,"measure_time_to_full_charge")??capVal(tz,"measure_charge_minutes_to_full");
     return tileA('data-goto="status"',"Tesla",ch?"Laddar":"Laddar inte","",(ch&&kw!=null?fmt(kw,1)+" kW · ":"")+(soc!=null?fmt(soc,0)+" % batteri":"")+(ch&&mn?" · "+fmt(mn,0)+" min kvar":""));})():"";
   const gp=gPortList().map(p=>{const st=p.open===true?"Öppen":p.open===false?"Stängd":"Okänd",c=p.open===true?"var(--bad)":p.open===false?"var(--good)":"var(--mut)";
@@ -1746,8 +1746,8 @@ function catPowerHtml(overviewRow=""){
     tileA('data-card="uppv"',"Uppvärmning",w(c.upp),"W",pc(c.upp))+
     tileA('data-card="hush"',"Hushållsström",w(c.rest),"W",c.flag?"Tillfällig mätobalans – inväntar samstämmiga värden":"Restpost · "+pc(c.rest))+
     tileA('data-card="elbil"',"ELBIL",w(c.elbil),"W","Tesla + ZOE · "+pc(c.elbil))+
-    tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor och entréplatta", "hero")+
-    `<div class="note" style="margin:-6px 0 12px">Kontroll: Hela huset − (Hushållsström + Uppvärmning + ELBIL + Övrigt) = ${c.diff==null?"–":fmt(c.diff,0)+" W"}. Saknad mätare visas som – och räknas inte som noll.</div>`,4);
+    tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor och entréplatta", "hero"),4,
+    `Kontroll: Hela huset − (Hushållsström + Uppvärmning + ELBIL + Övrigt) = ${c.diff==null?"–":fmt(c.diff,0)+" W"}. Saknad mätare visas som – och räknas inte som noll.`);
 }
 async function energyCheckChart(S,days,keys,names){
  await loadVars();
@@ -3310,7 +3310,7 @@ async function renderStyr(){
   if(state.styrView==="hus"){await loadVars();renderHus();return;}
   await loadVars();
   const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[cfg.ids.vp236]);
-  const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&((hasOnoff(d)||deviceRoomRank(d)===0)&&isShown(d)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
+  const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&((hasOnoff(d)&&isShown(d)||deviceRoomRank(d)===0&&!excluded(d)&&cfg.ui.devices[d.id]?.show!==false)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
   const hidden=propDevices().filter(d=>hasOnoff(d)&&!idsGrp.has(d.id)&&cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].show===false);
   const q=(state.styrSearch||"").toLocaleLowerCase("sv"),rooms=[...new Set(devs.map(zoneName))].sort((a,b)=>a.localeCompare(b,"sv")),zsel=rooms.includes(state.styrZone)?state.styrZone:"";
   const list=devs.filter(d=>(!zsel||zoneName(d)===zsel)&&(!q||(devName(d)+" "+zoneName(d)).toLocaleLowerCase("sv").includes(q))&&(!state.styrFilter||state.styrFilter==="on"&&capVal(d,"onoff")===true||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="lamp"&&isLamp(d)||state.styrFilter==="socket"&&d.class==="socket"||state.styrFilter==="sensor"&&!hasOnoff(d)||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
@@ -3369,7 +3369,7 @@ function statusLists(){
     if(c.alarm_contact&&c.alarm_contact.value)L.open.push(d);
     if((c.alarm_smoke&&c.alarm_smoke.value)||(c.alarm_water&&c.alarm_water.value)||(c.alarm_generic&&c.alarm_generic.value))L.alarms.push(d);
     if(c.alarm_motion&&c.alarm_motion.value)L.motion.push(d);
-    if(c.measure_battery&&c.measure_battery.value!=null){const isT=d.id!==cfg.ids.fastighet&&d.id!==cfg.ids.entre&&d.class==="sensor"&&c.measure_temperature&&c.measure_temperature.value!=null,isSw=d.class==="remote"||/brytare|knapp|switch|dimmer|fjärr/i.test(devName(d));if(!isT&&!isSw){L.batAll.push(d);if(c.measure_battery.value<=20)L.battery.push(d);}}
+    if(Number.isFinite(c.measure_battery?.value)||c.alarm_battery?.value===true){L.batAll.push(d);if(c.alarm_battery?.value===true||Number.isFinite(c.measure_battery?.value)&&c.measure_battery.value<=20)L.battery.push(d);}
     if(d.id!==cfg.ids.fastighet&&d.id!==cfg.ids.entre&&d.class==="sensor"&&c.measure_temperature&&c.measure_temperature.value!=null)L.temps.push(d);
   }
   return L;
@@ -3404,11 +3404,11 @@ function renderStatus(){
   if(S.lights){const lo=L.lights.filter(hasOnoff);h+=cat("Tända lampor",L.lights.map(d=>`<span class="dot on"></span>${esc(devName(d))} <span class="pill">${esc(zoneName(d))}</span></span><span>${hasOnoff(d)?`<button class="btn sm" style="white-space:nowrap" data-act="lampoff" data-dev="${esc(d.id)}">Slå av</button>`:""}`),"",null,"min-width:0").replace(/<\/div>$/,lo.length?`<div style="margin-top:8px"><button class="btn sm" data-act="alloff">Släck alla (${lo.length})</button></div></div>`:"</div>");}
   if(S.battery)h+=`<div class="card"><button class="btn sm" data-act="statusBatteryOpen" aria-expanded="${!!state.statusBatteryOpen}">${state.statusBatteryOpen?"Dölj batterivarningar":"Visa batterivarningar"}</button></div>`;
   if(S.battery&&state.statusBatteryOpen){const all=!!S.batAll,bh=false,lv=d=>capVal(d,"measure_battery"),byName=(x,y)=>devName(x).localeCompare(devName(y),"sv"),src=all?[...L.batAll].sort(byName):L.battery;
-    const row=d=>`${lv(d)<=20?`<span class="dot bad"></span>`:""}${esc(devName(d))} <span class="pill">${esc(zoneName(d))}</span></span><span style="${lv(d)<=20?"color:var(--bad);font-weight:600":""}">${fmt(lv(d),0)} %`;
+    const row=d=>{const alarm=capVal(d,"alarm_battery")===true,low=alarm||Number.isFinite(lv(d))&&lv(d)<=20;return `${low?`<span class="dot bad"></span>`:""}${esc(devName(d))} <span class="pill">${esc(zoneName(d))}</span></span><span style="${low?"color:var(--bad);font-weight:600":""}">${Number.isFinite(lv(d))?fmt(lv(d),0)+" %":"–"}${alarm?" · Batterilarm":""}`;};
     const items=bh?[`<span class="note" style="margin:0">Dold · ${L.battery.length} enheter</span>`]:src.map(row);
     const btns=[];if(L.batAll.length)btns.push(`<button class="btn sm" data-act="batall">${all?"Visa bara låga":"Visa alla batterier ("+L.batAll.length+")"}</button>`);
 
-    h+=cat(all?"Batterinivå, övriga enheter (A–Ö)":"Svagt batteri (20 % eller lägre)",items,L.battery.length&&!bh?"bad":"",bh?L.battery.length:src.length,"min-width:0").replace(/<\/div>$/,btns.length?`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${btns.join("")}</div></div>`:"</div>");}
+    h+=cat(all?"Batterinivå, alla enheter (A–Ö)":"Batterilarm eller nivå högst 20 %",items,L.battery.length&&!bh?"bad":"",bh?L.battery.length:src.length,"min-width:0").replace(/<\/div>$/,btns.length?`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${btns.join("")}</div></div>`:"</div>");}
   h+=`</div>`;
   if(S.sockets){
     const {on,tot,ovr}=consumersNow();
@@ -4016,7 +4016,7 @@ document.addEventListener("click",async e=>{
     else if(act==="roomwin"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husWin(r))await setCap(d.id,"onoff",to);draw();}
     else if(act==="roomlights"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husDevs(r).filter(d=>isLamp(d)&&hasOnoff(d)))await setCap(d.id,"onoff",to);draw();}
     else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";state.prop=["flows","sonos"].includes(state.styrView)?"235":state.ovProp||"235";drawProp();draw();}
-    else if(act==="statusBatteryOpen"){state.statusBatteryOpen=!state.statusBatteryOpen;draw();return;}
+    else if(act==="statusBatteryOpen"){state.statusBatteryOpen=!state.statusBatteryOpen;if(state.statusBatteryOpen)cfg.ui.status.batAll=false;draw();return;}
     else if(act==="batall"){cfg.ui.status.batAll=!cfg.ui.status.batAll;persist();draw();return;}
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
     else if(act==="elnu"){openModal("elnu","");return;}
