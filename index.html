@@ -746,6 +746,15 @@ function sumRange(series,metric,s,e){
 }
 function dayArray(series,metric,s,len){const a=[];for(let i=0;i<len;i++){const x=series?.[metric]?.[addDays(s,i)];a.push(Number.isFinite(x)?x:null);}return a;}
 function bucketize(a,b){const o=[];for(let i=0;i<a.length;i+=b){const sl=a.slice(i,i+b);o.push(sl.length&&sl.every(Number.isFinite)?sl.reduce((p,c)=>p+c,0):null);}return o;}
+function monthComparisonRange(start,end,yearAgo=false){
+ const ps=yearAgo?(Number(start.slice(0,4))-1)+start.slice(4,7)+"-01":addDays(start,-1).slice(0,7)+"-01";
+ const last=addDays(addDays(ps,32).slice(0,7)+"-01",-1),candidate=addDays(ps,diffDays(start,end));
+ return {ps,pe:candidate<last?candidate:last};
+}
+function comparisonDays(R){return R.ps&&R.pe?diffDays(R.ps,R.pe)+1:0;}
+function comparisonArray(T,u,R){return R.ps?dayArray(T,u,R.ps,Math.min(R.len,comparisonDays(R))).concat(Array(Math.max(0,R.len-comparisonDays(R))).fill(null)):null;}
+function comparisonLengthNote(R){return R.ps&&comparisonDays(R)!==R.len?" Jämförelseperioden har "+comparisonDays(R)+" kalenderdagar mot "+R.len+"; totalernas procentjämförelse utelämnas.":"";}
+function comparableTotals(a,b){return !!(a&&b&&a.n===b.n&&a.missing===0&&b.missing===0&&Number.isFinite(a.v)&&Number.isFinite(b.v));}
 function calcRange(){
   const t=todayStr();let s,e=t;
   switch(state.preset){
@@ -758,7 +767,8 @@ function calcRange(){
   }
   if(e<s)e=s;
   const len=diffDays(s,e)+1;let ps=null,pe=null;
-  if(state.cmp==="yoy"){ps=shiftYear(s,-1);pe=shiftYear(e,-1);}
+  if(state.preset==="manad"&&(state.cmp==="prev"||state.cmp==="yoy")){({ps,pe}=monthComparisonRange(s,e,state.cmp==="yoy"));}
+  else if(state.cmp==="yoy"){ps=shiftYear(s,-1);pe=shiftYear(e,-1);}
   else if(state.cmp==="prev"){pe=addDays(s,-1);ps=addDays(pe,-(len-1));}
   return {s,e,len,ps,pe};
 }
@@ -1714,7 +1724,7 @@ async function dagbokHtml(full){
   <div class="note">Källa: Homeys dagbok (Google Sheet), ett dygn per rad, skrivs 00:03. Datum tolkas som text, utan tidszonsomräkning.</div></div></section>`;
 }
 async function kortSections(R){
-  const c=await kortCtx(addDays(todayStr(),-400));
+  const c=await kortCtx(addDays(todayStr(),-400),R);
   let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde. ${COST_COMPARISON_NOTE}</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
   for(const d of KORTCHARTS.map(k=>CHARTS.find(x=>x.k===k))){let b="";try{b=await d.build(c);}catch(e){b=`<div class="note err">${esc(e.message)}</div>`;}
     h+=`<div class="card chartcard" data-chart="${d.k}" tabindex="0" role="button"><h2>${d.title}</h2>${b}</div>`;}
@@ -2240,7 +2250,7 @@ async function renderEnergi(){
   const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
   let h=energiSw()+`<div class="bar">${presets.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}</div>`;
   if(state.preset==="valfri")h+=`<div class="bar"><label>Från <input type="date" id="from" value="${state.from||R.s}"></label><label>Till <input type="date" id="to" value="${state.to||R.e}"></label></div>`;
-  h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period (lika lång)</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
+  h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
   h+=`<div class="note" style="margin:-2px 0 14px">${R.s===R.e?R.s:R.s+" till "+R.e}${R.ps?" · jämförelse "+(R.ps===R.pe?R.ps:R.ps+" till "+R.pe):""} · ${PROPS.find(p=>p.k===state.prop).name}</div>`;
 
   h+=`<section class="grp"><h3>${is235?"Hela huset · Tibber":"Effekt · Dekarsön 236"}</h3>`+await medelEffektHtml()+(()=>{const f=faseHtml();if(!f)return "";const ph=husPhases();return detBox("fas","Fasbalans",f,false,ph.map(([n,a])=>n+" "+fmt(a,1)+" A").join(" · "));})()+`</section>`;
@@ -2251,14 +2261,14 @@ async function renderEnergi(){
   const prv=R.ps?{kwh:sumRange(T,"kwh",R.ps,R.pe),kr:sumRange(T,"kr",R.ps,R.pe)}:null;
   const other=u==="kr"?"kwh":"kr",oun=unitName(other);
   const avg=cur.kwh.v>0&&cur.kr.v!=null?cur.kr.v/cur.kwh.v:null,pavg=prv&&prv.kwh.v>0&&prv.kr.v!=null?prv.kr.v/prv.kwh.v:null;
-  const days=R.len-cur[u].missing||1,pdays=prv?R.len-prv[u].missing||1:1;
+  const days=R.len-cur[u].missing||1,pdays=prv?prv[u].n-prv[u].missing||1:1;
   if(is235){const tb=state.devices[cfg.ids.tibber];
     const pk=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),pw=capVal(tb,"meter_kwh_this_day");let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
     h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText(pk,lk,"kr")},{v:pw,un:"kWh",sub:dayPaceText(pw,lw,"kWh")},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Idag visas andel av hela gårdagen och en rak dygnsprognos om hittillsvarande snitt fortsätter. Prognosen tar inte hänsyn till kommande elpriser eller ändrad last. Kronor avser rörlig kostnad.")+catPowerHtml();}
-  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${R.ps?R.ps+" – "+R.pe:"Ingen jämförelse"}. Dagens värde, om det ingår, är preliminärt. ${COST_COMPARISON_NOTE}</div><div class="rowN" style="--c:3">`;
-  const dK=R.len-cur.kr.missing||1,dW=R.len-cur.kwh.missing||1,pdK=prv?R.len-prv.kr.missing||1:1,pdW=prv?R.len-prv.kwh.missing||1:1;
-  h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):""},{v:cur.kwh.v,un:"kWh",sub:prv?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):""},"hero");
+  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${R.ps?R.ps+" – "+R.pe:"Ingen jämförelse"}. Dagens värde, om det ingår, är preliminärt.${comparisonLengthNote(R)} ${COST_COMPARISON_NOTE}</div><div class="rowN" style="--c:3">`;
+  const dK=R.len-cur.kr.missing||1,dW=R.len-cur.kwh.missing||1,pdK=prv?prv.kr.n-prv.kr.missing||1:1,pdW=prv?prv.kwh.n-prv.kwh.missing||1:1;
+  h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?(comparableTotals(cur.kr,prv.kr)?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):"Mot "+fmt(prv.kr.v,0)+" kr · ej jämförbart"):""},{v:cur.kwh.v,un:"kWh",sub:prv?(comparableTotals(cur.kwh,prv.kwh)?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):"Mot "+fmt(prv.kwh.v,0)+" kWh · ej jämförbart"):""},"hero");
   h+=tileA('data-daily="kr"',"Snittpris",fmt(avg,2),"kr/kWh",pavg!=null?delta(avg,pavg,"mot "+fmt(pavg,2)):"");
   h+=dualTile('data-daily="kr"',"Per dygn",{v:cur.kr.v!=null?cur.kr.v/dK:null,un:"kr",sub:prv&&prv.kr.v!=null?delta(cur.kr.v/dK,prv.kr.v/pdK,""):""},{v:cur.kwh.v!=null?cur.kwh.v/dW:null,un:"kWh",sub:prv&&prv.kwh.v!=null?delta(cur.kwh.v/dW,prv.kwh.v/pdW,""):""});
   h+=`</div></section>`;
@@ -2266,12 +2276,12 @@ async function renderEnergi(){
   if(monthsInRange(R).length)h+=fullMonthReportsHtml(T,monthsInRange(R),state.prop);
   if(is235){try{h+=await kortSections(R);}catch(e){h+=`<div class="note">Energikort kunde inte läsas: ${esc(e.message)}</div>`;}}else h+=`<section class="grp"><h3>Energikort</h3><div class="grid kgrid">${kCard("d236","Dekarsön 236",S,R,state.unit)}</div></section>`;
 
-  const curA=dayArray(T,u,R.s,R.len),prvA=R.ps?dayArray(T,u,R.ps,R.len):null;
+  const curA=dayArray(T,u,R.s,R.len),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>labelDate(addDays(R.s,i*b)));
   if(is235&&R.len===1){try{h+=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);}catch(e){h+=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}}
   else if(false)h+=`<div class="card" style="margin:14px 0"><h2>${u==="kr"?"Kostnad (kr)":"Förbrukning (kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2><div class="note">Staplar visas endast för intervall med fullständigt mätunderlag.</div>
-    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>labelDate(addDays(R.ps,i*b))):null)}</div>`;
+    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`;
 
   if(is235){
     const ROWS=[{k:"tibber",name:"Hela huset",total:true},{k:"hush",name:"Hushållsström"},{k:"uppv",name:"Uppvärmning"},{k:"elbil",name:"ELBIL"},{k:"ovr",name:"Övrigt"}];
@@ -2281,7 +2291,7 @@ async function renderEnergi(){
     for(const r of rows){
       if(!r.s){h+=`<tr><td>${r.src.name}</td><td colspan="${prv?5:4}" style="color:var(--mut)">Ej konfigurerad</td></tr>`;continue;}
       const share=tot>0&&r.c[u].v!=null&&r.c[u].missing===0?r.c[u].v/tot*100:null,k=r.c.kwh.v>0&&r.c.kr.v!=null?r.c.kr.v/r.c.kwh.v:null;
-      const d=prv&&r.p&&r.p[u].v&&r.c[u].v!=null&&r.c[u].missing===0&&r.p[u].missing===0?((r.c[u].v-r.p[u].v)/Math.abs(r.p[u].v)*100):null;
+      const d=prv&&r.p&&comparableTotals(r.c[u],r.p[u])&&r.p[u].v?((r.c[u].v-r.p[u].v)/Math.abs(r.p[u].v)*100):null;
       h+=`<tr><td>${r.src.name}${r.s.derived?" ≈":""}</td><td>${fmt(r.c.kwh.v,0)}</td><td>${fmt(r.c.kr.v,0)}</td><td>${fmt(k,2)}</td><td>${r.src.total?"100 %":share==null?"–":fmt(share,0)+" %"}</td>${prv?`<td class="${d>0?"up":"down"}">${d==null?"–":(d>0?"▲ ":"▼ ")+fmt(Math.abs(d),1)+" %"}</td>`:""}</tr>`;
       const SUBS={hush:[["tvm","Tvättmaskin"],["tkt","Torktumlare"],["tsk","Torkskåp"]],uppv:[["vp","Värmepump"],["vent","Ventilation"],["golv","Golvvärme Uterum"]],elbil:[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]],ovr:[["entre","Entréplatta"],["trl","Traktor laddning"],["trm","Traktor MV"]]}[r.src.k];
       if(SUBS){
@@ -2289,7 +2299,7 @@ async function renderEnergi(){
         const sc=(T,m)=>sumRange(T,m,R.s,R.e).v,sp=(T,m)=>R.ps?sumRange(T,m,R.ps,R.pe).v:null;
         for(const [k2,nm] of SUBS){const T2=S[k2];if(!T2)continue;any=true;
           const a=sc(T2,"kwh"),b=sc(T2,"kr"),a0=sp(T2,"kwh"),b0=sp(T2,"kr"),cu=u==="kr"?b:a,pu=u==="kr"?b0:a0;sk+=a||0;sr+=b||0;
-          const d2=prv&&pu?((cu-pu)/Math.abs(pu)*100):null;
+          const d2=prv&&comparisonDays(R)===R.len&&pu?((cu-pu)/Math.abs(pu)*100):null;
           h+=`<tr style="color:var(--mut)"><td style="padding-left:24px">↳ ${nm}${T2.est?" ≈":""}</td><td>${fmt(a,0)}</td><td>${T2.est?"≈ ":""}${fmt(b,0)}</td><td>${a>0&&b!=null?fmt(b/a,2):"–"}</td><td>${tot>0&&cu!=null?fmt(cu/tot*100,0)+" %":"–"}</td>${prv?`<td class="${d2>0?"up":"down"}">${d2==null?"–":(d2>0?"▲ ":"▼ ")+fmt(Math.abs(d2),1)+" %"}</td>`:""}</tr>`;}
         if(any&&r.src.k!=="ovr"&&r.c.kwh.v!=null){const rk=r.c.kwh.v-sk,rr=r.c.kr.v!=null?r.c.kr.v-sr:null,cu=u==="kr"?rr:rk;
           h+=`<tr style="color:var(--mut)"><td style="padding-left:24px">↳ ${r.src.k==="hush"?"Övrig hushållsel":"Ventilation m.m."} (resterande) ≈</td><td>${fmt(rk,0)}</td><td>${fmt(rr,0)}</td><td>${rk>0&&rr!=null?fmt(rr/rk,2):"–"}</td><td>${tot>0&&cu!=null?fmt(cu/tot*100,0)+" %":"–"}</td>${prv?"<td>–</td>":""}</tr>`;}
@@ -2794,7 +2804,7 @@ function kCard(k,name,S,R,u){
   const tot=main?sumRange(main,"kwh",R.s,R.e).v:null;
   const share=k!==mainKey()&&tot>0&&kw.v!=null&&kw.missing===0?fmt(kw.v/tot*100,0)+" % av totalen":"";
   const avg=kr.v!=null&&kw.v>0?fmt(kr.v/kw.v,2)+" kr/kWh":"";
-  const col=(v,un,p,est)=>`<div style="min-width:0"><div class="big" style="font-size:24px;white-space:nowrap">${est?"≈ ":""}${fmt(v,0)} <small>${un}</small></div><div class="s" style="font-size:12.5px;min-height:18px;white-space:nowrap" title="${p&&p.v!=null?"Jämförelse: "+fmt(p.v,0)+" "+un:""}">${p&&p.v!=null&&v!=null&&p.missing===0&&(un==="kr"?kr:kw).missing===0?delta(v,p.v,""):""}</div></div>`;
+  const col=(v,un,p,est)=>`<div style="min-width:0"><div class="big" style="font-size:24px;white-space:nowrap">${est?"≈ ":""}${fmt(v,0)} <small>${un}</small></div><div class="s" style="font-size:12.5px;min-height:18px;white-space:nowrap" title="${p&&p.v!=null?"Jämförelse: "+fmt(p.v,0)+" "+un:""}">${comparableTotals(un==="kr"?kr:kw,p)?delta(v,p.v,""):""}</div></div>`;
   return `<div class="card kcard" data-card="${k}" tabindex="0" role="button" aria-label="${name}, visa detaljer">
     <div class="top2"><span class="nm">${ic(name)}${name}</span><span class="live">${liveOf(k)}</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${col(kr.v,"kr",pk,T.est)}${col(kw.v,"kWh",pw,false)}</div>
@@ -2834,25 +2844,25 @@ const CHARTS=[
    async rows(c){const T=mainT(c);if(!T)return null;const eu=effU(T,c.u),sm=Array(7).fill(0),n=Array(7).fill(0);for(const [d,v] of dayList(T,eu,c.R.s,c.R.e)){sm[wdIdx(d)]+=v;n[wdIdx(d)]++;}
      return {head:["Veckodag","Snitt","Antal dygn"],body:WD.map((w,i)=>[w,n[i]?fmt(sm[i]/n[i],1):"–",n[i]])};}},
  {k:"cum",title:"Ackumulerat över perioden",async build(c){
-   const T=mainT(c);if(!T)return "";const eu=effU(T,c.u),cur=cumArr(dayArray(T,eu,c.R.s,c.R.len)),prev=c.R.ps?cumArr(dayArray(T,eu,c.R.ps,c.R.len)):null;
+   const T=mainT(c);if(!T)return "";const eu=effU(T,c.u),cur=cumArr(dayArray(T,eu,c.R.s,c.R.len)),prev=c.R.ps?cumArr(comparisonArray(T,eu,c.R)).map((v,i)=>i<comparisonDays(c.R)?v:null):null;
    return legendCP(c.R)+polyChart(cur,prev,cur.map((_,i)=>labelDate(addDays(c.R.s,i))),unitName(eu));}},
  {k:"price",title:"Snittpris per dygn (kr/kWh)",async build(c){
    const T=mainT(c);if(!T||!Object.keys(T.kr||{}).length)return `<div class="note">Pris saknas för den här källan.</div>`;
    const f=(s,len)=>Array.from({length:len},(_,i)=>{const d=addDays(s,i),a=T.kwh[d],b=T.kr[d];return a>0&&b!=null?b/a:null;});
-   const cur=f(c.R.s,c.R.len),prev=c.R.ps?f(c.R.ps,c.R.len):null;
+   const cur=f(c.R.s,c.R.len),prev=c.R.ps?f(c.R.ps,Math.min(c.R.len,comparisonDays(c.R))).concat(Array(Math.max(0,c.R.len-comparisonDays(c.R))).fill(null)):null;
    return legendCP(c.R)+polyChart(cur,prev,cur.map((_,i)=>labelDate(addDays(c.R.s,i))),"kr/kWh");},
    async more(c){const T=mainT(c);if(!T||!Object.keys(T.kr||{}).length)return "";const mk=monthKeys(12),f=m=>{const a=monthSum(T,"kwh",m),b=monthSum(T,"kr",m);return a>0&&b!=null?b/a:null;},py=m=>(+m.slice(0,4)-1)+m.slice(4);
      const cur=mk.map(f),prev=mk.map(m=>f(py(m)));
      return `<div class="card" style="margin-top:14px"><h2>Snittpris per månad (kr/kWh)</h2><div class="legend"><span><i style="background:var(--cur)"></i>Månad</span><span><i style="background:var(--prev)"></i>Samma månad året innan</span></div>${barChart(cur,prev.some(x=>x!=null)?prev:null,mk.map(m=>MON[+m.slice(5)-1]),"kr/kWh",mk.map(m=>py(m)))}</div>`;}},
  {k:"sources",title:"Förbrukare i jämförelse",async build(c){
    const rows=korts().filter(x=>x[0]!==mainKey()).map(([k,n])=>({name:n,v:sumRange(c.S[k],c.u,c.R.s,c.R.e).v})).filter(r=>Number.isFinite(r.v)).sort((a,b)=>b.v-a.v);
-   return '<div class="note">'+(c.u==="kr"?"Rörlig kostnad · inga fasta avgifter":"Energiförbrukning")+' · delposter ingår i huvudkategorierna och ska inte summeras.</div>'+(rows.length?hbars(rows,unitName(c.u)):'<div class="note">Ingen data.</div>');},
+   return '<div class="note"><b>Vald period: '+esc(c.R.s+" – "+c.R.e)+'</b> · jämför förbrukare inom perioden, inte mot en annan tidsperiod.</div><div class="note">'+(c.u==="kr"?"Rörlig kostnad · inga fasta avgifter":"Energiförbrukning")+' · delposter ingår i huvudkategorierna och ska inte summeras.</div>'+(rows.length?hbars(rows,unitName(c.u)):'<div class="note">Ingen data.</div>');},
    async more(c){
      const list=kortsByCost(c).filter(x=>x[0]!==mainKey()&&c.S[x[0]]&&sumRange(c.S[x[0]],c.u,c.R.s,c.R.e).v!=null),b=c.R.len<=45?1:(c.R.len<=200?7:30),cols=["var(--cur)","var(--on)","var(--good)","var(--bad)","#a56bd6","#2bb3c0"];
      if(!list.length)return "";
      const ser=list.map(([k,n],i)=>{const T=c.S[k],eu=c.u;return {name:n,color:cols[i%cols.length],vals:bucketize(dayArray(T,eu,c.R.s,c.R.len),b),unit:unitName(eu)};});
      const labels=ser[0].vals.map((_,i)=>labelDate(addDays(c.R.s,i*b)));
-     return `<div class="card" style="margin-top:14px"><h2>Förbrukare över tid (per ${b===1?"dygn":b===7?"vecka":"30 dagar"})</h2>${multiLine(ser,labels)}</div>`;},
+     return `<div class="card" style="margin-top:14px"><h2>Förbrukare över tid (per ${b===1?"dygn":b===7?"vecka":"30 dagar"})</h2><div class="note">${c.R.s} – ${c.R.e}</div>${multiLine(ser,labels)}</div>`;},
    async rows(c){return {head:["Källa","kWh","Rörlig kr","Andel av totalen (kWh)"],body:kortsByCost(c).map(([k,n])=>{const T=c.S[k];if(!T)return [n,"–","–","–"];const a=sumRange(T,"kwh",c.R.s,c.R.e).v,b=sumRange(T,"kr",c.R.s,c.R.e).v,t=c.S[mainKey()]?sumRange(c.S[mainKey()],"kwh",c.R.s,c.R.e).v:null;return [n,fmt(a,0),fmt(b,0),t>0&&a!=null?fmt(a/t*100,0)+" %":"–"];})};}},
  {k:"share",title:"Fördelning av förbrukningen",async build(c){
    if(state.prop!=="235")return `<div class="note">Gäller Dekarsön 235.</div>`;
@@ -2876,7 +2886,7 @@ const CHARTS=[
    async rows(c){const T=mainT(c);if(!T)return null;const eu=effU(T,c.u),l=dayList(T,eu,c.R.s,c.R.e).sort((a,b)=>b[1]-a[1]);return {head:["Dygn","Veckodag",unitName(eu)],body:l.slice(0,10).map(([d,v])=>[d,WD[wdIdx(d)],fmt(v,0)])};}}
 ];
 function tableHtml(r){return r?`<div style="overflow:auto"><table><tr>${r.head.map(h=>`<th>${h}</th>`).join("")}</tr>${r.body.map(b=>`<tr>${b.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</table></div>`:"";}
-async function kortCtx(minDate){await loadVars();const R=calcRange(),m=R.ps&&R.ps<R.s?R.ps:R.s;return {S:await loadSeries(minDate<m?minDate:m),R,u:state.unit};}
+async function kortCtx(minDate,range=null){await loadVars();const R=range||calcRange(),m=R.ps&&R.ps<R.s?R.ps:R.s;return {S:await loadSeries(minDate<m?minDate:m),R,u:state.unit};}
 async function renderKort(){
   const t=todayStr(),R=calcRange();
   const c=await kortCtx(addDays(t,-400));
@@ -2933,14 +2943,14 @@ function pairedRate(T,from,to){
 function detailComparison(T,from,to,ps,pe){
   const a=sumRange(T,"kwh",from,to),b=sumRange(T,"kr",from,to),p=ps?sumRange(T,"kwh",ps,pe):null,q=ps?sumRange(T,"kr",ps,pe):null;
   const rate=pairedRate(T,from,to);
-  const pct=(x,y)=>x&&y&&x.missing===0&&y.missing===0&&Number.isFinite(x.v)&&y.v>0?fmt(100*(x.v/y.v-1),1)+" %":"–";
+  const pct=(x,y)=>comparableTotals(x,y)&&y.v>0?fmt(100*(x.v/y.v-1),1)+" %":"–";
   return {a,b,p,q,rate,pctK:pct(a,p),pctKr:pct(b,q)};
 }
 function detailPeriodTable(T){
   const today=todayStr(),yesterday=addDays(today,-1),week=addDays(today,-((new Date(today+"T00:00:00Z").getUTCDay()+6)%7)),month=today.slice(0,8)+"01";
   const periods=[["Idag",today,today],["Denna vecka",week,today],["Denna månad",month,today]];
   return tableHtml({head:["Period","Datum","kWh","kr","Jämförelse","Δ kWh","Δ kr","Data kWh / kr"],body:periods.map(([name,from,to])=>{
-    const len=diffDays(from,to)+1,pe=addDays(from,-1),ps=addDays(pe,-(len-1)),c=detailComparison(T,from,to,ps,pe);
+    const len=diffDays(from,to)+1,prior=name==="Denna månad"?monthComparisonRange(from,to):{pe:addDays(from,-1),ps:addDays(from,-len)}, {ps,pe}=prior,c=detailComparison(T,from,to,ps,pe);
     return [name,from===to?from:from+" – "+to,fmt(c.a.v,2),fmt(c.b.v,2),ps===pe?ps:ps+" – "+pe,c.pctK,c.pctKr,(c.a.n-c.a.missing)+"/"+len+" · "+(c.b.n-c.b.missing)+"/"+len];
   })});
 }
@@ -2962,7 +2972,7 @@ function unifiedEnergyModal(k,T,R,name,S){
   h+='<section class="grp"><h3>1 · Last just nu</h3><div class="grid">'+tile("Total effekt",fmt(total,0),"W",nowLabel)+'</div>';
   if(rows.length)h+='<div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Enhet","Effekt","Källa"],body:rows.map(x=>[esc(x.name),Number.isFinite(x.w)?fmt(x.w,0)+" W":"–",x.source])})+'</div>';
   h+='<div class="note">Visar identifierade mätare och fördelade laster. Delmätarna är inte nödvändigtvis en fullständig uppdelning av totalen. Summera inte huvudmätaren en gång till.</div></section>';
-  h+='<section class="grp"><h3>2 · Dagens, veckans och månadens förbrukning</h3><div class="card compact-details" style="overflow:auto">'+detailPeriodTable(T)+'</div><div class="note">Jämförelse mot föregående lika långa kalenderperiod. Dagens värde är hittills; jämförelsedygnet är avslutat. Procentsiffror visas endast när samtliga kalenderdatum har registrerade värden.</div></section>';
+  h+='<section class="grp"><h3>2 · Dagens, veckans och månadens förbrukning</h3><div class="card compact-details" style="overflow:auto">'+detailPeriodTable(T)+'</div><div class="note">Månad jämförs från den första i föregående månad; övriga rader jämförs med föregående lika långa period. Om föregående månad har färre dagar visas ingen totalprocent. Dagens värde är hittills; jämförelsedygnet är avslutat. Procentsiffror visas endast när samtliga kalenderdatum har registrerade värden.</div></section>';
   const c=detailComparison(T,R.s,R.e,R.ps,R.pe);
   h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.s+" – "+R.e+(R.ps?" · Jämförelse "+R.ps+" – "+R.pe:""))+'</div><div class="rowN" style="--c:4">'+
     tile("Energi",fmt(c.a.v,2),"kWh",R.ps?"Jämförelse "+fmt(c.p?.v,2)+" kWh · "+c.pctK:"")+
@@ -3033,17 +3043,17 @@ function chartBlock(title,T,R,u,opts={}){
   if(!T)return `<div class="card">${title}: ingen källa angiven i Admin.</div>`;
   const un=unitName(u);
   const cur=sumRange(T,u,R.s,R.e),prv=R.ps?sumRange(T,u,R.ps,R.pe):null;
-  const curA=dayArray(T,u,R.s,R.len),prvA=R.ps?dayArray(T,u,R.ps,R.len):null;
+  const curA=dayArray(T,u,R.s,R.len),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>labelDate(addDays(R.s,i*b)));
   return {cur,prv,html:`<div class="card" style="margin:14px 0"><h2>${title} ${u==="kr"?"(kr)":"(kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2>
-    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>labelDate(addDays(R.ps,i*b))):null)}</div>`};
+    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`};
 }
 function presetBar(R,compare=true){
   const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
   let h=`<div class="bar">${presets.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}</div>`;
   if(state.preset==="valfri")h+=`<div class="bar"><label>Från <input type="date" id="from" value="${state.from||R.s}"></label><label>Till <input type="date" id="to" value="${state.to||R.e}"></label></div>`;
-  if(compare)h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period (lika lång)</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
+  if(compare)h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
   return h;
 }
 function kpiRow(cur,prv,u,extra){
