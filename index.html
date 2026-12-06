@@ -880,7 +880,7 @@ function iconSvg(n){return ICONS[n]?`<svg class="ico" style="--ih:${ICON_HUE[n]!
 function ic(label,def){const t=String(label||"").replace(/<[^>]*>/g,"").toLowerCase();for(const [r,n] of ICON_RULES)if(r.test(t))return iconSvg(n);return def?iconSvg(def):"";}
 function dualTile(attrs,label,a,b,cls){
   const sm=/\bsm\b/.test(cls||"");
-  const col=x=>`<div style="min-width:0"><div class="v" style="font-size:${sm?20:26}px;white-space:nowrap">${x.est?"≈ ":""}${fmt(x.v,x.dec||0)} <small>${x.un}</small></div><div class="s" style="font-size:${sm?11.5:12.5}px;min-height:${sm?14:18}px;white-space:nowrap">${x.sub||""}</div></div>`;
+  const col=x=>`<div style="min-width:0"><div class="v" style="font-size:${sm?20:26}px;white-space:nowrap">${x.est?"≈ ":""}${fmt(x.v,x.dec||0)} <small>${x.un}</small></div><div class="s" style="font-size:${sm?11.5:12.5}px;min-height:${sm?14:18}px;white-space:normal;overflow-wrap:anywhere">${x.sub||""}</div></div>`;
   const st=(attrs?"cursor:pointer;":"")+(sm?"padding:10px 12px;":"");
   return `<div ${attrs||""} ${attrs?'tabindex="0" role="button"':""} ${st?`style="${st}"`:""} class="card tile ${cls||""}"><div class="l">${ic(label)}${label}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:2px">${col(a)}${col(b)}</div></div>`;
 }
@@ -2820,7 +2820,7 @@ function detailLiveRows(k){
   const ev=which=>evDevices(which).forEach((d,i)=>d&&dev(d.id,which==="tesla"?"Tesla · Kombiuttag L"+(i+1):"ZOE · Vägguttag fasad"));
   const tractor=which=>{const x=trSplit();for(const key of which==="both"?["trl","trm"]:[which])rows.push({name:key==="trl"?"Traktor laddning":"Traktor motorvärmare",w:key==="trl"?x.l:x.m,source:"Beräknad fördelning"});};
   const ids={tvm:D.tvm,tkt:D.tkt,tsk:D.tsk,entre:D.entre,vent:D.ventilation,golv:D.floor,kok:D.koksfläkt,spot:D.spotKok,avl:D.avlopp};
-  if(k==="tibber"||k==="d236"){const {on}=consumersNow();for(const x of on)dev(x.d.id);}
+  if(k==="tibber"||k==="d236"){const {on}=consumersNow(true);for(const x of on)dev(x.d.id);if(k==="tibber"&&rows.some(x=>x.id===D.trLoad)){for(let i=rows.length-1;i>=0;i--)if(rows[i].id===D.trLoad||rows[i].id===D.trHeat)rows.splice(i,1);tractor("both");}}
   else if(k==="uppv"){phases();dev(D.ventilation,"Ventilation");dev(D.floor,"Golvvärme uterum");}
   else if(k==="hush"){for(const key of ["tvm","tkt","tsk","kok","spot","avl"])dev(ids[key]);}
   else if(k==="ovr"){dev(D.entre,"Entréplatta");tractor("both");}
@@ -3282,8 +3282,8 @@ function renderHus(){
         const nh=r.n.length*fs*0.6/2;fans.forEach((d,k)=>dot(d,cx-nh-20-k*30,cy-8-fs*0.33));}}}
   {const R=id=>HUS_ROOMS.find(x=>x.id===id),f=state.devices[cfg.ids.floor],sl=state.devices[cfg.ids.slab],vt=state.devices[cfg.ids.ventilation];
     const tv=R("tvatt"),ut=R("uterum");
-    if(vt&&hasOnoff(vt)){const on=!!capVal(vt,"onoff"),x=tv.x+tv.w-22,y=tv.y+24;
-      g+=`<g data-act="tglc" data-nm="Ventilation" data-dev="${esc(vt.id)}" tabindex="0" role="button" aria-label="Ventilation: ${on?"på":"av"}" style="cursor:pointer"><title>Ventilation · ${on?"på":"av"}</title><circle cx="${x}" cy="${y}" r="12" fill="${on?"hsl(200 80% 60%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="2.5"/><text x="${x}" y="${y+5}" text-anchor="middle" style="font-size:14px;font-weight:700;fill:${on?"#102030":"var(--ink)"};pointer-events:none">V</text></g>`;}
+    if(vt&&hasOnoff(vt)){const on=!!capVal(vt,"onoff"),x=tv.x+tv.w-52,y=tv.y+24;
+      g+=`<g data-act="tglc" data-nm="Ventilation" data-dev="${esc(vt.id)}" tabindex="0" role="button" aria-label="Ventilation: ${on?"på":"av"}" style="cursor:pointer"><title>Ventilation · ${on?"på":"av"}</title><circle cx="${x}" cy="${y}" r="12" fill="${on?"hsl(200 80% 60%)":"var(--card,#fff)"}" stroke="${operatingNotice(vt)?.level==="bad"?"var(--bad)":"var(--ink)"}" stroke-width="2.5"/><text x="${x}" y="${y+5}" text-anchor="middle" style="font-size:14px;font-weight:700;fill:${on?"#102030":"var(--ink)"};pointer-events:none">V</text></g>`;}
     if(f){g+=husTxt(tv.x+10,tv.y+tv.h-12,"start","Golv fram",f,"measure_temperature.1",14)+husTxt(tv.x+tv.w-10,tv.y+tv.h-12,"end","Golv retur",f,"measure_temperature.2",14);
       g+=husTxt(ut.x+14,ut.y+ut.h-14,"start","Fram",f,"measure_temperature.3",16)+husTxt(ut.x+ut.w-14,ut.y+ut.h-14,"end","Retur",f,"measure_temperature.4",16);}
     if(sl)g+=husTxt(ut.x+ut.w/2,ut.y+ut.h-44,"middle","Betongplatta",sl,"measure_temperature",18);}
@@ -3296,9 +3296,9 @@ function renderHus(){
   const door=state.devices[cfg.ids.ytterdorr],lk=door&&capVal(door,"locked");
   g+=`<g ${door?`data-act="lock" data-cf="1" data-dev="${esc(door.id)}" data-to="${lk===false}" tabindex="0" role="button" aria-label="Ytterdörr ${lk?"låst":"olåst"}, tryck för att ${lk?"låsa upp":"låsa"}" style="cursor:pointer"`:""}><rect x="1050" y="813" width="80" height="22" rx="4" fill="${lk===false?"var(--bad)":"var(--good)"}" opacity=".9"/><text x="1090" y="852" text-anchor="middle" style="font-size:17px;font-weight:700;fill:var(--ink)">Ytterdörr ${lk==null?"":(lk?"låst":"OLÅST")}</text></g>`;
   {const en=state.devices[cfg.ids.entre];if(en&&hasOnoff(en)){const on=!!capVal(en,"onoff"),w=capVal(en,"measure_power");
-    g+=`<g data-act="tglc" data-dev="${esc(en.id)}" data-nm="Entréplatta" tabindex="0" role="button" aria-label="Entréplatta ${on?"på":"av"}, tryck för att ${on?"stänga av":"starta"}" style="cursor:pointer"><title>Entréplatta · ${on?"på":"av"}</title><rect x="1000" y="872" width="180" height="56" rx="10" fill="${on?"hsl(25 90% 60%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="3"/><text x="1090" y="896" text-anchor="middle" style="font-size:18px;font-weight:700;fill:${on?"#222":"var(--ink)"};pointer-events:none">Entréplatta ${on?"På":"Av"}</text><text x="1090" y="919" text-anchor="middle" style="font-size:17px;fill:${on?"#222":"var(--mut)"};pointer-events:none">${fmt(w||0,0)} W</text></g>`;}
+    g+=`<g data-act="tglc" data-dev="${esc(en.id)}" data-nm="Entréplatta" tabindex="0" role="button" aria-label="Entréplatta ${on?"på":"av"}, tryck för att ${on?"stänga av":"starta"}" style="cursor:pointer"><title>Entréplatta · ${on?"på":"av"}</title><rect x="1000" y="872" width="180" height="56" rx="10" fill="${on?"hsl(25 90% 60%)":"var(--card,#fff)"}" stroke="${operatingNotice(en)?"var(--bad)":"var(--ink)"}" stroke-width="3"/><text x="1090" y="896" text-anchor="middle" style="font-size:18px;font-weight:700;fill:${on?"#222":"var(--ink)"};pointer-events:none">Entréplatta ${on?"På":"Av"}</text><text x="1090" y="919" text-anchor="middle" style="font-size:17px;fill:${on?"#222":"var(--mut)"};pointer-events:none">${fmt(w||0,0)} W</text></g>`;}
     const av=state.devices[cfg.ids.avlopp];if(av&&hasOnoff(av)){const on=!!capVal(av,"onoff"),w=capVal(av,"measure_power");
-    g+=`<g data-act="tglc" data-nm="Avloppsbrunn" data-dev="${esc(av.id)}" tabindex="0" role="button" aria-label="Avloppsbrunn ${on?"på":"av"}" style="cursor:pointer"><title>Avloppsbrunn · ${on?"på":"av"}</title><rect x="376" y="78" width="110" height="74" rx="12" fill="${on?"hsl(200 70% 60%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="3"/><text x="431" y="109" text-anchor="middle" style="font-size:18px;font-weight:700;fill:${on?"#102030":"var(--ink)"};pointer-events:none">Avlopp</text><text x="431" y="136" text-anchor="middle" style="font-size:16px;fill:${on?"#102030":"var(--mut)"};pointer-events:none">${on?"På":"Av"}${on&&w>0?" · "+fmt(w,0)+" W":""}</text></g>`;}}
+    g+=`<g data-act="tglc" data-nm="Avloppsbrunn" data-dev="${esc(av.id)}" tabindex="0" role="button" aria-label="Avloppsbrunn ${on?"på":"av"}" style="cursor:pointer"><title>Avloppsbrunn · ${on?"på":"av"}</title><rect x="376" y="78" width="110" height="74" rx="12" fill="${on?"hsl(200 70% 60%)":"var(--card,#fff)"}" stroke="${operatingNotice(av)?"var(--bad)":"var(--ink)"}" stroke-width="3"/><text x="431" y="109" text-anchor="middle" style="font-size:18px;font-weight:700;fill:${on?"#102030":"var(--ink)"};pointer-events:none">Avlopp</text><text x="431" y="136" text-anchor="middle" style="font-size:16px;fill:${on?"#102030":"var(--mut)"};pointer-events:none">${on?"På":"Av"}${on&&w>0?" · "+fmt(w,0)+" W":""}</text></g>`;}}
   [[cfg.ids.trLoad,"Traktor laddning",30],[cfg.ids.trHeat,"Traktor MV",200]].forEach(([id,l,x])=>{const d=state.devices[id];if(!d||!hasOnoff(d))return;const on=!!capVal(d,"onoff"),w=id===cfg.ids.trLoad?trSplit().l:trSplit().m;
     g+=`<g data-act="tgl" data-dev="${esc(d.id)}" tabindex="0" role="button" aria-label="${l} ${on?"på":"av"}" style="cursor:pointer"><title>${l} · ${on?"på":"av"}</title><rect x="${x}" y="204" width="160" height="50" rx="10" fill="${on?"hsl(140 60% 55%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="3"/><text x="${x+80}" y="226" text-anchor="middle" style="font-size:17px;font-weight:700;fill:${on?"#102010":"var(--ink)"};pointer-events:none">${l}</text><text x="${x+80}" y="245" text-anchor="middle" style="font-size:15px;fill:${on?"#102010":"var(--mut)"};pointer-events:none">${on?"På":"Av"}${on&&w>0?" · "+fmt(w,0)+" W":""}</text></g>`;});
   g+=`<g transform="translate(1470,70)"><circle r="46" fill="none" stroke="var(--ink)" stroke-width="3"/><path d="M0 -40 L9 8 L0 0 L-9 8Z" fill="var(--ink)"/><text y="68" text-anchor="middle" style="font-size:22px;font-weight:700;fill:var(--ink)">N</text></g>`;
@@ -3443,11 +3443,11 @@ function nowModalHtml(){
   <div class="grid">${tile("Hela huset",houseW!=null?fmt(houseW,0):"–","W","Fastighetens mätare")}${tile("Uppmätta förbrukare",fmt(tot,0),"W",on.length+" enheter")}${tile("Övrigt, ej mätt",ovr!=null?fmt(ovr,0):"–","W","Fastighet minus uppmätt")}</div>
   <div class="card" style="margin-top:12px">${on.length?on.map(x=>row(esc(devName(x.d)),zoneName(x.d),x.w)).join(""):`<div class="note">Inga mätta förbrukare är påslagna just nu.</div>`}${ovr!=null?row("Övrigt, ej mätt","",ovr,"var(--mut)")+`<div class="note" style="font-size:12px">${OVRNOTE}</div>`:""}</div>`;
 }
-function consumersNow(){
+function consumersNow(includeAllMeasured=false){
   const skip=new Set([...SUMMARY_IDS(),cfg.ids.nibe,cfg.ids.fastighet,cfg.ids.tibber,cfg.ids.live235,cfg.ids.d236,cfg.ids.price,cfg.ids.elpris,cfg.ids.l236_1,cfg.ids.l236_2,cfg.ids.l236_3]);
     const agg=/^(Energi|Energiöversikt|Elmätare|Uppvärmning Hela|Hushållsel Hela|Fastighet)\b/i;["uppv","hush","vp","ovr","teslaE","trRep","golvRep"].forEach(k=>cfg.ids[k]&&skip.add(cfg.ids[k]));
     const combined=evDevice("teslaCombined");if(combined)skip.add(combined.id);
-    const on=propDevices().filter(d=>d.class!=="camera"&&!skip.has(d.id)&&!agg.test(d.name)&&(capVal(d,"onoff")===true||(capVal(d,"measure_power")||0)>5)).map(d=>({d,w:capVal(d,"measure_power")}));
+    const on=propDevices().filter(d=>d.class!=="camera"&&!skip.has(d.id)&&!agg.test(d.name)&&(includeAllMeasured?!!d.capabilitiesObj?.measure_power:capVal(d,"onoff")===true||(capVal(d,"measure_power")||0)>5)).map(d=>({d,w:d.available===false?null:capVal(d,"measure_power")}));
     /* Fysiska Tesla-mätare finns redan bland mätta enheter; biltelemetri får aldrig adderas. */
     on.sort((a,b)=>(b.w||0)-(a.w||0));
     const tot=on.reduce((a,x)=>a+(x.w||0),0);
@@ -3881,7 +3881,7 @@ function globalDrift(){
   const el=$("#globalDrift");if(!el)return;
   if(!Object.keys(state.devices||{}).length&&!state.refreshFailed){el.innerHTML='<div class="drift-panel">Driftstatus: inväntar data</div>';return;}
   const a235=allDrift("235"),a236=allDrift("236"),rows=[...a235,...a236],alarms=rows.filter(a=>a.level!=="info"),infos=rows.filter(a=>a.level==="info");
-  el.innerHTML='<div class="drift-panel '+(alarms.length?"alert":"")+'"><b style="color:var(--'+(alarms.length?"bad":"good")+')">'+(alarms.length?"⚠ "+alarms.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.length+' · 236: '+a236.length+'</span>'+ (infos.length?'<span class="note" style="margin:0">'+infos.map(a=>esc(a.reason)).join(' · ')+'</span>':'')+'<button class="btn sm" data-goto="status">Visa status</button></div>';
+  el.innerHTML='<div class="drift-panel '+(alarms.length?"alert":"")+'"><b style="color:var(--'+(alarms.length?"bad":"good")+')">'+(alarms.length?"⚠ "+alarms.length+" driftavvikelser":"✓ Inga registrerade driftavvikelser")+'</b><span class="grow"></span><span class="note" style="margin:0">235: '+a235.filter(a=>a.level!=="info").length+' · 236: '+a236.filter(a=>a.level!=="info").length+'</span>'+ (infos.length?'<span class="note" style="margin:0">'+infos.map(a=>esc(a.reason)).join(' · ')+'</span>':'')+'<button class="btn sm" data-goto="status">Visa status</button></div>';
 }
 function normCard(label,value,unit,low,high,context,applicable){
   const valid=Number.isFinite(value),active=valid&&applicable&&Number.isFinite(low)&&Number.isFinite(high)&&high>low;
@@ -3964,7 +3964,7 @@ function hpReferenceDrift(){
 function hpNormHtml(d,point,fresh){
   const cards=hpReferenceData();
   return '<section class="grp"><h3>Driftvärden och riktvärden</h3><div class="note">Indikativ bedömning, inte ett NIBE-larm. Stabil drift uppskattas från återkommande stickprov; den kan inte garanteras mellan mätpunkterna. Egna gränser anges i Admin.</div><div class="grid">'+
-  cards.map(a=>normCard(a.label,a.value,a.unit,a.low,a.high,a.context,a.applicable)).join("")+'</div></section>';
+  cards.map(a=>normCard(a.label,a.value,a.unit,a.low,a.high,a.context,a.applicable).replace('<div class="card">','<div class="card" '+hpHistoryAttrs(({brine:"deltaBrine",heat:"deltaHeat",gm:"781",supply:"deltaSupply"})[a.key],a.label,a.unit)+' tabindex="0" role="button" style="cursor:pointer">')).join("")+'</div></section>';
 }
 
 async function draw(){
