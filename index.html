@@ -194,6 +194,7 @@ body.panel .drift-global{top:0}
 #p-styr .dbot input{min-height:22px}
 .hp-system{max-width:1150px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:780px;max-width:1080px;margin:auto}.hp-system .note{font-size:11px}
 .ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
+.room-temp-editor table{width:100%;font-size:13px;border-collapse:collapse}.room-temp-editor th,.room-temp-editor td{padding:5px 8px;white-space:nowrap}.room-temp-editor input[type=number]{width:75px;min-width:0;padding:5px}.room-temp-editor input[type=checkbox]{width:auto}
 .compact-details table{width:100%;border-collapse:collapse;font-size:12px}.compact-details th,.compact-details td{padding:6px 8px;line-height:1.3}
 .ea-period table{width:100%;border-collapse:collapse;font-size:12px}
 .ea-period th,.ea-period td{padding:5px 8px;line-height:1.25;white-space:nowrap}
@@ -468,7 +469,7 @@ const isSummaryId=id=>SUMMARY_IDS().includes(id);
 const countable=ds=>ds.filter(d=>d&&!isSummaryDevice(d));
 const sumPower=ds=>countable(ds).reduce((a,d)=>a+(capVal(d,"measure_power")||0),0);
 const sumEnergy=ds=>countable(ds).reduce((a,d)=>a+(capVal(d,"meter_power")||0),0);
-function propDevices(){return countable(Object.values(state.devices).filter(d=>propOf(d)===state.prop&&d.id!=="f668d497-a553-437d-8070-7a20aed550a9"));}
+function propDevices(prop=state.prop){return countable(Object.values(state.devices).filter(d=>propOf(d)===prop&&d.id!=="f668d497-a553-437d-8070-7a20aed550a9"));}
 
 function flowTriggerable(f,kind){
   if(f.triggerable===true)return true;
@@ -2904,6 +2905,7 @@ async function renderModal(){
   if(m.t==="status"){body.innerHTML=statusModalHtml(m.k);return;}
   if(m.t==="cal"){body.innerHTML=calModalHtml();return;}
   if(m.t==="room"){body.innerHTML=roomModalHtml(m.k);return;}
+  if(m.t==="roomTempSettings"){body.innerHTML=roomTempSettingsHtml();return;}
   if(m.t==="dagbok"){body.innerHTML=`<div class="mhead"><h2>Dagbok</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`+await dagbokHtml(true);return;}
   if(m.t==="elnu"){body.innerHTML=elNuHtml();return;}
   if(m.t==="now"){body.innerHTML=nowModalHtml();return;}
@@ -3166,15 +3168,54 @@ const HUS_ROOMS=[
 const vpPhases=()=>VP_PHASE_IDS.map(id=>state.devices[id]).filter(d=>d&&propOf(d)===state.prop);
 /* Varmvattnets fasmätare: "VV L1", "VV L2", "VV L3" (och "VVB L1" ...) */
 const vvPhases=()=>Object.values(state.devices).filter(d=>d&&propOf(d)===state.prop&&/(^|[^a-zåäö])vvb?\b.*\bl[123]\b/i.test(devName(d)));
-function husDevs(r){if(r.none)return [];
-  const out=propDevices().filter(d=>{const z=zoneName(d),n=devName(d);if(r.name)return r.name.test(n);return r.z&&r.z.test(z)&&!(r.notName&&r.notName.test(n));});
+function husDevs(r,prop=state.prop){if(r.none)return [];
+  const out=propDevices(prop).filter(d=>{const z=zoneName(d),n=devName(d);if(r.name)return r.name.test(n);return r.z&&r.z.test(z)&&!(r.notName&&r.notName.test(n));});
   /* Värmepumpens faser och varmvattenberedaren visas i tvättstugan oavsett Homey-zon. */
-  if(r.id==="tvatt"){for(const d of [...vpPhases(),...vvPhases(),...(cfg.ids.vvb||[]).map(id=>state.devices[id])]){if(d&&propOf(d)===state.prop&&!out.includes(d))out.push(d);}}
+  if(r.id==="tvatt"&&prop===state.prop){for(const d of [...vpPhases(),...vvPhases(),...(cfg.ids.vvb||[]).map(id=>state.devices[id])]){if(d&&propOf(d)===prop&&!out.includes(d))out.push(d);}}
   return out;}
+/* Provisional, editable room air temperature ranges. No Homey setpoints are changed. */
+const ROOM_TEMP_DEFAULTS={garage:[10,18],badrum:[20,25],sovrum:[17,22],wic:[16,23],tvatt:[18,24],matplats:[19,24],vardagsrum:[19,24],kok:[19,24],hall:[17,23],wc:[18,24],allrum:[19,24],sov2:[17,23],sov3:[17,23],uterum:[10,25]};
+function roomTempRange(id){
+  const base=ROOM_TEMP_DEFAULTS[id];if(!base)return null;
+  const c=cfg.roomTempRanges?.[id],valid=Number.isFinite(c?.min)&&Number.isFinite(c?.max)&&c.min<c.max;
+  return {min:valid?c.min:base[0],max:valid?c.max:base[1],enabled:c?.enabled!==false};
+}
+function roomAirTemp(r,ds){
+  const usable=d=>d&&d.id!==cfg.ids.slab&&d.available!==false&&Number.isFinite(capVal(d,"measure_temperature"));
+  const named=ds.find(d=>usable(d)&&/^(temperatursensor|temperaturgivare|termometer)/i.test(devName(d))&&!/betong|platta|framledning|returledning|utomhus/i.test(devName(d)));
+  return named?{d:named,t:capVal(named,"measure_temperature")}:null;
+}
 function husTemp(r,ds){
-  let sens=ds.find(d=>/^temperatursensor/i.test(devName(d))&&capVal(d,"measure_temperature")!=null);
-  if(!sens&&r.id==="uterum")sens=state.devices[cfg.ids.slab]&&capVal(state.devices[cfg.ids.slab],"measure_temperature")!=null?state.devices[cfg.ids.slab]:null;
-  return sens?{d:sens,t:capVal(sens,"measure_temperature")}:null;}
+  const air=roomAirTemp(r,ds);if(air)return air;
+  const slab=state.devices[cfg.ids.slab];
+  if(r.id==="uterum"&&slab&&slab.available!==false&&Number.isFinite(capVal(slab,"measure_temperature")))return {d:slab,t:capVal(slab,"measure_temperature"),slab:true};
+  return null;
+}
+function roomTempAssessment(r,ds=husDevs(r,"235")){
+  const range=roomTempRange(r.id),air=roomAirTemp(r,ds);
+  const t=air?.t??null;
+  const status=!range||!range.enabled?"disabled":!Number.isFinite(t)?"unknown":t<range.min?"cold":t>range.max?"hot":"ok";
+  return {range,air,t,status};
+}
+function roomTempNotice(r,a=roomTempAssessment(r)){
+  if(a.status!=="cold"&&a.status!=="hot")return null;
+  return {id:"room-temp-"+r.id,name:r.n,zone:r.n,level:"warn",reason:(a.status==="cold"?"För låg rumstemperatur":"För hög rumstemperatur")+" · "+fmt(a.t,1)+" °C (riktvärde "+fmt(a.range.min,1)+"–"+fmt(a.range.max,1)+" °C)"};
+}
+function roomTempSettingsHtml(){
+  const rows=HUS_ROOMS.filter(r=>!r.none).map(r=>{const a=roomTempAssessment(r),v=a.range;
+    return '<tr data-room-temp-row="'+r.id+'"><td>'+esc(r.n)+'</td><td>'+fmt(a.t,1)+' °C</td><td><input aria-label="'+esc(r.n+' minimum')+'" data-room-temp-min type="number" step="0.5" min="-30" max="50" value="'+v.min+'"></td><td><input aria-label="'+esc(r.n+' maximum')+'" data-room-temp-max type="number" step="0.5" min="-30" max="50" value="'+v.max+'"></td><td><input aria-label="'+esc(r.n+' övervakning')+'" type="checkbox" data-room-temp-enabled '+(v.enabled?'checked':'')+'></td></tr>';
+  }).join("");
+  return '<div class="mhead"><h2>Riktvärden per rum</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div><div class="note">Förinställda förslag, inte uppmätta eller avtalade börvärden. Ändra min/max eller stäng av övervakningen. Bara rumsluft bedöms, inte betongplattans temperatur. Inställningarna sparas i denna webbläsare; ingen Homey-styrning ändras.</div><div class="card room-temp-editor" style="overflow:auto"><table><thead><tr><th>Rum</th><th>Nu</th><th>Min °C</th><th>Max °C</th><th>Bevaka</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="bar"><button class="btn pri" data-act="saveRoomTempRanges">Spara riktvärden</button></div><div id="roomTempError" class="note"></div>';
+}
+function roomTempCard(r){
+  const a=roomTempAssessment(r),v=a.range;if(!v)return "";
+  const label={disabled:"Bevakning av",unknown:"Rumsgivare saknas eller är otillgänglig",cold:"För kallt",hot:"För varmt",ok:"Inom riktvärde"}[a.status];
+  return tile("Rumstemperatur · riktvärde",fmt(v.min,1)+"–"+fmt(v.max,1),"°C",'<span style="color:'+(a.status==="cold"?"#4d8bd6":a.status==="hot"?"var(--bad)":a.status==="ok"?"var(--good)":"var(--mut)")+'">'+esc(label)+'</span> <button class="btn sm" data-act="roomTempSettings">Ändra</button>');
+}
+function zoePlanState(w){
+  if(!Number.isFinite(w)||w<0)return {active:false,label:"Mätvärde saknas"};
+  return {active:w>50,label:w>50?"Laddar (uttag) · "+fmt(w/1000,2)+" kW":"Ingen aktiv laddning · "+fmt(w,0)+" W"};
+}
 function husHum(ds,tp){const d=(tp&&capVal(tp.d,"measure_humidity")!=null)?tp.d:ds.find(x=>capVal(x,"measure_humidity")!=null);return d?capVal(d,"measure_humidity"):null;}
 function husWin(r){return husDevs(r).filter(d=>/f(ö|o)nster/i.test(devName(d))&&hasOnoff(d));}
 function husInfo(r){
@@ -3262,12 +3303,12 @@ function renderHus(){
     if(mode==="temp"){if(!i.tp)return {f:"var(--soft)",o:.55};const t=i.tp.t,h=Math.round(215-Math.min(1,Math.max(0,(t-14)/12))*195);return {f:`hsl(${h} 75% 55%)`,o:.4};}
     if(mode==="lamp"){if(!i.lamps.length)return {f:"var(--soft)",o:.55};return i.on?{f:"hsl(45 95% 55%)",o:.6}:{f:"var(--soft)",o:.8};}
     if(!i.ds.length)return {f:"var(--soft)",o:.55};const h=Math.round(140-Math.min(1,i.w/1500)*140);return i.w>5?{f:`hsl(${h} 75% 50%)`,o:.45}:{f:"var(--soft)",o:.8};};
-  const val=(r,i)=>{if(r.none)return "";if(mode==="temp")return i.tp?fmt(i.tp.t,1)+" °C":"–";if(mode==="lamp")return i.lamps.length?`${i.on} av ${i.lamps.length} tända`:"Inga lampor";return i.ds.length&&Number.isFinite(i.w)?(i.w>=1000?fmt(i.w/1000,2)+" kW":fmt(i.w,0)+" W"):"–";};
+  const val=(r,i)=>{if(r.none)return "";if(mode==="temp")return i.tp?fmt(i.tp.t,1)+" °C"+(i.tp.slab?" platta":""):"–";if(mode==="lamp")return i.lamps.length?`${i.on} av ${i.lamps.length} tända`:"Inga lampor";return i.ds.length&&Number.isFinite(i.w)?(i.w>=1000?fmt(i.w/1000,2)+" kW":fmt(i.w,0)+" W"):"–";};
   let g="";
   for(const r of HUS_ROOMS){const i=husInfo(r),c=col(r,i),cx=r.x+r.w/2,cy=r.y+r.h/2,fs=r.w<170?19:r.w<250?22:26;
     g+=`<g ${r.none?"":`class="hrm" data-room="${r.id}" tabindex="0" role="button" aria-label="${esc(r.n)}, ${esc(val(r,i))}"`} style="${r.none?"":"cursor:pointer"}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${c.f}" fill-opacity="${c.o}" stroke="var(--ink)" stroke-width="${r.dash?3:5}" ${r.dash?'stroke-dasharray="14 8"':""} rx="2"/>
       <text x="${cx}" y="${cy-(r.none?0:8)}" text-anchor="middle" style="font-size:${fs}px;font-weight:700;fill:var(--ink)">${esc(r.n)}</text>${r.none?"":`<text x="${cx}" y="${cy+fs-2}" text-anchor="middle" style="font-size:${fs-3}px;fill:var(--ink)">${esc(val(r,i))}</text>${(()=>{const L=husLine(r,i,mode,fs);return L?`<text x="${cx}" y="${cy+fs+fs-6}" text-anchor="middle" style="font-size:${L.f.toFixed(1)}px;fill:var(--ink);opacity:.8">${esc(L.t)}</text>`:"";})()}`}</g>`;
-    const alerts=husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d)})));if(r.id==="tvatt"&&!isDemo())alerts.push(...allDrift("235").filter(a=>a.zone==="Värmepump"));if(alerts.length&&!r.none)g+=`<g pointer-events="none"><title>${esc(alerts.map(a=>a.name+": "+a.reason).join(" · "))}</title><circle cx="${r.x+r.w-19}" cy="${r.y+19}" r="16" fill="${alerts.some(a=>a.level!=="info")?"var(--bad)":"#287ca9"}" stroke="var(--card)" stroke-width="2"/><text x="${r.x+r.w-19}" y="${r.y+25}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">${alerts.some(a=>a.level!=="info")?"!":"i"}</text></g>`;
+    const alerts=husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d)})));const tempAssessment=roomTempAssessment(r,i.ds),tempAlert=roomTempNotice(r,tempAssessment);if(tempAlert&&!state.refreshFailed)alerts.push(tempAlert);if(tempAlert&&!state.refreshFailed&&!r.none){const tc=tempAssessment.status==="cold"?"#397ac4":"#d35c37";g+=`<g pointer-events="none"><title>${esc(tempAlert.reason)}</title><rect x="${r.x+4}" y="${r.y+4}" width="${r.w-8}" height="${r.h-8}" rx="3" fill="none" stroke="${tc}" stroke-width="5"/><text x="${r.x+10}" y="${r.y+r.h-10}" style="font-size:14px;font-weight:700;fill:${tc}">${tempAssessment.status==="cold"?"↓ För kallt":"↑ För varmt"}</text></g>`;}if(r.id==="tvatt"&&!isDemo())alerts.push(...allDrift("235").filter(a=>a.zone==="Värmepump"));if(alerts.length&&!r.none)g+=`<g pointer-events="none"><title>${esc(alerts.map(a=>a.name+": "+a.reason).join(" · "))}</title><circle cx="${r.x+r.w-19}" cy="${r.y+19}" r="16" fill="${alerts.some(a=>a.level!=="info")?"var(--bad)":"#287ca9"}" stroke="var(--card)" stroke-width="2"/><text x="${r.x+r.w-19}" y="${r.y+25}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">${alerts.some(a=>a.level!=="info")?"!":"i"}</text></g>`;
     g+=husWinMarks(r,0)+husPortG(r,0);
     {const all=r.none?[]:husCeil(r),cs=all.filter(d=>!husCeilPos(r,d)),dot=(d,x,y)=>{const on=!!capVal(d,"onoff");
       g+=`<g data-act="tgl" data-dev="${esc(d.id)}" tabindex="0" role="button" aria-label="${esc(devName(d))}: ${on?"tänd":"släckt"}" style="cursor:pointer"><title>${esc(devName(d))} · ${on?"tänd":"släckt"}</title><circle cx="${x}" cy="${y}" r="12" fill="${on?"hsl(45 95% 55%)":"var(--card,#fff)"}" stroke="var(--ink)" stroke-width="2.5"/><text x="${x}" y="${y+5}" text-anchor="middle" style="font-size:14px;font-weight:700;fill:${on?"#222":"var(--ink)"};pointer-events:none">${husLtr(d)}</text></g>`;};
@@ -3292,6 +3333,7 @@ function renderHus(){
     g+=`<g data-nowmodal="1" tabindex="0" role="button" aria-label="Hela huset ${big} ${un}, visa förbrukare" style="cursor:pointer"><rect x="30" y="40" width="330" height="150" rx="12" fill="var(--soft)" stroke="var(--ink)" stroke-width="3"/><text x="195" y="82" text-anchor="middle" style="font-size:22px;fill:var(--ink)">Hela huset nu</text><text x="195" y="146" text-anchor="middle" style="font-size:56px;font-weight:700;fill:var(--ink)">${big} <tspan style="font-size:26px;font-weight:500">${un}</tspan></text>${(()=>{const ph=husPhases(),fu=Number(cfg.fuse)||20;return ph.length?`<text x="195" y="178" text-anchor="middle" style="font-size:16px;fill:var(--mut)">${ph.map(([n,a])=>`${n} <tspan style="font-weight:700;fill:${a/fu>.85?"var(--bad)":"var(--ink)"}">${fmt(a,1)} A</tspan>`).join("  ·  ")}</text>`:`<text x="195" y="176" text-anchor="middle" style="font-size:16px;fill:var(--mut)">Tryck för förbrukare</text>`;})()}</g>`;}
   {const t=state.devices[cfg.ids.tesla];if(t){const ch=capVal(t,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(t,"measure_soc_level"),cx=207,y0=852,body=ch?"hsl(140 60% 45%)":"var(--soft)";
     g+=`<g data-card="tesla" tabindex="0" role="button" aria-label="Tesla ${ch?"laddar":"laddar inte"}${soc!=null?", "+Math.round(soc)+" %":""}" style="cursor:pointer"><rect x="${cx-130}" y="${y0+14}" width="260" height="46" rx="20" fill="${body}" stroke="var(--ink)" stroke-width="4"/><path d="M${cx-78} ${y0+14} Q${cx-52} ${y0-16} ${cx-14} ${y0-16} L${cx+30} ${y0-16} Q${cx+66} ${y0-14} ${cx+84} ${y0+14}Z" fill="${body}" stroke="var(--ink)" stroke-width="4"/><circle cx="${cx-76}" cy="${y0+62}" r="17" fill="var(--ink)"/><circle cx="${cx+76}" cy="${y0+62}" r="17" fill="var(--ink)"/>${ch?`<path d="M${cx+4} ${y0+18} l-14 18 h12 l-5 16 l18 -22 h-12z" fill="#fff" stroke="var(--ink)" stroke-width="1.5"/>`:""}<text x="${cx}" y="${y0+110}" text-anchor="middle" style="font-size:19px;font-weight:700;fill:var(--ink)">Tesla · ${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}${soc!=null?" · "+fmt(soc,0)+" %":""}</text></g>`;}}
+  {const w=evPower("zoe"),a=zoePlanState(w),cx=495,y0=852,body=a.active?"hsl(140 60% 45%)":"var(--soft)";g+=`<g data-card="zoe" tabindex="0" role="button" aria-label="Renault ZOE · ${esc(a.label)}" style="cursor:pointer"><title>Renault ZOE · Vägguttag Fasad ovansida. ${esc(a.label)}. Klicka för energihistorik.</title><rect x="${cx-125}" y="${y0+14}" width="250" height="46" rx="20" fill="${body}" stroke="var(--ink)" stroke-width="4"/><path d="M${cx-75} ${y0+14} Q${cx-50} ${y0-16} ${cx-14} ${y0-16} L${cx+30} ${y0-16} Q${cx+62} ${y0-14} ${cx+80} ${y0+14}Z" fill="${body}" stroke="var(--ink)" stroke-width="4"/><circle cx="${cx-73}" cy="${y0+62}" r="17" fill="var(--ink)"/><circle cx="${cx+73}" cy="${y0+62}" r="17" fill="var(--ink)"/>${a.active?`<path d="M${cx+4} ${y0+18} l-14 18 h12 l-5 16 l18 -22 h-12z" fill="#fff" stroke="var(--ink)" stroke-width="1.5"/>`:""}<text x="${cx}" y="${y0+93}" text-anchor="middle" style="font-size:19px;font-weight:700;fill:var(--ink)">Renault ZOE</text><text x="${cx}" y="${y0+114}" text-anchor="middle" style="font-size:16px;fill:var(--ink)">${esc(a.label)}</text></g>`;}
   // ytterdörr och väderstreck
   const door=state.devices[cfg.ids.ytterdorr],lk=door&&capVal(door,"locked");
   g+=`<g ${door?`data-act="lock" data-cf="1" data-dev="${esc(door.id)}" data-to="${lk===false}" tabindex="0" role="button" aria-label="Ytterdörr ${lk?"låst":"olåst"}, tryck för att ${lk?"låsa upp":"låsa"}" style="cursor:pointer"`:""}><rect x="1050" y="813" width="80" height="22" rx="4" fill="${lk===false?"var(--bad)":"var(--good)"}" opacity=".9"/><text x="1090" y="852" text-anchor="middle" style="font-size:17px;font-weight:700;fill:var(--ink)">Ytterdörr ${lk==null?"":(lk?"låst":"OLÅST")}</text></g>`;
@@ -3305,16 +3347,17 @@ function renderHus(){
   g+=`<text x="40" y="272" style="font-size:16px;fill:var(--mut)">27,4 m</text>`;
   const ute=nibeBT(1);
   const chips=[["temp","Temperatur"],["lamp","Lampor"],["power","Effekt"]].map(([k,l])=>`<button class="chip" data-husmode="${k}" aria-pressed="${mode===k}">${l}</button>`).join("");
-  let h=`<div class="bar">${chips}<span class="grow"></span><span class="note" style="margin:0" title="Utetemperatur från myUplink · BT1">Ute <b>${ute==null?"–":fmt(ute,1)+" °C"}</b></span></div>
+  let h=`<div class="bar">${chips}<button class="btn sm" data-act="roomTempSettings">Riktvärden per rum</button><span class="grow"></span><span class="note" style="margin:0" title="Utetemperatur från myUplink · BT1">Ute <b>${ute==null?"–":fmt(ute,1)+" °C"}</b></span></div>
     <div class="card"><svg viewBox="0 0 1560 985" width="100%" role="group" aria-label="Planritning Dekarsön 235">${g}</svg>
-    <div class="legend"><span><i style="background:var(--bad)"></i>Driftavvikelse</span><span><i style="background:#287ca9"></i>Aktiv driftinformation</span></div><div class="note">Varje rum visar temperatur, luftfuktighet (RF) och aktuell effekt live. Tryck på ett rum för lampor och enheter. Färgen visar ${mode==="temp"?"temperatur (blå kallt, röd varmt)":mode==="lamp"?"tända lampor (gul = något tänt)":"aktuell effekt i rummet"}. Planen är en förenklad ritning efter husritningen.</div></div>`;
+    <div class="legend"><span><i style="background:var(--bad)"></i>Driftavvikelse</span><span><i style="background:#287ca9"></i>Aktiv driftinformation</span><span><i style="background:#397ac4"></i>För kallt</span><span><i style="background:#d35c37"></i>För varmt</span></div><div class="note">Temperaturavvikelser bedöms mot individuella lufttemperaturgränser i alla visningslägen. Varje rum visar temperatur, luftfuktighet (RF) och aktuell effekt live. Tryck på ett rum för lampor och enheter. Färgen visar ${mode==="temp"?"temperatur (blå kallt, röd varmt)":mode==="lamp"?"tända lampor (gul = något tänt)":"aktuell effekt i rummet"}. Planen är en förenklad ritning efter husritningen.</div></div>`;
   $("#p-styr").innerHTML=h;}
 function roomModalHtml(id,inline){
   const r=HUS_ROOMS.find(x=>x.id===id);if(!r)return "";const i=husInfo(r);
   const head=inline?`<div class="mhead"><button class="btn" data-roomback="1">← Planritning</button><h2 style="margin:0 0 0 8px">${esc(r.n)}</h2></div>`:`<div class="mhead"><h2>${esc(r.n)}</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`;
-  let h=head+driftList(husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d),zone:r.n}))).concat(r.id==="tvatt"?allDrift("235").filter(a=>a.zone==="Värmepump"):[]))+(inline?husRoomSvg(r)+`<div class="note" style="margin:0 0 8px">${husEdgeNote(r)}</div>`:"")+`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;max-width:760px">`;
+  const tempAlert=roomTempNotice(r);let h=head+driftList(husDevs(r).flatMap(d=>deviceDrift(d).map(a=>({...a,name:devName(d),zone:r.n}))).concat(tempAlert&&!state.refreshFailed?[tempAlert]:[],r.id==="tvatt"?allDrift("235").filter(a=>a.zone==="Värmepump"):[]))+(inline?husRoomSvg(r)+`<div class="note" style="margin:0 0 8px">${husEdgeNote(r)}</div>`:"")+`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;max-width:760px">`;
   const hu=i.tp&&capVal(i.tp.d,"measure_humidity");
-  h+=i.tp?sensTile(i.tp.d.id,"measure_temperature","Temperatur",fmt(i.tp.t,1),"°C",hu!=null?"Luftfuktighet "+fmt(hu,0)+" %":"Visa diagram över tid","hero"):tile("Temperatur","–","","Ingen temperatursensor");
+  h+=i.tp?sensTile(i.tp.d.id,"measure_temperature",i.tp.slab?"Betongplatta":"Temperatur",fmt(i.tp.t,1),"°C",hu!=null?"Luftfuktighet "+fmt(hu,0)+" %":"Visa diagram över tid","hero"):tile("Temperatur","–","","Ingen temperatursensor");
+  h+=roomTempCard(r);
   h+=tile("Effekt i rummet",i.w>=1000?fmt(i.w/1000,2):fmt(i.w,0),i.w>=1000?"kW":"W",i.ds.length+" enheter");
   {const f=state.devices[cfg.ids.floor],sl=state.devices[cfg.ids.slab];
     if(r.id==="tvatt"&&f)h+=floorSensTiles(f,"golv");
@@ -3542,6 +3585,7 @@ function renderAdmin(){
   const stNames={lights:"Tända lampor",sockets:"Uttag på",locks:"Lås",open:"Kontakter aktiva",alarms:"Larm",motion:"Rörelse",battery:"Svagt batteri",temps:"Temperaturer"};
   const idf=(k,l)=>`<label class="adm-l">${l}<input type="text" data-cfg="ids.${k}" value="${esc(cfg.ids[k])}"></label>`;
   let h=`<div class="grid wide">${attnHtml()}
+  <div class="card"><h2>Temperaturgränser per rum</h2><div class="note">Lokala, individuella riktvärden för planritning och driftindikator. Ändrar inte Homey.</div><button class="btn" data-act="roomTempSettings">Ändra riktvärden</button></div>
   <div class="card"><h2>Värmepumpens referensvärden</h2><div class="note">Frivilliga lokala bedömningsgränser. Ändrar inte NIBE:s inställningar. Kontrollera driftläge och meny 7.1.10.3 först.</div>${[["hpGmLow","Gradminuter min"],["hpGmHigh","Gradminuter max"],["hpHeatLow","ΔT värmebärare min (°C)"],["hpHeatHigh","ΔT värmebärare max (°C)"],["hpSupplyLow","Framledning minus börvärde min (°C)"],["hpSupplyHigh","Framledning minus börvärde max (°C)"]].map(([k,l])=>`<label class="adm-l">${l}<input type="number" step="any" data-cfg="${k}" value="${esc(cfg[k]??"")}" placeholder="Ej inställt"></label>`).join("")}</div>
   <div class="card"><h2>Anslutning</h2>
     <label class="adm-l">Anslutningssätt<select data-cfg="mode"><option value="cloud" ${isCloud()?"selected":""}>Via inloggning (överallt)</option><option value="local" ${!isCloud()?"selected":""}>Direkt hemma (API-nyckel)</option></select></label>
@@ -3826,6 +3870,7 @@ function deviceDrift(d){
 function categoryBalance235Flag(){const p=state.prop;try{state.prop="235";return catPower().flag;}finally{state.prop=p;}}
 function allDrift(prop=state.prop){
   const rows=[];for(const d of countable(Object.values(state.devices||{})).filter(d=>propOf(d)===prop))for(const a of deviceDrift(d))rows.push({...a,name:devName(d),zone:zoneName(d),id:d.id});
+  if(prop==="235"&&!state.refreshFailed){for(const r of HUS_ROOMS){const a=roomTempNotice(r);if(a)rows.push(a);}}
   if(prop==="235"&&!isDemo()){
     if(!nibeFresh(nibeSnapshot()))rows.push({level:"warn",name:"myUplink",zone:"Värmepump",reason:"Driftdata saknas eller är äldre än 3 minuter"});
     if(vpPhasePower()==null)rows.push({level:"warn",name:"VP L1–L3",zone:"Värmepump",reason:"Komplett effektmätning saknas"});
@@ -4152,6 +4197,8 @@ document.addEventListener("click",async e=>{
     else if(act==="roomwin"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husWin(r))await setCap(d.id,"onoff",to);draw();}
     else if(act==="roomlights"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husDevs(r).filter(d=>isLamp(d)&&hasOnoff(d)))await setCap(d.id,"onoff",to);draw();}
     else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";state.prop=["flows","sonos"].includes(state.styrView)?"235":state.ovProp||"235";drawProp();draw();}
+    else if(act==="roomTempSettings"){openModal("roomTempSettings","");return;}
+    else if(act==="saveRoomTempRanges"){const ranges={};for(const row of document.querySelectorAll("[data-room-temp-row]")){const lo=row.querySelector("[data-room-temp-min]"),hi=row.querySelector("[data-room-temp-max]"),min=Number(lo.value),max=Number(hi.value);if(!lo.value||!hi.value||!Number.isFinite(min)||!Number.isFinite(max)||min<-30||max>50||min>=max){$("#roomTempError").textContent="Ogiltigt intervall för "+(HUS_ROOMS.find(r=>r.id===row.dataset.roomTempRow)?.n||"rummet")+". Min måste vara lägre än max.";return;}ranges[row.dataset.roomTempRow]={min,max,enabled:row.querySelector("[data-room-temp-enabled]").checked};}if(Object.keys(ranges).length!==Object.keys(ROOM_TEMP_DEFAULTS).length)return;cfg.roomTempRanges=ranges;persist();state.modal=null;$("#dlg").close();await draw();return;}
     else if(act==="statusBatteryOpen"){state.statusBatteryOpen=!state.statusBatteryOpen;if(state.statusBatteryOpen)cfg.ui.status.batAll=false;draw();return;}
     else if(act==="batall"){cfg.ui.status.batAll=!cfg.ui.status.batAll;persist();draw();return;}
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
