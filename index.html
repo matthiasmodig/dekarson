@@ -238,7 +238,7 @@ body.panel .drift-global{top:0}
     <button data-tab="energi" aria-selected="false">Energi</button>
     <button data-tab="energianalys" aria-selected="false">Energianalys</button>
     <button data-tab="varmepump" aria-selected="false">Värmepump</button>
-    <button data-tab="klimat" aria-selected="false">Värme &amp; klimat</button>
+
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
     <div class="sp"></div>
@@ -268,7 +268,7 @@ body.panel .drift-global{top:0}
   <section id="p-energi" class="hide"></section>
   <section id="p-energianalys" class="hide"></section>
   <section id="p-varmepump" class="hide"></section>
-  <section id="p-klimat" class="hide"></section>
+
   <section id="p-kameror" class="hide"></section>
   <section id="p-idrott" class="hide"></section>
   <section id="p-styr" class="hide"></section>
@@ -983,7 +983,7 @@ function applyTheme(m){const r=document.documentElement;if(m==="light"||m==="dar
   document.querySelectorAll("#segTheme button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.theme===(m||"auto")));}
 function setPanel(on){document.body.classList.toggle("panel",on);}
 function drawProp(){
-  {const sp=$("#segProp");if(sp)sp.style.display=(["oversikt","energi","energianalys","varmepump","klimat","status"].includes(state.tab)||state.tab==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?"":"none";}
+  {const sp=$("#segProp");if(sp)sp.style.display=(["oversikt","energi","energianalys","varmepump","status"].includes(state.tab)||state.tab==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?"":"none";}
   $("#segProp").innerHTML=PROPS.map(p=>`<button data-prop="${p.k}" aria-pressed="${state.prop===p.k}">${p.name}</button>`).join("");
 }
 
@@ -2741,35 +2741,6 @@ function wxExtra(d){
     ln("measure_rain","Nederbörd",rain!=null?fmt(rain,1)+" mm"+(snow>0?" · snö "+fmt(snow,1)+" mm":""):null)+
     ln("measure_rain.total","Nederbörd totalt",tot!=null?fmt(tot,1)+" mm":null)+
     ln("measure_temperature.surface","Yttemperatur",sf!=null&&t!=null&&Math.abs(sf-t)>=0.05?fmt(sf,1)+" °C":null)+`</div>`;}
-async function renderKlimat(){
-  await loadVars();
-  const zn=d=>d.id===cfg.ids.slab?"Uterum":zoneName(d);
-  const groupedSensors=new Set([cfg.ids.floor,cfg.ids.nibe,NIBE_HOMEY_ID,cfg.ids.tesla,cfg.ids.ventilation,cfg.ids.fastighet,cfg.ids.entre,cfg.ids.vp236]);
-  if(state.prop==="235")groupedSensors.add(cfg.ids.ute);
-  const all=propDevices().filter(d=>capVal(d,"measure_temperature")!=null&&!excluded(d)&&!groupedSensors.has(d.id)&&!/väderstation utomhus/i.test(devName(d)));
-  const zones=[...new Set(all.map(zn))].sort((a,b)=>a.localeCompare(b,"sv"));
-  const hideK=d=>{const z=zn(d),n=devName(d);return (/tvättstuga/i.test(z)&&!/^temperatursensor/i.test(n))||(/kök/i.test(z)&&/^diskmaskin/i.test(n));};
-  const tsFirst=d=>/^temperatursensor/i.test(devName(d))?0:1;
-  const list=all.filter(d=>!hideK(d)&&(!state.climZone||zn(d)===state.climZone)).sort((a,b)=>zn(a).localeCompare(zn(b),"sv")||tsFirst(a)-tsFirst(b)||a.name.localeCompare(b.name,"sv"));
-  let h="";
-  if(state.prop==="235"){
-    h+=`<section class="grp"><h3>Utomhus och värmesystem</h3><div class="grid">${hpHistoryTile("4","Utetemperatur",nibeBT(1),"°C","myUplink · BT1")}${hpHistoryTile("8","Framledning",nibeBT(2),"°C","BT2")}${hpHistoryTile("10","Returledning",nibeBT(3),"°C","BT3")}${hpHistoryTile("deltaHeat","ΔT värmebärare",nibeHeatingDelta(),"°C","Fram − retur")}${hpHistoryTile("w","Värmepump eleffekt",vpPhasePower(),"W","Shelly VP L1–L3")}${hpHistoryTile("11","Varmvatten topp",nibeBT(7),"°C","BT7")}${hpHistoryTile("12","Varmvatten laddning",nibeBT(6),"°C","BT6")}<div class="card"><b>Värmepump NIBE</b><div class="note">Fullständiga driftvärden och historik</div><button class="btn sm" data-goto="varmepump">Visa värmepump</button></div></div></section>`+golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
-  }
-
-  if(state.prop==="236")h+=heatPump236Html();
-  h+=`<div class="bar"><b>Rum för rum</b><label>Visa <select id="climzone"><option value="">Alla rum</option>${zones.map(z=>`<option ${z===state.climZone?"selected":""}>${esc(z)}</option>`).join("")}</select></label></div>`;
-  if(!list.length)h+=`<div class="card">Inga temperaturgivare hittades för ${PROPS.find(p=>p.k===state.prop).name}.</div>`;
-  else{
-    const byZone={};for(const d of list)(byZone[zn(d)]=byZone[zn(d)]||[]).push(d);
-    for(const z of Object.keys(byZone)){
-      h+=`<section class="grp"><h3>${ic(z)}${esc(z)}</h3><div class="grid">${byZone[z].map(d=>{const hu=capVal(d,"measure_humidity"),bat=capVal(d,"measure_battery");
-        return `<div class="card kcard" data-sens="${esc(d.id)}|measure_temperature" tabindex="0" role="button" title="Visa diagram över tid"><div class="top2"><span class="nm">${esc(d.id===cfg.ids.slab?"Betongplatta":devName(d))}</span></div>${deviceDrift(d).length?`<div class="drift-tag">⚠ ${esc(deviceDrift(d).map(a=>a.reason).join(" · "))}</div>`:""}<div class="big">${fmt(capVal(d,"measure_temperature"),1)} <small>°C</small></div><div class="meta">${hu!=null?`<span data-sens="${esc(d.id)}|measure_humidity" title="Visa fuktdiagram" style="text-decoration:underline dotted">Luftfuktighet ${fmt(hu,0)} %</span>`:""}${bat!=null?`<span>Batteri ${fmt(bat,0)} %</span>`:""}</div>${wxExtra(d)}</div>`;}).join("")}</div></section>`;
-    }
-    h+=`<div class="note">Klicka på en temperatur eller luftfuktighet för diagram över tid.</div>`;
-  }
-  $("#p-klimat").innerHTML=h;
-}
-
 /* =====================================================================
    ENERGIKORT
    ===================================================================== */
@@ -3557,7 +3528,7 @@ async function renderStyr(){
     const lights=by[z].filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)),anyOn=lights.some(d=>d.capabilitiesObj.onoff.value);
     const kitchen=state.devices[cfg.ids.inneKok],kt=kitchen&&kitchen.available!==false?capVal(kitchen,"measure_temperature"):null;
     const homeTemp=state.prop==="235"&&/^hem$/i.test(z)?`<span class="pill" ${Number.isFinite(kt)?`data-sens="${esc(kitchen.id)}|measure_temperature" tabindex="0" role="button" style="cursor:pointer"`:""} title="Inomhustemperatur från temperatursensorn i köket">Kök · ${Number.isFinite(kt)?fmt(kt,1)+" °C":"–"}</span>`:"";
-    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${homeTemp}${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort(roomDeviceSort).map(d=>d.id===cfg.ids.vp236||hasOnoff(d)?devCard(d):'<div class="card"><b>'+esc(devName(d))+'</b><div class="note">'+esc(zoneName(d))+'</div>'+(capVal(d,"measure_temperature")!=null?'<div>'+fmt(capVal(d,"measure_temperature"),1)+' °C</div>':'')+(capVal(d,"measure_power")!=null?'<div>'+fmt(capVal(d,"measure_power"),0)+' W</div>':'')+driftList(deviceDrift(d).map(a=>({...a,name:devName(d),zone:zoneName(d)})))+'<button class="btn sm" data-devopen="'+esc(d.id)+'">Visa mätvärden och historik</button></div>').join("")}</div>`;
+    h+=`<div class="zonehead">${ic(z)}<b>${esc(z)}</b>${homeTemp}${lights.length?`<button class="btn sm" data-act="zone" data-zone="${esc(z)}" data-to="${!anyOn}">Lampor ${anyOn?"av":"på"}</button>`:""}</div><div class="grid">${by[z].sort(roomDeviceSort).map(d=>d.id===cfg.ids.vp236||hasOnoff(d)?devCard(d):'<div class="card"><b>'+esc(devName(d))+'</b><div class="note">'+esc(zoneName(d))+'</div>'+(capVal(d,"measure_temperature")!=null?'<div>'+sensLink(d.id,"measure_temperature",fmt(capVal(d,"measure_temperature"),1)+" °C")+'</div>':'')+(capVal(d,"measure_humidity")!=null?'<div>'+sensLink(d.id,"measure_humidity","Luftfuktighet "+fmt(capVal(d,"measure_humidity"),0)+" %")+'</div>':'')+(capVal(d,"measure_power")!=null?'<div>'+fmt(capVal(d,"measure_power"),0)+' W</div>':'')+driftList(deviceDrift(d).map(a=>({...a,name:devName(d),zone:zoneName(d)})))+'<button class="btn sm" data-devopen="'+esc(d.id)+'">Visa mätvärden och historik</button></div>').join("")}</div>`;
   }
   if(hidden.length)h+=`<div class="zonehead"><b>Dolda (${hidden.length})</b></div><div class="bar">${hidden.map(d=>`<button class="btn sm" data-act="unhide" data-dev="${esc(d.id)}">Visa ${esc(devName(d))}</button>`).join("")}</div>`;
   if(!list.length)h+=`<div class="card">Inga enheter att visa. Välj vilka som ska synas under Admin.</div>`;
@@ -3948,6 +3919,7 @@ async function renderHeatPump(){
    h+=hpCards("Drift och reglering",hpItem("4","Utetemperatur BT1","°C")+hpItem("781","Gradminuter","GM")+hpItem("5927","Kompressorfrekvens","Hz")+hpItem("56150","Driftläge")+hpItem("55000","Prioritet")+hpItem("58","Flöde BF1")+card("Avvikelse framledning",dd("8","1708"),"°C","Aktuell − beräknad"));
    h+=hpCards("Varmvatten",hpItem("11","Varmvatten topp","°C")+hpItem("12","Varmvatten laddning","°C"));
    h+=hpNormHtml(d,point,fresh);
+   h+=golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
  }
  if(hpTab==="Drifttid & energi"){
  const sum=(a,b)=>a==null||b==null?null:a+b,ratio=(a,b)=>a!=null&&b>0?a/b:null;
@@ -4224,7 +4196,7 @@ async function draw(){
   else if(state.tab==="energi"){await renderEnergi();fitDiagram();}
   else if(state.tab==="energianalys")await renderEnergyCheck();
   else if(state.tab==="varmepump")await renderHeatPump();
-  else if(state.tab==="klimat")await renderKlimat();
+
   else if(state.tab==="kameror")renderKameror();
   else if(state.tab==="idrott")await renderIdrott();
   else if(state.tab==="styr")await renderStyr();
@@ -4311,17 +4283,18 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",klimat:"thermo",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
+const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
 function navIcons(){const menu=$("#mobileNav");if(menu)menu.innerHTML=[...document.querySelectorAll("#nav button:not([hidden])")].map(b=>`<option value="${esc(b.dataset.tab)}">${esc(b.textContent.trim())}</option>`).join("");document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
+  if(t==="klimat")t="varmepump";
   if(t==="kameror"&&!CAMERAS_ON)t="oversikt";
   if(t==="timpris")t="oversikt";
   if(t==="idrott"&&!SPORT_ON)t="oversikt";
   if(t==="plan"){t="styr";state.styrView="hus";state.husRoom=null;}else if(t==="styr"&&state.styrView==="hus")state.styrView="styr";
-  state.tab=t;state.prop=(["oversikt","energi","energianalys","varmepump","klimat","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
+  state.tab=t;state.prop=(["oversikt","energi","energianalys","varmepump","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
   if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
-  for(const k of ["oversikt","energi","energianalys","varmepump","klimat","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
+  for(const k of ["oversikt","energi","energianalys","varmepump","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
   const stale=t!=="idrott"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
 }
