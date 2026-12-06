@@ -192,7 +192,7 @@ body.panel .drift-global{top:0}
 #p-styr .dev .nm{font-size:13px}
 #p-styr .dbot{gap:5px}
 #p-styr .dbot input{min-height:22px}
-.hp-system{max-width:850px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:620px;max-width:760px;margin:auto}.hp-system .note{font-size:11px}
+.hp-system{max-width:1150px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:780px;max-width:1080px;margin:auto}.hp-system .note{font-size:11px}
 .ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
 .compact-details table{width:100%;border-collapse:collapse;font-size:12px}.compact-details th,.compact-details td{padding:6px 8px;line-height:1.3}
 .ea-period table{width:100%;border-collapse:collapse;font-size:12px}
@@ -2653,7 +2653,7 @@ async function renderKlimat(){
   const list=all.filter(d=>!hideK(d)&&(!state.climZone||zn(d)===state.climZone)).sort((a,b)=>zn(a).localeCompare(zn(b),"sv")||tsFirst(a)-tsFirst(b)||a.name.localeCompare(b.name,"sv"));
   let h="";
   if(state.prop==="235"){
-    h+=`<section class="grp"><h3>Utomhus och värmesystem</h3><div class="grid">${tile("Utetemperatur",fmt(nibeBT(1),1),"°C","myUplink · BT1")}<div class="card"><b>Värmepump NIBE</b><div class="note">Fullständiga driftvärden och historik</div><button class="btn sm" data-goto="varmepump">Visa värmepump</button></div></div></section>`+golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
+    h+=`<section class="grp"><h3>Utomhus och värmesystem</h3><div class="grid">${hpHistoryTile("4","Utetemperatur",nibeBT(1),"°C","myUplink · BT1")}${hpHistoryTile("8","Framledning",nibeBT(2),"°C","BT2")}${hpHistoryTile("10","Returledning",nibeBT(3),"°C","BT3")}${hpHistoryTile("deltaHeat","ΔT värmebärare",nibeHeatingDelta(),"°C","Fram − retur")}${hpHistoryTile("w","Värmepump eleffekt",vpPhasePower(),"W","Shelly VP L1–L3")}${hpHistoryTile("11","Varmvatten topp",nibeBT(7),"°C","BT7")}${hpHistoryTile("12","Varmvatten laddning",nibeBT(6),"°C","BT6")}<div class="card"><b>Värmepump NIBE</b><div class="note">Fullständiga driftvärden och historik</div><button class="btn sm" data-goto="varmepump">Visa värmepump</button></div></div></section>`+golvGroup(state.devices[cfg.ids.floor],true)+uterumGroup(state.devices[cfg.ids.slab],state.devices[cfg.ids.floor],false,true);
   }
 
   h+=`<div class="bar"><b>Rum för rum</b><label>Visa <select id="climzone"><option value="">Alla rum</option>${zones.map(z=>`<option ${z===state.climZone?"selected":""}>${esc(z)}</option>`).join("")}</select></label></div>`;
@@ -2911,6 +2911,7 @@ async function renderModal(){
   if(m.t==="onoff"){body.innerHTML=await onoffModalHtml(m.k);return;}
   if(m.t==="advent"){body.innerHTML=adventModalHtml();return;}
   if(m.t==="sens"){body.innerHTML=await sensModalHtml(m.k);return;}
+  if(m.t==="hphistory"){const h=await hpHistoryModalHtml(m.k);if(state.modal!==m)return;body.innerHTML=h;for(const [id,k] of [["hpDetailFrom","hpDetailFrom"],["hpDetailTo","hpDetailTo"]]){const e=$("#"+id);if(e)e.onchange=()=>{state[k]=e.value;renderModal();};}return;}
   if(m.t==="card"&&m.k==="tesla_old"){body.innerHTML=modalHead("Tesla_OLD – Tessiehistorik")+`<div class="grid">${tile("2026 till 4 december","782,67","kWh","822,70 kr")}${tile("December till 4 december","25,70","kWh","37,78 kr")}${tile("Januari–november 2026","756,97","kWh","784,92 kr · differens från sparade värden")}</div><div class="note">Historiska Tessie-värden, avlästa 4 december 2026. Exakta månadsavslut och dygnsvärden saknas ännu. Följande återfunna loggpunkter är ackumulerade årsavläsningar, inte månadsförbrukning. Ingår aldrig i husets energisummering. Ny fysisk mätning från 5 december.</div><div class="card">${tableHtml({head:["Loggtid svensk tid","Ack. kWh","Ack. kr"],body:[["31 okt 19:00","292,87","276,92"],["30 nov 19:00","751,79","778,88"],["4 dec 07:00","782,67","822,70"]]})}</div>`;return;}
   const c0=await kortCtx(addDays(todayStr(),-760));
   if(m.t==="card"||m.t==="daily"){
@@ -3261,7 +3262,7 @@ function renderHus(){
     if(mode==="temp"){if(!i.tp)return {f:"var(--soft)",o:.55};const t=i.tp.t,h=Math.round(215-Math.min(1,Math.max(0,(t-14)/12))*195);return {f:`hsl(${h} 75% 55%)`,o:.4};}
     if(mode==="lamp"){if(!i.lamps.length)return {f:"var(--soft)",o:.55};return i.on?{f:"hsl(45 95% 55%)",o:.6}:{f:"var(--soft)",o:.8};}
     if(!i.ds.length)return {f:"var(--soft)",o:.55};const h=Math.round(140-Math.min(1,i.w/1500)*140);return i.w>5?{f:`hsl(${h} 75% 50%)`,o:.45}:{f:"var(--soft)",o:.8};};
-  const val=(r,i)=>{if(r.none)return "";if(mode==="temp")return i.tp?fmt(i.tp.t,1)+" °C":"–";if(mode==="lamp")return i.lamps.length?`${i.on} av ${i.lamps.length} tända`:"Inga lampor";return i.ds.length?(i.w>=1000?fmt(i.w/1000,2)+" kW":fmt(i.w,0)+" W"):"–";};
+  const val=(r,i)=>{if(r.none)return "";if(mode==="temp")return i.tp?fmt(i.tp.t,1)+" °C":"–";if(mode==="lamp")return i.lamps.length?`${i.on} av ${i.lamps.length} tända`:"Inga lampor";return i.ds.length&&Number.isFinite(i.w)?(i.w>=1000?fmt(i.w/1000,2)+" kW":fmt(i.w,0)+" W"):"–";};
   let g="";
   for(const r of HUS_ROOMS){const i=husInfo(r),c=col(r,i),cx=r.x+r.w/2,cy=r.y+r.h/2,fs=r.w<170?19:r.w<250?22:26;
     g+=`<g ${r.none?"":`class="hrm" data-room="${r.id}" tabindex="0" role="button" aria-label="${esc(r.n)}, ${esc(val(r,i))}"`} style="${r.none?"":"cursor:pointer"}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${c.f}" fill-opacity="${c.o}" stroke="var(--ink)" stroke-width="${r.dash?3:5}" ${r.dash?'stroke-dasharray="14 8"':""} rx="2"/>
@@ -3306,7 +3307,7 @@ function renderHus(){
   const chips=[["temp","Temperatur"],["lamp","Lampor"],["power","Effekt"]].map(([k,l])=>`<button class="chip" data-husmode="${k}" aria-pressed="${mode===k}">${l}</button>`).join("");
   let h=`<div class="bar">${chips}<span class="grow"></span><span class="note" style="margin:0" title="Utetemperatur från myUplink · BT1">Ute <b>${ute==null?"–":fmt(ute,1)+" °C"}</b></span></div>
     <div class="card"><svg viewBox="0 0 1560 985" width="100%" role="group" aria-label="Planritning Dekarsön 235">${g}</svg>
-    <div class="note">Varje rum visar temperatur, luftfuktighet (RF) och aktuell effekt live. Tryck på ett rum för lampor och enheter. Färgen visar ${mode==="temp"?"temperatur (blå kallt, röd varmt)":mode==="lamp"?"tända lampor (gul = något tänt)":"aktuell effekt i rummet"}. Planen är en förenklad ritning efter husritningen.</div></div>`;
+    <div class="legend"><span><i style="background:var(--bad)"></i>Driftavvikelse</span><span><i style="background:#287ca9"></i>Aktiv driftinformation</span></div><div class="note">Varje rum visar temperatur, luftfuktighet (RF) och aktuell effekt live. Tryck på ett rum för lampor och enheter. Färgen visar ${mode==="temp"?"temperatur (blå kallt, röd varmt)":mode==="lamp"?"tända lampor (gul = något tänt)":"aktuell effekt i rummet"}. Planen är en förenklad ritning efter husritningen.</div></div>`;
   $("#p-styr").innerHTML=h;}
 function roomModalHtml(id,inline){
   const r=HUS_ROOMS.find(x=>x.id===id);if(!r)return "";const i=husInfo(r);
@@ -3663,26 +3664,87 @@ async function refresh(opts={}){
 }
 let hpTab="Översikt",hpFilter="",hpPeriod="day",hpParam="8";
 let hpResolution="hour",hpStart="",hpEnd="",hpMetrics=["e","p"];
+
+const HP_HISTORY_KEYS={"ΔT värmebärare":"deltaHeat","ΔT köldbärare":"deltaBrine","Avvikelse framledning":"deltaSupply","Tillförd eleffekt":"w","Momentan COP":"cop","Gångtid per start":"runPerStart","COP totalt NIBE":"ratio","Producerad energi totalt":"p","Producerad energi kompressor":"compressorEnergy","Producerad energi tillsats":"aux","Elförbrukning":"e","Producerad energi":"p","Period-COP":"ratio","Kostnad per producerad kWh":"productionCost","Producerad energi från tillsats":"aux","Driftkostnad":"c","Värme kompressor":"h","Varmvatten kompressor":"v","Värme inklusive tillsats":"hi","Varmvatten inklusive tillsats":"vi","Mättid":"minutes","Datatäckning":"coverage","Pristäckning":"priceCoverage","Andel producerat från tillsats":"auxShare","SPF hittills i år":"ratio","Årets datatäckning":"coverage","Årets elförbrukning":"e","Årets produktion":"p","Skillnad Shelly − NIBE":"meterDiff"};
+function hpHistoryValue(r,key,expected){
+  const mean=k=>{const x=r.stats?.[k];return x?.minutes>0&&Number.isFinite(x.sum)?x.sum/x.minutes:null;};
+  const delta=(a,b)=>{const x=r.stats?.[a],y=r.stats?.[b];return x?.minutes>0&&y?.minutes>0&&Math.abs(x.minutes-y.minutes)<.1&&Number.isFinite(x.sum)&&Number.isFinite(y.sum)?x.sum/x.minutes-y.sum/y.minutes:null;};
+  const sum=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?a+b:null;
+  const production=sum(r.hi,r.vi),comp=sum(r.h,r.v),aux=production!=null&&comp!=null?Math.max(0,production-comp):null;
+  const ratio=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&b>0?a/b:null;
+  const ctr=k=>Number.isFinite(r.counters?.[k])?r.counters[k]:null;
+  switch(key){
+    case "deltaHeat":return delta("8","10");
+    case "deltaBrine":return delta("13","14");
+    case "deltaSupply":return delta("8","1708");
+    case "ratio":return ratio(production,r.e);
+    case "p":return production;
+    case "compressorEnergy":return comp;
+    case "aux":return aux;
+    case "productionCost":return Number.isFinite(r.priced)&&Number.isFinite(r.e)&&r.priced>=r.e-.000001?ratio(r.c,production):null;
+    case "priceCoverage":{const x=ratio(r.priced,r.e);return x==null?null:Math.min(100,x*100);}
+    case "coverage":return expected>0&&Number.isFinite(r.minutes)?Math.min(100,100*r.minutes/expected):null;
+    case "auxShare":{const x=ratio(aux,production);return x==null?null:x*100;}
+    case "runPerStart":return ctr("1961")!=null?ratio(ctr("1961")*60,ctr("1959")):null;
+    case "meterDiff":return Number.isFinite(r.e)&&ctr("28393")!=null?r.e-ctr("28393"):null;
+    case "c":return r.priced>0&&Number.isFinite(r.c)?r.c:null;
+    case "27378":return Number.isFinite(r.h)?r.h:null;
+    case "27379":return Number.isFinite(r.v)?r.v:null;
+    case "27382":return Number.isFinite(r.hi)?r.hi:null;
+    case "27383":return Number.isFinite(r.vi)?r.vi:null;
+    case "28392":return production;
+    default:if(["1959","1961","8080","1963","605","1755","26411","1865","28393"].includes(key))return ctr(key);
+    if(["e","h","v","hi","vi","minutes"].includes(key))return Number.isFinite(r[key])?r[key]:null;
+    return mean(key);
+  }
+}
+function hpHistoryIsCounter(k){return ["1959","1961","8080","1963","605","1755","26411","1865","28393","27378","27379","27382","27383","28392"].includes(k);}
+function hpHistoryAttrs(key,label,unit){return 'data-hphistory="'+esc(JSON.stringify({key,label,unit}))+'" title="Visa historik och välj period"';}
+function hpHistoryTile(key,label,value,unit,note){return tileA(hpHistoryAttrs(key,label,unit),esc(label),typeof value==="number"&&Number.isFinite(value)?fmt(value,2):"–",esc(unit),esc(note));}
+async function hpHistoryModalHtml(k){
+  let q;try{q=JSON.parse(k);}catch{return '<div class="note">Ogiltig parameter.</div>';}
+  const {key,label,unit}=q,head='<div class="mhead"><h2>'+esc(label)+'</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>';
+  await loadVars();let archive={};try{archive=JSON.parse(logicValue("73c10670-23b0-4a84-a56e-aa421b770f28")||"{}");}catch{}
+  const today=todayStr(),p=state.hpDetailPeriod||"week",days={day:1,week:7,month:31,quarter:92,year:366}[p]||7;
+  const from=p==="custom"?state.hpDetailFrom||addDays(today,-6):addDays(today,1-days),to=p==="custom"?(state.hpDetailTo||today):today;
+  const valid=from<=to&&to<=today,detail=valid&&from===to;
+  const src=detail?archive.hours||{}:archive.days||{};
+  const selected=valid?Object.entries(src).filter(([k])=>{const d=k.includes("T")?stockholmDay(new Date(k)):k;return d>=from&&d<=to;}).sort(([a],[b])=>a.localeCompare(b)):[];
+  const counter=hpHistoryIsCounter(key),data=selected.map(([d,r])=>{const expected=detail?60:(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;return {d,v:hpHistoryValue(r,key,expected)};});
+  const fmtLabel=d=>d.includes("T")?new Date(d).toLocaleTimeString("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit"}):d.slice(5);
+  const known=data.filter(x=>Number.isFinite(x.v)),sumKeys=["e","p","h","v","hi","vi","aux","c","compressorEnergy","minutes"],summable=counter||sumKeys.includes(key);
+  let h=head+'<div class="bar">'+[["day","Idag"],["week","7 dagar"],["month","31 dagar"],["quarter","Kvartal (92 d)"],["year","År (366 d)"],["custom","Valfri period"]].map(([v,n])=>'<button class="chip" data-hpdetailperiod="'+v+'" aria-pressed="'+(v===p)+'">'+n+'</button>').join("")+'</div>';
+  if(p==="custom")h+='<div class="bar"><label>Från <input type="date" id="hpDetailFrom" value="'+esc(from)+'" max="'+today+'"></label><label>Till <input type="date" id="hpDetailTo" value="'+esc(to)+'" max="'+today+'"></label></div>';
+  h+='<div class="note">'+esc(from+" – "+to)+' · '+(detail?"Timvärden":"Dygnsvärden")+' · '+(counter?"Förändring av ackumulerad räknare per intervall":summable?"Intervallvärden":"Arkiverade intervallmedel eller beräknade intervallkvoter")+'</div>';
+  if(!valid)return h+'<div class="warn">Välj en giltig period.</div>';
+  if(!known.length)return h+'<div class="card">Ingen historik för denna parameter i valt intervall. Aktuellt värde kan finnas även när historik inte har registrerats.</div>';
+  const total=known.reduce((a,x)=>a+x.v,0),min=known.reduce((a,b)=>a.v<=b.v?a:b),max=known.reduce((a,b)=>a.v>=b.v?a:b);
+  h+='<div class="grid">'+tile(summable?"Registrerad summa":"Medel av intervall",fmt(summable?total:total/known.length,2),esc(unit),known.length+" registrerade intervall")+tile("Lägsta",fmt(min.v,2),esc(unit),esc(min.d))+tile("Högsta",fmt(max.v,2),esc(unit),esc(max.d))+'</div>';
+  h+='<div class="card" style="margin-top:12px">'+multiLine([{name:label,color:"#4d8bd6",unit,vals:data.map(x=>x.v)}],data.map(x=>fmtLabel(x.d)))+'</div>';
+  h+='<details class="det"><summary>Visa periodvärden</summary><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Period",esc(unit||label)],body:[...data].reverse().map(x=>[esc(x.d),fmt(x.v,2)])})+'</div></details><div class="note">Historiken visar registrerade intervall. Saknade värden visas inte som noll; arkivet kan sakna äldre dygn eller vissa parametrar. Aktuell dag kan vara ofullständig.</div>';
+  return h;
+}
+
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
  const d=isDemo()?null:nibeSnapshot();
  const fresh=nibeFresh(d);
  const point=id=>d?.points?.find(p=>String(p.id)===id);
  const time=t=>Number.isFinite(Date.parse(t))?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}):"–";
- const card=(label,value,unit,note)=>tile(esc(label),typeof value==="number"&&Number.isFinite(value)?fmt(value,2):"–",esc(unit),esc(note));
+ const card=(label,value,unit,note,key=HP_HISTORY_KEYS[label])=>hpHistoryTile(key||"unrecorded",label,value,unit,note);
  const groups={"Översikt":[["4","Utetemperatur BT1"],["5927","Kompressorfrekvens"],["56150","Driftläge"],["55000","Prioritet"],["781","Gradminuter"]],"Värmesystem":[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["55021","Värmebärarpump GP1"]],"Köldbärare":[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"],["55023","Köldbärarpump GP2"]],"Kompressor":[["16","Hetgas BT14"],["19","Suggas BT17"],["17","Vätskeledning BT15"],["1961","Kompressor · drifttid totalt"],["8080","Kompressor · drifttid värme"],["1963","Kompressor · drifttid varmvatten"],["605","Kompressor · drifttid kyla"],["1959","Kompressorstarter"]],"Varmvatten":[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"],["1963","Kompressor varmvatten – drifttid"],["1865","Tillsats varmvatten – drifttid"]],"Eltillsats":[["1755","Eltillsats · drifttid totalt"],["26411","Eltillsats · drifttid värme"],["1865","Eltillsats · drifttid varmvatten"],["1756","Intern tillsatseffekt"]],"Drifttid & energi":[["1961","Kompressor totalt"],["8080","Kompressor värme"],["1963","Kompressor varmvatten"],["605","Kompressor kyla"],["1755","Eltillsats totalt"],["26411","Eltillsats värme"],["1865","Eltillsats varmvatten"],["1959","Kompressorstarter"],["25137","El kompressor värme – ej ackumulerat"],["25138","El kompressor varmvatten – ej ackumulerat"],["25141","El tillsats värme – ej ackumulerat"],["25142","El tillsats varmvatten – ej ackumulerat"],["27378","Producerad värme – kompressor"],["27379","Producerat varmvatten – kompressor"],["27382","Producerad värme inklusive tillsats"],["27383","Producerat varmvatten inklusive tillsats"],["28392","Total produktion NIBE"],["28393","Total konsumtion NIBE"]]};
  const tabs=[...Object.keys(groups),"Effektivitet","Alla parametrar","Historik"];
  let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata från myUplink':'Driftdata från myUplink saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+'</div><div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
  const val=id=>{const p=point(id);return fresh&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
  const dd=(a,b)=>val(a)!=null&&val(b)!=null?val(a)-val(b):null;
  const hpCards=(title,body)=>'<section class="grp"><h3>'+esc(title)+'</h3><div class="rowN" style="--c:4">'+body+'</div></section>';
- const hpItem=(id,label,unit)=>{const p=point(id);return fresh&&typeof p?.display==="string"&&p.display?tile(esc(label),esc(p.display),"","myUplink"):card(label,val(id),unit||p?.unit||"","myUplink");};
+ const hpItem=(id,label,unit)=>{const p=point(id),un=unit||p?.unit||"";return fresh&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,un),esc(label),esc(p.display),"","myUplink"):card(label,val(id),un,"myUplink",id);};
  if(hpTab==="Översikt"){
    h+=hpSchematic(point,fresh);
-   h+=hpCards("Värmebärare",hpItem("8","Framledning","°C")+hpItem("10","Returledning","°C")+card("ΔT värmebärare",dd("8","10"),"°C","Framledning − retur")+hpItem("1708","Beräknad framledning","°C"));
+   h+=hpCards("Värmebärare",hpItem("8","Framledning","°C")+hpItem("10","Returledning","°C")+card("ΔT värmebärare",dd("8","10"),"°C","Framledning − retur")+hpItem("1708","Beräknad framledning","°C")+hpItem("55021","Värmebärarpump GP1","%"));
    h+=hpCards("Köldbärare",hpItem("13","Köldbärare in","°C")+hpItem("14","Köldbärare ut","°C")+card("ΔT köldbärare",dd("13","14"),"°C","In − ut")+hpItem("55023","Köldbärarpump GP2","%"));
    h+=hpCards("Effekt och verkningsgrad",card("Tillförd eleffekt",vpPhasePower(),"W","Shelly VP L1–L3")+hpItem("24982","Termisk effekt","kW")+card("Momentan COP",fresh?d.cop:null,"","Uppskattat")+hpItem("1756","Eltillsats","kW"));
-   h+=hpCards("Drift och reglering",hpItem("4","Utetemperatur BT1","°C")+hpItem("781","Gradminuter","GM")+hpItem("5927","Kompressorfrekvens","Hz")+hpItem("55021","Värmebärarpump GP1","%")+hpItem("56150","Driftläge")+hpItem("55000","Prioritet")+hpItem("58","Flöde BF1")+card("Avvikelse framledning",dd("8","1708"),"°C","Aktuell − beräknad"));
+   h+=hpCards("Drift och reglering",hpItem("4","Utetemperatur BT1","°C")+hpItem("781","Gradminuter","GM")+hpItem("5927","Kompressorfrekvens","Hz")+hpItem("56150","Driftläge")+hpItem("55000","Prioritet")+hpItem("58","Flöde BF1")+card("Avvikelse framledning",dd("8","1708"),"°C","Aktuell − beräknad"));
    h+=hpCards("Varmvatten",hpItem("11","Varmvatten topp","°C")+hpItem("12","Varmvatten laddning","°C"));
    h+=hpNormHtml(d,point,fresh);
  }
@@ -3742,7 +3804,7 @@ async function renderHeatPump(){
  }
  else if(hpTab!=="Översikt"){const items=hpTab==="Alla parametrar"? (d?.points||[]).map(p=>[String(p.id),Object.values(groups).flat().find(x=>x[0]===String(p.id))?.[1]||p.name||"Parameter "+p.id]).filter(([id,label])=>(id+" "+label).toLowerCase().includes(hpFilter.toLowerCase())):groups[hpTab]||[];
  if(hpTab==="Alla parametrar")h+='<div class="note">Mottagna parametrar: '+(d?.points?.length||0)+'</div><input id="hpFilter" placeholder="Sök parameter eller ID" value="'+esc(hpFilter)+'">';
- h+='<section class="grp"><h3>'+esc(hpTab)+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);const html=fresh&&typeof p?.display==="string"&&p.display?tile(esc(label),esc(p.display),"",esc("Mätt: "+time(p.timestamp))):card(label,val(id),p?.unit||"","Mätt: "+time(p?.timestamp));return html+(hpTab==="Värmesystem"&&id==="10"?card("ΔT värmebärare",dd("8","10"),"°C","Framledning − retur"):hpTab==="Köldbärare"&&id==="14"?card("ΔT köldbärare",dd("13","14"),"°C","In − ut"):"");}).join("")+'</div></section>';}
+ h+='<section class="grp"><h3>'+esc(hpTab)+'</h3><div class="grid">'+items.map(([id,label])=>{const p=point(id);const html=fresh&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,p?.unit||""),esc(label),esc(p.display),"",esc("Mätt: "+time(p.timestamp))):card(label,val(id),p?.unit||"","Mätt: "+time(p?.timestamp),id);return html+(hpTab==="Värmesystem"&&id==="10"?card("ΔT värmebärare",dd("8","10"),"°C","Framledning − retur"):hpTab==="Köldbärare"&&id==="14"?card("ΔT köldbärare",dd("13","14"),"°C","In − ut"):"");}).join("")+'</div></section>';}
  el.innerHTML=h;for(const [id,set] of [["hpStart",x=>hpStart=x],["hpEnd",x=>hpEnd=x]]){const e=el.querySelector("#"+id);if(e)e.onchange=()=>{set(e.value);renderHeatPump();};}const reset=el.querySelector("#hpReset");if(reset)reset.onclick=()=>{hpStart=hpEnd="";renderHeatPump();};el.querySelectorAll("[data-hpres]").forEach(b=>b.onclick=()=>{hpResolution=b.dataset.hpres;renderHeatPump();});el.querySelectorAll("[data-hpmetric]").forEach(b=>b.onclick=()=>{const k=b.dataset.hpmetric;hpMetrics=hpMetrics.includes(k)?hpMetrics.filter(x=>x!==k):[...hpMetrics,k];renderHeatPump();});el.querySelectorAll("[data-hpperiod]").forEach(b=>b.onclick=()=>{hpPeriod=b.dataset.hpperiod;hpStart=hpEnd="";renderHeatPump();});const param=el.querySelector("#hpParam");if(param)param.onchange=()=>{hpParam=param.value;renderHeatPump();};const input=el.querySelector("#hpFilter");if(input)input.onchange=()=>{hpFilter=input.value;renderHeatPump();};el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});
 }
 
@@ -3835,12 +3897,14 @@ function hpSchematic(point,fresh){
   const diff=(a,b)=>a!=null&&b!=null?a-b:null;
   const temp=id=>f(n(id),"°C"),hz=n("5927"),w=vpPhasePower(),kw=n("24982"),gp1=n("55021"),gp2=n("55023"),aux=n("1756");
   const priority=point("55000"),mode=point("56150");
+  const floor=state.devices[cfg.ids.floor],slab=state.devices[cfg.ids.slab],local=(d,c)=>d&&d.available!==false&&Number.isFinite(capVal(d,c))?capVal(d,c):null;
+  const ff=local(floor,"measure_temperature.1"),fr=local(floor,"measure_temperature.2"),uf=local(floor,"measure_temperature.3"),ur=local(floor,"measure_temperature.4"),st=local(slab,"measure_temperature"),floorOn=floor&&floor.available!==false&&typeof capVal(floor,"onoff")==="boolean"?Number(capVal(floor,"onoff")):null;
   const display=p=>fresh&&typeof p?.display==="string"&&p.display?p.display:fresh&&typeof p?.value==="string"?p.value:"–";
   const color=v=>v==null?"var(--mut)":v>0?"var(--good)":"var(--mut)";
   const stateText=v=>v==null?"Okänd":v>0?"I drift":"Av";
   const box=(label,v,sub,x,y,ww=210)=>'<g><rect x="'+x+'" y="'+y+'" width="'+ww+'" height="49" rx="6" fill="var(--soft)" stroke="var(--line)"/><text x="'+(x+10)+'" y="'+(y+14)+'" font-size="10">'+esc(label)+'</text><text x="'+(x+10)+'" y="'+(y+32)+'" font-weight="700" font-size="16">'+esc(v)+'</text><text x="'+(x+10)+'" y="'+(y+44)+'" font-size="9" fill="var(--mut)">'+esc(sub)+'</text></g>';
   const indicator=(label,v,val,x,y)=>'<g><circle cx="'+(x+6)+'" cy="'+(y+8)+'" r="4" fill="'+color(v)+'"/><text x="'+(x+15)+'" y="'+(y+11)+'" font-size="11">'+esc(label)+'</text><text x="'+(x+15)+'" y="'+(y+25)+'" font-size="10" fill="'+color(v)+'">'+esc(stateText(v)+(val==="–"?"":" · "+val))+'</text></g>';
-  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 760 310" role="img" aria-label="NIBE S1255, temperaturer, effekt och driftstatus" fill="currentColor">'+
+  return '<section class="grp"><h3>Värmepumpens systembild</h3><div class="card hp-system"><div class="hp-diagram-scroll"><svg viewBox="0 0 1030 315" role="img" aria-label="NIBE S1255, temperaturer, effekt och driftstatus" fill="currentColor">'+
   '<rect x="260" y="46" width="240" height="216" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>'+
   '<path d="M225 92H260M260 210H225" stroke="#4d8bd6" stroke-width="5"/><path d="M500 92H535M535 210H500" stroke="#df7351" stroke-width="5"/>'+
   '<text x="380" y="22" text-anchor="middle" font-weight="700" font-size="14">NIBE S1255 · Ute '+esc(temp("4"))+'</text>'+
@@ -3857,7 +3921,9 @@ function hpSchematic(point,fresh){
   '<text x="276" y="204" font-size="11">Driftläge: '+esc(display(mode))+'</text>'+
   '<text x="276" y="225" font-size="11">Varmvatten topp: '+esc(temp("11"))+'</text>'+
   '<text x="276" y="242" font-size="11">Varmvatten laddning: '+esc(temp("12"))+'</text>'+
-  '<text x="380" y="285" text-anchor="middle" font-size="11" fill="var(--mut)">Grön markör = rapporterad drift · grå = av eller okänd (se text)</text>'+
+  '<path d="M745 92H780M780 210H745" stroke="#df7351" stroke-width="4" stroke-dasharray="5 3"/><text x="900" y="40" text-anchor="middle" font-size="12" font-weight="700">Golvvärme / uterum</text>'+
+  box("Golvvärme hus",f(ff,"°C")+" / "+f(fr,"°C"),"Fram / retur · ΔT "+f(diff(ff,fr),"°C"),785,52,230)+box("Uterum fram / retur",f(uf,"°C")+" / "+f(ur,"°C"),"ΔT "+f(diff(uf,ur),"°C"),785,105,230)+box("Betongplatta uterum",f(st,"°C"),"Golvvärme · "+f(local(floor,"measure_power"),"W",0),785,158,230)+indicator("Golvvärme uterum",floorOn,"–",795,220)+
+  '<text x="515" y="290" text-anchor="middle" font-size="11" fill="var(--mut)">Grön markör = rapporterad drift · grå = av eller okänd (se text)</text>'+
   '</svg></div><div class="note">Principbild. Temperaturer, frekvens, pumpvarvtal och tillsats från myUplink; eleffekt från Shelly VP L1–L3. Inaktuella värden visas som –.</div></div></section>';
 }
 
@@ -4060,6 +4126,8 @@ document.addEventListener("click",async e=>{
   const tpa=e.target.closest("[data-tpavg]");if(tpa){openModal("tpavg","");return;}
   const cmo=e.target.closest("[data-calmodal]");if(cmo){openModal("cal","");return;}
   const sb=e.target.closest("[data-status]");if(sb){openModal("status",sb.dataset.status);return;}
+  const hp=e.target.closest("[data-hphistory]");if(hp){state.hpDetailPeriod="week";openModal("hphistory",hp.dataset.hphistory);return;}
+  const hpp=e.target.closest("[data-hpdetailperiod]");if(hpp){state.hpDetailPeriod=hpp.dataset.hpdetailperiod;renderModal();return;}
   const kc=e.target.closest("[data-card]");if(kc){openModal("card",kc.dataset.card);return;}
   const tmo=e.target.closest("[data-tpmode]");if(tmo){state.tpMode=tmo.dataset.tpmode;draw();return;}
   const pp=e.target.closest("[data-plan-preset]");if(pp){const [k,h]=pp.dataset.planPreset.split("|");cfg.plan=cfg.plan||{};cfg.plan.kw=k;cfg.plan.h=h;persist();draw();return;}
@@ -4151,7 +4219,7 @@ document.addEventListener("change",async e=>{
 
 (function(){const m=/[#&]session=([a-f0-9]{64})/.exec(location.hash);if(m){cfg.session=m[1];cfg.demo=false;cfg.mode="cloud";persist();history.replaceState(null,"",location.pathname+location.search);}})();
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.classList&&d.classList.contains("det")&&d.id)state.detClosed[d.id]=!d.open;},true);
-document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&(e.target.dataset.card||e.target.dataset.chart||e.target.dataset.daily||e.target.dataset.sens||e.target.dataset.onoff||e.target.dataset.goto||(e.target.dataset.act==="toggle"&&e.target.getAttribute("role")==="switch"))){e.preventDefault();e.target.click();}});
+document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&(e.target.dataset.hphistory||e.target.dataset.card||e.target.dataset.chart||e.target.dataset.daily||e.target.dataset.sens||e.target.dataset.onoff||e.target.dataset.goto||(e.target.dataset.act==="toggle"&&e.target.getAttribute("role")==="switch"))){e.preventDefault();e.target.click();}});
 document.addEventListener("mousemove",sensHover);document.addEventListener("touchmove",e=>{if(e.touches[0])sensHover({target:e.target,clientX:e.touches[0].clientX});},{passive:true});
 $("#dlg").addEventListener("close",()=>{state.modal=null;});
 try{applyTheme(localStorage.getItem("homeyTheme")||"auto");}catch(e){applyTheme("auto");}
