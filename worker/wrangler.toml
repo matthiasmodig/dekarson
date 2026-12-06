@@ -13,3 +13,13 @@ id = "3c3c49f7a1e8467196eedb66b917bfa1"
 # Workern hoppar själv över anropet när morgondagens priser redan finns, så Tibber inte belastas i onödan.
 [triggers]
 crons = ["*/15 11-21 * * *"]
+
+# Central, strongly consistent account registry. ADMIN_USERS is a comma-separated
+# bootstrap secret set before first deployment; existing USERS hashes are imported once.
+[[durable_objects.bindings]]
+name = "ACCOUNT_REGISTRY"
+class_name = "AccountRegistry"
+
+[[migrations]]
+tag = "accounts-v1"
+new_sqlite_classes = ["AccountRegistry"]
