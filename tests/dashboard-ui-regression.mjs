@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../worker/worker.js",import.meta.url),"utf8");
+const checks=[];
+function run(name,fn){fn();checks.push(name)}
+const cut=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+a.length);assert(i>=0&&j>i);return html.slice(i,j)};
+const fmt=(n,d=0)=>n==null?"–":Number(n).toFixed(d),esc=x=>String(x??"").replaceAll("<","&lt;");
+run("Dashboard syntax",()=>{for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[1].trim())new Function(m[1])});
+run("Worker syntax",()=>new Function(worker.replace("export default {","const worker={")));
+const state={prop:"235",eaGroups:{"235":{1:false,2:false,3:false}},eaTemperature:true};
+const chart=new Function("state","fmt","esc","niceMax","let BCID=0;\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc,x=>Math.max(1,x));
+const data=[{label:"Dag 1",shortLabel:"1",total:40,categories:[20,10,5,5],out:-4,status:"Mätt"},{label:"Dag 2",shortLabel:"2",total:30,categories:null,oldOut:-3,status:"Äldre"}];
+const names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"],colors=["#e69a40","#4d8bd6","#269b68","#9299a3"];
+run("Heating only and no legacy category attribution",()=>{const h=chart(data,names,colors);assert(h.includes("Uppvärmning"));assert(!h.includes("Hushållsström"));assert(!h.includes("ELBIL"));assert(!h.includes("Enbart totalenergi"));assert(h.includes("Energi saknas för urvalet"));assert(h.includes("Utetemperatur"))});
+const categories=new Function(cut("function eaCategorySummary(","function energyClimateIndex(")+"\nreturn {eaCategorySummary,eaChartSelection};")();
+run("Flagged intervals retain all recorded categories",()=>{const a=categories.eaCategorySummary([{vals:[14.59,9.12,.86,0],bad:true},{vals:[4.28,2.47,2.05,0],bad:true}],4);assert(Math.abs(a.values[0]-18.87)<1e-8);assert(Math.abs(a.values[1]-11.59)<1e-8);assert(Math.abs(a.values[2]-2.91)<1e-8);assert.equal(a.values[3],0);assert(a.partial);const p=categories.eaChartSelection({total:40,categories:[20,null,5,0]},[0,1,2,3],4);assert.equal(p.remainder,15);assert.equal(p.categories[1],null);assert.equal(categories.eaChartSelection({total:40,categories:[20,null,5,0]},[0],4).total,20);});
+run("House and conservatory sensors remain separate in heat pump illustration",()=>{const f=new Function("fmt","esc","vpPhasePower","state","cfg","capVal",cut("function hpSchematic(","function hpReferenceData(")+"\nreturn hpSchematic;")(fmt,esc,()=>1400,{devices:{floor:{available:true,capabilitiesObj:{"measure_temperature.1":{value:30.2},"measure_temperature.2":{value:26.2},"measure_temperature.3":{value:22.3},"measure_temperature.4":{value:23.8}}}}},{ids:{floor:"floor"}},(d,k)=>d.capabilitiesObj?.[k]?.value);const v=f(id=>({value:{"8":35,"10":29,"4":2,"5927":40}[id]}),true);assert(v.includes("VP − hus 4.8 °C"));assert(v.includes("VP − hus 2.8 °C"));assert(v.includes("Uterum · separat krets"));assert(v.includes("Förångare")&&v.includes("Kondensor"));});
+run("Temperature toggle",()=>{state.eaTemperature=false;assert(!chart(data,names,colors).includes("Utetemperatur · NIBE BT1"));state.eaTemperature=true});
+const norm=new Function("fmt","esc",cut("function normCard(","function hpSchematic(")+"\nreturn normCard;")(fmt,esc);
+run("Reference states",()=>{assert(norm("Delta",3,"°C",2,5,"test",true).includes("Inom riktvärde"));assert(norm("Delta",6,"°C",2,5,"test",true).includes("Utanför riktvärde"));assert(norm("Delta",null,"°C",2,5,"test",true).includes("Data saknas"));assert(norm("Delta",3,"°C",2,5,"test",false).includes("Ej bedömt"))});
+const idx=new Function(cut("function energyClimateIndex(","function energyPriceExposure(")+"\nreturn energyClimateIndex;")();
+run("Matched degree-day calculation",()=>{const x=idx([{vals:[10],out:7,m:1440,om:1440},{vals:[4],out:17,m:1440,om:1440},{vals:[99],out:0,m:1440,om:10},{vals:[20],out:0,m:1440,om:1440,bad:true}],17);assert.equal(x.energy,14);assert.equal(x.degrees,10);assert.equal(x.ratio,1.4);assert.equal(x.minutes,2880);assert.equal(idx([],17).ratio,null)});
+run("Group chart functions retained and device details linked",()=>{for(const k of ["renderModal","renderCompare","kortSections","viewElbil","renderDetalj"])assert(html.includes("function "+k+"("));assert(html.includes("await deviceEnergyHtml(d,f,t)"));assert(html.includes('data-card="zoe"'))});
+const plusDays=(d,n)=>new Date(Date.parse(d+"T00:00Z")+n*86400000).toISOString().slice(0,10);
+const sumDays=(T,m,a,b)=>{let v=0,missing=0;for(let d=a;d<=b;d=plusDays(d,1)){if(Number.isFinite(T[m]?.[d]))v+=T[m][d];else missing++;}return {v,missing}};
+const fees=new Function("addDays","sumRange",cut("const MONTHLY_FIXED_FEE_235=","const REFRESH_MS=")+"\nreturn {normalizeComparisonCosts,completeMonthReport,variableHouseDayCost,monthsInRange};")(plusDays,sumDays);
+run("Fixed fees removed from house and legacy other exactly once",()=>{
+  const S={tibber:{kr:{"2026-12-01":430.69,"2026-12-02":21.47}},ovr:{kr:{"2026-12-01":400.56,"2026-12-02":3},fromDagbok:{"2026-12-01":true}},d236:{kr:{"2026-12-01":76.08}}};
+  fees.normalizeComparisonCosts(S);fees.normalizeComparisonCosts(S);
+  assert(Math.abs(S.tibber.kr["2026-12-01"]-60.69)<1e-8);
+  assert(Math.abs(S.ovr.kr["2026-12-01"]-30.56)<1e-8);
+  assert.equal(S.tibber.kr["2026-12-02"],21.47);assert.equal(S.d236.kr["2026-12-01"],76.08);
+  assert.equal(fees.variableHouseDayCost("235","2026-12-01",25),null);
+  assert(html.includes('normalizeComparisonCosts(S);\n  return await buildEvSeries'));
+});
+run("Full-month totals only; missing and partial periods excluded",()=>{
+  const M={kwh:{},kr:{}};for(let d="2026-11-01";d<"2026-12-01";d=plusDays(d,1)){M.kwh[d]=10;M.kr[d]=10;}
+  assert.equal(fees.completeMonthReport(M,"2026-11","2026-12-06").total,670);
+  assert.equal(fees.completeMonthReport(M,"2026-12","2026-12-06"),null);
+  assert.equal(fees.monthsInRange({s:"2026-10-25",e:"2026-12-06"}).join(),"2026-11");
+  delete M.kr["2026-11-02"];assert.equal(fees.completeMonthReport(M,"2026-11","2026-12-06"),null);
+});
+const auth=new Function(worker.replace("export default {","const worker={")+"\nreturn {canControl,bearer,sessionIdentity};")();
+run("Default and optional control permissions",()=>{assert(auth.canControl("household",{}));assert(!auth.canControl("reader",{CONTROL_USERS:"owner"}));assert(auth.canControl("owner",{CONTROL_USERS:"owner"}));assert(auth.canControl("1",{CONTROL_USERS:"owner"}))});
+run("Token format validation",()=>{const req=t=>({headers:{get:()=>t}});assert.equal(auth.bearer(req("bad")),null);assert.equal(auth.bearer(req("Bearer "+"a".repeat(64))),"a".repeat(64))});
+console.log(checks.length+" regression checks passed: "+checks.join("; "));
