@@ -1950,9 +1950,20 @@ async function energyAnalysisLegacyTotals(is235,start){
   if(Number.isFinite(yesterday))values[addDays(todayStr(),-1)]=yesterday;
   return values;
 }
+function eaCategorySummary(rows,count){
+ const values=Array.from({length:count},(_,i)=>{const a=rows.map(r=>r.vals?.[i]).filter(v=>Number.isFinite(v)&&v>=0);return a.length?a.reduce((n,v)=>n+v,0):null;});
+ const coverage=Array.from({length:count},(_,i)=>rows.filter(r=>Number.isFinite(r.vals?.[i])&&r.vals[i]>=0).length);
+ return {values:values.some(Number.isFinite)?values:null,coverage,partial:rows.some(r=>r.bad||r.legacy)||coverage.some(n=>n<rows.length)};
+}
+function eaChartSelection(p,chosen,count){
+ const all=chosen.length===count,known=chosen.map(i=>Number.isFinite(p.categories?.[i])&&p.categories[i]>=0?p.categories[i]:null);
+ const knownSum=known.reduce((n,v)=>n+(v??0),0),any=known.some(Number.isFinite);
+ const remainder=all&&Number.isFinite(p.total)&&p.total>=0?Math.max(0,p.total-knownSum):0;
+ return {...p,categories:any?known:null,total:all&&Number.isFinite(p.total)?Math.max(p.total,knownSum):any?knownSum:null,remainder,partial:p.partial||known.some(v=>v==null)||all&&Number.isFinite(p.total)&&knownSum>p.total+0.001};
+}
 function energyAnalysisChart(periods,names,colors){
   const chosen=names.map((n,i)=>i).filter(i=>state.eaGroups?.[state.prop]?.[i]!==false),allSelected=chosen.length===names.length;
-  periods=periods.map(p=>{if(p.categories){const c=chosen.map(i=>p.categories[i]);return {...p,categories:c,total:c.length?c.reduce((a,b)=>a+b,0):null};}return {...p,total:allSelected?p.total:null};});
+  periods=periods.map(p=>eaChartSelection(p,chosen,names.length));
   names=chosen.map(i=>names[i]);colors=chosen.map(i=>colors[i]);
   const temperatureSeries=[
     {name:"Utetemperatur · NIBE BT1",color:"#dc5757",values:periods.map(p=>p.out)},
@@ -1976,14 +1987,15 @@ function energyAnalysisChart(periods,names,colors){
   periods.forEach((p,i)=>{
     const columnX=x(i)-step*0.34;
     if(Number.isFinite(p.total)){
-      const values=p.categories||[p.total],barColors=p.categories?colors:["#9299a3"];
+      const values=p.categories?[...p.categories,...(p.remainder>0.000001?[p.remainder]:[])]:[p.total],barColors=p.categories?[...colors,...(p.remainder>0.000001?["#777f8b"]:[])]:["#777f8b"];
       let running=0;
       values.forEach((v,j)=>{
+        if(!Number.isFinite(v)||v<0)return;
         const y=yEnergy(running+v),h=yEnergy(running)-y;
         chart+=`<rect x="${columnX}" y="${y}" width="${step*0.68}" height="${h}" fill="${barColors[j]}"/>`;
         running+=v;
       });
-      if(p.incomplete&&p.total>0)chart+=`<rect x="${columnX}" y="${yEnergy(p.total)}" width="${step*0.68}" height="${base-yEnergy(p.total)}" fill="none" stroke="var(--ink)" stroke-dasharray="3 2"/>`;
+      if((p.incomplete||p.partial)&&p.total>0)chart+=`<rect x="${columnX}" y="${yEnergy(p.total)}" width="${step*0.68}" height="${base-yEnergy(p.total)}" fill="none" stroke="var(--ink)" stroke-dasharray="3 2"/>`;
     }
     const labelEvery=Math.max(Math.ceil(52/step),Math.ceil(periods.length/14));
     if(i%labelEvery===0)chart+=`<text x="${x(i)}" y="${H-12}" text-anchor="middle">${esc(p.shortLabel)}</text>`;
@@ -1996,13 +2008,15 @@ function energyAnalysisChart(periods,names,colors){
     });
   }
   periods.forEach((p,i)=>{
-    const values=p.categories?names.map((name,j)=>name+" "+fmt(p.categories[j],2)+" kWh"):[];
+    const values=names.map((name,j)=>name+" "+(Number.isFinite(p.categories?.[j])?fmt(p.categories[j],2)+" kWh":"saknar data"));
+    if(p.categories&&p.remainder>0.000001)values.push("Ej kategoriserat "+fmt(p.remainder,2)+" kWh");
     for(const s of temperatureSeries)if(Number.isFinite(s.values[i]))values.push(s.name+" "+fmt(s.values[i],1)+" °C");
-    const text=[p.label,Number.isFinite(p.total)?fmt(p.total,2)+(allSelected?" kWh totalt":" kWh i urval"):"Energi saknas för urvalet",p.status,...values].join(" · ");
+    const text=[p.label,Number.isFinite(p.total)?fmt(p.total,2)+(allSelected?" kWh visat":" kWh i urval"):"Energi saknas för urvalet",p.status,...values].join(" · ");
     chart+=`<rect x="${L+i*step}" y="${T}" width="${step}" height="${height}" fill="transparent" data-t="${esc(text)}" onmouseover="document.getElementById('${id}').textContent=this.dataset.t" ontouchstart="document.getElementById('${id}').textContent=this.dataset.t"><title>${esc(text)}</title></rect>`;
   });
   const legend=names.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${esc(n)}</span>`);
-  if(periods.some(p=>Number.isFinite(p.total)&&!p.categories))legend.push('<span><i style="background:#9299a3"></i>Enbart totalenergi</span>');
+  if(periods.some(p=>Number.isFinite(p.total)&&!p.categories))legend.push('<span><i style="background:#777f8b"></i>Enbart totalenergi</span>');
+  if(periods.some(p=>p.categories&&p.remainder>0.000001))legend.push('<span><i style="background:#777f8b"></i>Ej kategoriserad energi</span>');
   for(const s of temperatureSeries)legend.push(`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`);
   return `<div class="legend" style="flex-wrap:wrap">${legend.join("")}</div><div class="ea-plot" style="overflow:auto"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${Math.min(W,Math.max(520,periods.length*18+100))}px;display:block;margin:auto" role="img" aria-label="Elförbrukning per period och utetemperatur">${chart}</svg></div><div class="note" id="${id}">Tryck på diagrammet för att se periodens värden.</div>`;
 }
@@ -2084,15 +2098,19 @@ async function renderEnergyCheck(){
   }
   let olderError=false,olderTempError=false;
   if(dailyMode&&start<ENERGY_HISTORY_START){
-    const [olderEnergy,olderTemperature]=await Promise.allSettled([
+    const [olderEnergy,olderTemperature,olderDagbok]=await Promise.allSettled([
       energyAnalysisLegacyTotals(is235,start),
-      !isDemo()&&cfg.ids.ute&&R.s<ENERGY_HISTORY_START?fetchMerged(cfg.ids.ute,"measure_temperature",R.s,dailyEnergyTemperature):{}
+      !isDemo()&&cfg.ids.ute&&R.s<ENERGY_HISTORY_START?fetchMerged(cfg.ids.ute,"measure_temperature",R.s,dailyEnergyTemperature):{},
+      loadDagbok()
     ]);
     if(olderEnergy.status==="fulfilled"){
       const existingDays=new Set(rows.map(r=>r.d));
-      for(const [d,e] of Object.entries(olderEnergy.value)){
+      const D=olderDagbok.status==="fulfilled"?olderDagbok.value||{}:{};
+      const history={...olderEnergy.value};for(const [d,row] of Object.entries(D)){const e=row[is235?"tibber":"d236"]?.kwh;if(finiteEnergy(e))history[d]=e;}
+      for(const [d,e] of Object.entries(history)){
         if(d<start||d>=ENERGY_HISTORY_START||!finiteEnergy(e)||existingDays.has(d))continue;
-        rows.push({d,e,m:0,pm:0,cost:null,vals:[],bad:true,legacy:true});
+        const heat=is235?D[d]?.uppv?.kwh:null;
+        rows.push({d,e,m:0,pm:0,cost:null,vals:is235?[finiteEnergy(heat)&&heat<=e+0.01?heat:null,null,null,null]:[null,null],bad:true,legacy:true});
       }
     }else olderError=true;
     if(olderTemperature.status==="fulfilled"){
@@ -2125,10 +2143,11 @@ async function renderEnergyCheck(){
     const incomplete=sum(modern,"m")+historicalMinutes+0.1<p.expected;
     const label=dailyMode?key:energyLocalTime.format(Date.parse(key))+" ("+key.slice(11,16)+" UTC)";
     const shortLabel=!dailyMode?(R.len===1?label.slice(11,16):label.slice(5,16)):resolution==="month"?key:key.slice(5);
-    const status=!a.length?(p.expected>0?"Saknas":"Inväntar data"):historical?(modern.length?"Blandad historik":"Historisk total")+(incomplete?" · ofullständig":""):incomplete?"Ofullständig":"Mätt";
+    const cat=eaCategorySummary(a,keys.length);
+    const status=(!a.length?(p.expected>0?"Saknas":"Inväntar data"):historical?(modern.length?"Blandad historik":"Äldre historik")+(incomplete?" · ofullständig":""):incomplete?"Ofullständig":"Mätt")+(a.length&&cat.partial?" · kategoriavvikelse":"");
     return {label,shortLabel,status,incomplete,expected:p.expected,measured:modern.length?sum(modern,"m"):null,
       pricedMinutes:modern.length?sum(withPrice,"pm"):null,total:a.length?sum(a,"e"):null,cost:withPrice.length?sum(withPrice,"cost"):null,
-      categories:a.length&&a.every(r=>!r.bad)?keys.map((_,i)=>a.reduce((n,r)=>n+r.vals[i],0)):null,
+      categories:cat.values,categoryCoverage:cat.coverage,partial:cat.partial,
       out:average(a,"out","om"),inside:average(a,"temp","tm"),oldOut:p.legacyOut.length?p.legacyOut.reduce((n,v)=>n+v,0)/p.legacyOut.length:null,
       costs:keys.map((_,i)=>{
         if(!a.length)return null;
@@ -2151,13 +2170,13 @@ async function renderEnergyCheck(){
     ${tile("Kategoriavvikelser",modern.length?modern.filter(r=>r.bad).length:"–",dailyMode?"dygn":"kvart","Negativa eller saknade delvärden")}
   </div></section>`;
   h+=`<section class="grp"><h3>Energifördelning och utetemperatur</h3><div class="card"><div class="bar"><button class="btn sm" data-act="eaSelect" data-v="all">Alla grupper</button>${is235?'<button class="btn sm" data-act="eaSelect" data-v="heat">Bara uppvärmning + temperatur</button>':""}<button class="btn sm" data-act="eaSelect" data-v="none">Inga grupper</button></div><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div>${energyAnalysisChart(series,names,colors)}</div>
-    <div class="note">Streckad stapel visar ett ofullständigt intervall. Utetemperaturen är en gemensam referens för 235 och 236.</div>
-    <div class="grid" style="margin-top:12px">${keys.map((k,i)=>tile(names[i],fmt(valid.length?valid.reduce((n,r)=>n+r.vals[i],0):null,2),"kWh",valid.length+(dailyMode?" dygn med kategorivärden":" kvartsvärden med kategorier"))).join("")}</div></section>`;
-  h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card ea-period" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th><th>Rörlig kr</th><th>kr/kWh</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
-    ${series.slice().reverse().map(p=>`<tr><td>${esc(p.label)}</td><td>${p.status}</td><td>${fmt(p.total,3)}</td><td>${fmt(p.cost,2)}</td><td>${fmt(p.total>0&&Number.isFinite(p.cost)&&Number.isFinite(p.measured)&&Number.isFinite(p.pricedMinutes)&&Math.abs(p.measured-p.pricedMinutes)<0.1?p.cost/p.total:null,2)}</td><td>${fmt(p.measured,1)}${p.expected>0?" / "+fmt(p.expected,0):""}</td><td>${fmt(p.pricedMinutes,1)}</td></tr>`).join("")}
+    <div class="note">Streckad stapel visar ofullständigt underlag eller kategoriavvikelse. Giltiga delvärden visas ändå. Ej kategoriserad energi visas separat; saknade värden räknas inte som noll. Utetemperaturen är gemensam för 235 och 236.</div>
+    <div class="grid" style="margin-top:12px">${(()=>{const a=eaCategorySummary(selected,keys.length);return keys.map((k,i)=>tile(names[i],fmt(a.values?.[i],2),"kWh",a.coverage[i]+" av "+selected.length+(dailyMode?" dygn":" kvart")+" med värde"+(a.partial?" · kontrollera täckning":""))).join("");})()}</div></section>`;
+  h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card ea-period" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th>${names.map(n=>`<th>${esc(n)} kWh</th>`).join("")}<th>Rörlig kr</th><th>kr/kWh</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
+    ${series.slice().reverse().map(p=>`<tr><td>${esc(p.label)}</td><td>${p.status}</td><td>${fmt(p.total,3)}</td>${keys.map((k,i)=>`<td>${fmt(p.categories?.[i],3)}${p.categoryCoverage?.[i]===0?"":p.partial?" *":""}</td>`).join("")}<td>${fmt(p.cost,2)}</td><td>${fmt(p.total>0&&Number.isFinite(p.cost)&&Number.isFinite(p.measured)&&Number.isFinite(p.pricedMinutes)&&Math.abs(p.measured-p.pricedMinutes)<0.1?p.cost/p.total:null,2)}</td><td>${fmt(p.measured,1)}${p.expected>0?" / "+fmt(p.expected,0):""}</td><td>${fmt(p.pricedMinutes,1)}</td></tr>`).join("")}
   </tbody></table>${series.length?"":'<div class="note">Ingen detaljerad historik i vald period. Välj dygn, vecka eller månad för äldre värden.</div>'}</div>
     <div class="note">Rörlig kostnad uppskattas med observerat Tibber-timpris + 0,448 kr/kWh. kr/kWh visas när all registrerad energi har pris; fasta avgifter ingår inte.</div>
-    ${dailyMode&&start<ENERGY_HISTORY_START?`<div class="note">Äldre historik visar totalenergi och tillgänglig utetemperatur. ${is235?"":"Historisk totalenergi för 236 uppskattas från skillnaden mellan Homeys dygnsavläsningar."}</div>`:""}
+    ${dailyMode&&start<ENERGY_HISTORY_START?`<div class="note">Äldre historik visar totalenergi, tillgänglig utetemperatur och rapporterad uppvärmning där den kan hämtas ur Dagbok. Övriga kategorier i äldre modell är inte direkt jämförbara. ${is235?"":"Historisk totalenergi för 236 uppskattas från skillnaden mellan Homeys dygnsavläsningar."}</div>`:""}
   </section>`;
   h+='<div class="note">'+COST_COMPARISON_NOTE+' Se totalrapporten under Energi → Hus eller Dekarsön 236.</div>';
   const energyBalance=valid.reduce((n,r)=>n+r.e-r.vals.reduce((x,y)=>x+y,0),0);
