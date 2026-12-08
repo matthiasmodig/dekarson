@@ -1126,6 +1126,23 @@ async function devModalHtml(id){
   return h;}
 /* El nu: visar läget i dashboarden och skickar samma rapport till WhatsApp via ett eget Homey-flöde */
 const ELNU_FLOW="e308c047-44ea-41b3-93a4-266962abe524",ELNU={live:"560efffc-57e8-4277-a202-933f2f6efb58",month:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",price:"d58b4538-b597-4d48-b58d-1794b7ff6d64"};
+function monthlyBillHtml(){
+  const b=liveBoth(), energy=b.kw.month, raw=b.kr.month, fixed=MONTHLY_FIXED_FEE_235;
+  const variable=Number.isFinite(raw)?(state.prop==="235"?raw-fixed:raw):null;
+  const total=variable!=null?variable+fixed:null;
+  const now=new Date(),p=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(now).map(x=>[x.type,Number(x.value)]));
+  const elapsed=p.day-1+p.hour/24+p.minute/1440,days=new Date(Date.UTC(p.year,p.month,0)).getUTCDate();
+  const forecast=elapsed>0&&variable!=null?fixed+variable*days/elapsed:null, forecastEnergy=elapsed>0&&Number.isFinite(energy)?energy*days/elapsed:null;
+  const month=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long",year:"numeric"}).format(now);
+  return '<section class="grp"><h3>Elräkning och månadsprognos</h3><div class="note">'+esc(month)+' · aktuell kalendermånad, oberoende av vald jämförelseperiod.</div><div class="grid">'+
+    tile("Elräkning hittills",fmt(total,2),"kr",fmt(energy,2)+" kWh · inkl. fast avgift","hero")+
+    tile("Månadsprognos",fmt(forecast,0),"kr",fmt(forecastEnergy,0)+" kWh · inkl. fast avgift")+
+    tile("Rörlig kostnad",fmt(variable,2),"kr","Exkl. fast avgift")+
+    tile("Fast månadsavgift",fmt(fixed,2),"kr","En gång per månad")+
+    tile("Snittpris inkl. avgift",fmt(energy>0&&total!=null?total/energy:null,2),"kr/kWh","Total kostnad")+
+    tile("Snittpris exkl. avgift",fmt(energy>0&&variable!=null?variable/energy:null,2),"kr/kWh","Rörlig kostnad")+
+    '</div><div class="note">Prognosen bygger på hittillsvarande genomsnitt per dygn. Fast avgift räknas inte upp. '+(state.prop==="236"?"Preliminärt: månadsbeloppet behandlas som rörligt tills avgiftskällan är verifierad.":"")+'</div></section>';
+}
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
   const g=id=>state.devices[id],v=(d,k)=>d&&d.available!==false&&d.capabilitiesObj&&d.capabilitiesObj[k]?d.capabilitiesObj[k].value:null;
@@ -2274,6 +2291,7 @@ async function renderEnergi(){
   h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="yoy">Samma period året innan</option><option value="none">Ingen jämförelse</option></select></label></div>`;
   h+=`<div class="note" style="margin:-2px 0 14px">${R.s===R.e?R.s:R.s+" till "+R.e}${R.ps?" · jämförelse "+(R.ps===R.pe?R.ps:R.ps+" till "+R.pe):""} · ${PROPS.find(p=>p.k===state.prop).name}</div>`;
 
+  h+=monthlyBillHtml();
   h+=`<section class="grp"><h3>${is235?"Hela huset · Tibber":"Effekt · Dekarsön 236"}</h3>`+await medelEffektHtml()+(()=>{const f=faseHtml();if(!f)return "";const ph=husPhases();return detBox("fas","Fasbalans",f,false,ph.map(([n,a])=>n+" "+fmt(a,1)+" A").join(" · "));})()+`</section>`;
   if(!is235){try{h+=await hist236Html();}catch(e){h+=`<div class="note">Historik kunde inte läsas: ${esc(e.message)}</div>`;}}
   if(!S){h+=`<div class="warn">Kunde inte läsa historiken från Homey: ${esc(serr)}</div>`;$("#p-energi").innerHTML=h;const c0=$("#cmp");if(c0)c0.value=state.cmp;return;}
