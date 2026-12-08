@@ -1141,7 +1141,7 @@ function monthlyBillHtml(){
     tile("Fast månadsavgift",fmt(fixed,2),"kr","En gång per månad")+
     tile("Snittpris inkl. avgift",fmt(energy>0&&total!=null?total/energy:null,2),"kr/kWh","Total kostnad")+
     tile("Snittpris exkl. avgift",fmt(energy>0&&variable!=null?variable/energy:null,2),"kr/kWh","Rörlig kostnad")+
-    '</div><div class="note">Prognosen bygger på hittillsvarande genomsnitt per dygn. Fast avgift räknas inte upp. '+(state.prop==="236"?"Preliminärt: månadsbeloppet behandlas som rörligt tills avgiftskällan är verifierad.":"")+'</div></section>';
+    '</div><div class="note">Prognosen bygger på hittillsvarande genomsnitt per dygn. Fast avgift räknas inte upp. '+(state.prop==="236"?"Homeys månadsbelopp är rörligt; fast avgift läggs till exakt en gång.":"")+'</div></section>';
 }
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
