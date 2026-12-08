@@ -318,7 +318,7 @@ const DEFAULTS={
 };
 const SRC=[{k:"tibber",name:"Tibber, hela huset",total:true},{k:"hush",name:"Hushållsel"},{k:"uppv",name:"Uppvärmning"},{k:"vp",name:"Värmepump"},{k:"ovr",name:"Övrigt"}];
 const MONTHLY_FIXED_FEE_235=370;
-const COST_COMPARISON_NOTE="Kronor och kr/kWh avser rörlig elkostnad, utan fasta avgifter. Fast avgift 370 kr per fastighet redovisas enbart i totalrapport för hel avslutad kalendermånad.";
+const COST_COMPARISON_NOTE="Kronor och kr/kWh avser rörlig elkostnad, utan fasta avgifter. Fast avgift 370 kr per fastighet ingår i elräkningens total och månadsprognos, inte i jämförelser.";
 // 235:s äldre husrapport och äldre Övrigt innehåller avgiften på månadens första dygn.
 // 236:s dagbok och befintliga mätserie redovisar rörlig kostnad; dra inte av en avgift som inte bokförts där.
 function variableHouseDayCost(prop,day,raw){
@@ -1134,12 +1134,12 @@ function elNuHtml(){
   const cur=demo?1.12:v(pr,"meter_price_h0"),avg=demo?0.98:v(pr,"meter_price_this_day_avg"),kr=demo?1860:v(mon,"meter_money_this_month"),kwh=demo?1320:v(mon,"meter_kwh_this_month");
   const now=new Date(),parts=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(now).map(x=>[x.type,Number(x.value)]));
   const days=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),el=parts.day-1+parts.hour/24+parts.minute/1440,FIX=MONTHLY_FIXED_FEE_235;
-  const variable=kr!=null&&(demo||kr>=FIX)?kr-(demo?0:FIX):null;
-  const fk=el>0&&variable!=null?variable*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
+  const variable=kr!=null&&(demo||kr>=FIX)?kr-FIX:null;
+  const fk=el>0&&variable!=null?FIX+variable*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
   const mn=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long"}).format(now);
   const sent=state.flash.elnuErr?`<div class="warn">Kunde inte skicka till WhatsApp: ${esc(state.flash.elnuErr)}</div>`:state.flash.elnu?'<div class="note" style="color:var(--good);font-weight:600">Skickat till WhatsApp-gruppen ✓</div>':'<div class="note">Rapporten skickas bara om du trycker på Skicka till WhatsApp.</div>';
   return `<div class="mhead"><h2>El nu · Dekarsön 235</h2><span class="grow"></span><button class="btn pri" data-act="elnuSend">Skicka till WhatsApp</button><button class="btn" data-close="1">Stäng</button></div>
-  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(variable,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Exkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Exkl. fast avgift")}</div>
+  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(kr,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Inkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Inkl. fast avgift")}</div>
   <div style="margin-top:10px">${sent}</div>${demo?'<div class="note">Demodata.</div>':""}`;
 }
 function safeRestartBtn(){
