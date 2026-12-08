@@ -1020,7 +1020,7 @@ function liveEnergy(){
   const d=state.devices[cfg.ids.d236];
   const m=u==="kr"?"devicecapabilities_number.number3":"devicecapabilities_number.number2";
   const y=u==="kr"?"devicecapabilities_number.number6":"devicecapabilities_number.number5";
-  return {w:capVal(d,"measure_power.number1"),price:null,day:null,prevDay:null,month:capVal(d,m),prevMonth:null,year:capVal(d,y),prevYear:null,avgM:capVal(d,"devicecapabilities_number.number4")};
+  return {w:capVal(d,"measure_power.number1"),price:null,day:null,prevDay:null,month:capVal(d,m)??(u==="kwh"?capVal(d,"meter_power.number2"):null),prevMonth:null,year:capVal(d,y),prevYear:null,avgM:capVal(d,"devicecapabilities_number.number4")};
 }
 function batBtn(L){
   if(!L.battery.length)return "";const bh=!!cfg.ui.status.batHide;
