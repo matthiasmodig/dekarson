@@ -1191,6 +1191,11 @@ function adventModalHtml(){
     <div class="note">Klicka på en enhet för att se dess på/av-historik i Homey. Historiken hämtas från respektive enhets Insights-logg.</div>
     <div class="grid" style="margin-top:12px">${devices.map(d=>{const active=capVal(d,"onoff")===true;return `<div class="card" data-onoff="${esc(d.id)}" tabindex="0" role="button" style="cursor:pointer"><div class="bar" style="margin:0"><span class="dot ${active?"on":""}"></span><b>${esc(devName(d))}</b><span class="grow"></span><span>${active?"PÅ":"Av"}</span><span class="note" style="margin:0">Historik</span></div></div>`;}).join("")}</div>`;
 }
+const OUTLET_FLOWS={toggle:"f15a28d5-0f07-4e1e-8a0b-956dbb7a4cac",timer:"538e7e32-7143-4d22-9056-00de86203d7d"};
+function outdoorOutletTile(){
+  const d=evDevice("zoeOutlet"),ok=!!d&&hasOnoff(d)&&d.available!==false,on=ok&&capVal(d,"onoff")===true,w=ok?capVal(d,"measure_power"):null;
+  return `<div class="card tile" style="${on?"border:2px solid var(--on)":""}"><div class="l"><span class="dot ${on?"on":""}"></span> ${ic("Vägguttag")}Vägguttag ovansida</div><div class="v" style="${on?"color:var(--on)":""}">${ok?(on?"PÅ":"AV"):"Ej tillgängligt"}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="btn sm" data-act="outletmode" data-v="toggle" aria-label="Slå ${on?"av":"på"} vägguttaget" ${ok?"":"disabled"}>${on?"Slå av":"Slå på"}</button><button class="btn sm" data-act="outletmode" data-v="timer" ${ok?"":"disabled"}>På 30 min</button></div><div class="s">${w==null?"":fmt(w,0)+" W · "}Vardagar 05:30–06:30</div></div>`;
+}
 function heatCards(){
   if(state.prop!=="235")return "";
   const dv=id=>state.devices[id];
@@ -1215,7 +1220,7 @@ function heatCards(){
   const slot=(html,label)=>html||tile(label,"–","","Enhet eller flöde saknas");
   const floor=t(cfg.ids.floor,"Golvvärme uterum");
   const floorCard=floor&&floorStart?floor.replace(/<\/div>$/,`<div class="bar" style="margin:5px 0 0">${manualButton(floorStart,"Starta 24 h")}</div></div>`):floor||floorFlow;
-  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(adventTile,"Advent")+gp;
+  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(adventTile,"Advent")+gp+outdoorOutletTile();
   return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
 }
 const PWRON=5;
@@ -4454,6 +4459,7 @@ document.addEventListener("click",async e=>{
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
     else if(act==="elnu"){openModal("elnu","");return;}
     else if(act==="elnuSend"){b.disabled=true;try{await runFlow(ELNU_FLOW);state.flash.elnu=true;delete state.flash.elnuErr;}catch(e){state.flash.elnuErr=e.message;delete state.flash.elnu;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
+    else if(act==="outletmode"){const d=evDevice("zoeOutlet"),mode=b.dataset.v,fid=OUTLET_FLOWS[mode];if(!d||d.available===false||!fid)return;b.disabled=true;try{if(isDemo()){await setCap(d.id,"onoff",mode==="timer"?true:!capVal(d,"onoff"));await draw();}else{await api("/api/manager/flow/flow/"+fid+"/trigger",{method:"POST",body:"{}"});await new Promise(r=>setTimeout(r,700));await refresh({force:true});}}finally{b.disabled=false;}}
     else if(act==="flow"){if(b.dataset.confirm&&!confirm(b.dataset.confirm))return;await runFlow(id);state.flash[id]=true;draw();setTimeout(()=>{delete state.flash[id];draw();},1800);}
     else if(act==="zone"){const to=b.dataset.to==="true",z=b.dataset.zone;
       const targets=propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&zoneName(d)===z);b.disabled=true;const results=await Promise.allSettled(targets.map(d=>setCap(d.id,"onoff",to)));const failed=targets.filter((d,i)=>results[i].status==="rejected");if(!isDemo()){await refresh({force:true});}else await draw();const unconfirmed=targets.filter(d=>state.refreshFailed||capVal(state.devices[d.id],"onoff")!==to||state.devices[d.id]?.available===false);state.groupResult={zone:z,ok:targets.length-new Set([...failed,...unconfirmed]).size,total:targets.length,failed:[...new Set([...failed,...unconfirmed])].map(devName)};await draw();}
