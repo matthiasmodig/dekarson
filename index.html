@@ -4128,7 +4128,7 @@ function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
   const contiguous=prev&&f.t-prev.t===900000;
   const falling=contiguous&&valid.some(k=>Number.isFinite(prev.v[k])&&f.v[k]-prev.v[k]<=-.25+eps&&f.v[k]-rooms[k].min<.6);
   const marginCap=min===null?0:settings.margins.filter((x,i)=>i===4?min>x+eps:min>=x-eps).length;
-  const requested=avg===null?0:avg>.5+eps?-Math.min(settings.maxDown,settings.thresholds.filter(x=>avg>x+eps).length):avg<-.5-eps&&deficit.length>=2?Math.min(settings.maxUp,avg<-1-eps?2:1):0;
+  const requested=avg===null?0:avg>settings.thresholds[0]+eps?-Math.min(settings.maxDown,settings.thresholds.filter(x=>avg>x+eps).length):avg<-.5-eps&&deficit.length>=2?Math.min(settings.maxUp,avg<-1-eps?2:1):0;
   let target=requested<0?-Math.min(-requested,marginCap):requested;
   let reason="Inom komfortband",action="";
   if(!full||coverage<80){target=0;reason="Givardata saknas – spärr";action="safe";}
@@ -4147,7 +4147,7 @@ function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
    const nextKind=moreDown?"down:"+level:moreUp?"up:"+level:returning?"return:"+level:"";
    if(!nextKind){streak=0;kind="";if(reason==="Inom komfortband"&&target!==0)reason="Önskat läge uppnått";}
    else{
-    streak=nextKind===kind&&contiguous?streak+15:15;kind=nextKind;
+    streak=nextKind===kind&&contiguous?streak+15:0;kind=nextKind;
     const wait=moreDown?model.delay[Math.min(4,-level)]:moreUp?(level===0?model.raise:model.raiseGap):model.back;
     const elapsed=last===null?Infinity:(f.t-last)/60000;
     if(streak>=wait&&elapsed>=wait){level+=move;last=f.t;streak=0;kind="";reason=moreDown?"Bestående övertemperatur – sänk ett steg":moreUp?"Bestående underskott – höj ett steg":"Återgång mot normal kurva";}
