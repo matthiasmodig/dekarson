@@ -828,14 +828,19 @@ function calcRange(){
   return {s,e,len,ps,pe};
 }
 function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const f=v/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p;}
+function signedChartScale(values){
+  const a=values.filter(Number.isFinite),min=Math.min(0,...a),max=Math.max(0,...a),span=max-min||1,raw=span/4,p=Math.pow(10,Math.floor(Math.log10(raw))),step=([1,2,2.5,5,10].find(v=>v>=raw/p-1e-10)||10)*p;
+  const lo=Math.floor(min/step+1e-10),hi=Math.max(lo+1,Math.ceil(max/step-1e-10)),digits=Math.min(8,Math.max(0,-Math.floor(Math.log10(step))+(/2\.5/.test(String(step/p))?1:0)));
+  return {min:lo*step,max:hi*step,ticks:Array.from({length:hi-lo+1},(_,i)=>(lo+i)*step),digits};
+}
 function multiLine(ser,labels,opts={}){
   const secondary=ser.find(s=>s.axis==="right"),right=secondary?.vals.filter(Number.isFinite)||[],dual=right.length>0;
   const rmin=dual?Math.floor(Math.min(...right))-1:0,rmax=dual?Math.ceil(Math.max(...right))+1:1;
   const rid='bcr'+(++BCID),W=1000,H=300,L=58,B=28,T=dual?32:10,R=dual?64:8,n=labels.length;
   const all=ser.filter(x=>!dual||x.axis!=="right").flatMap(x=>x.vals).filter(Number.isFinite);if(!all.length||!n)return `<div class="note">Ingen data för perioden.</div>`;
-  const lowest=Math.min(...all),min=lowest<0?-niceMax(-lowest):0;
-  const max=niceMax(Math.max(...all,min<0?0.0001:0.1)),bw=(W-L-R)/Math.max(1,n-1),y=v=>T+(H-T-B)*(max-v)/(max-min),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
-  for(let i=0;i<=4;i++){const v=min+(max-min)*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,max-min<10?1:0)}</text>`;}
+  const sc=signedChartScale(all),min=sc.min,max=sc.max;
+  const bw=(W-L-R)/Math.max(1,n-1),y=v=>T+(H-T-B)*(max-v)/(max-min),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
   if(dual){for(let i=0;i<=4;i++){const v=rmin+(rmax-rmin)*i/4,yy=T+(H-T-B)*i/4;g+=`<text x="${W-R+7}" y="${yy+4}" style="fill:${secondary.color}" text-anchor="start">${fmt(v,1)}°</text>`;}g+=`<text x="${L}" y="14" text-anchor="start">${esc(ser[0].unit||ser[0].name)}</text><text x="${W-5}" y="14" text-anchor="end" style="fill:${secondary.color}">Ute °C ↓</text>`;}
   for(const s of ser){const sy=dual&&s.axis==="right"?v=>T+(H-T-B)*(v-rmin)/(rmax-rmin):y;const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+sy(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
     for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4" pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
@@ -848,18 +853,18 @@ let BCID=0;
 function barChart(cur,prev,labels,unit,plabels){
   const rid='bcr'+(++BCID);
   const W=1000,H=300,L=52,B=28,T=10,R=8;
-  const all=[...cur,...(prev||[])].filter(x=>x!=null);
-  if(!all.length)return `<div class="note">Ingen data för perioden.</div>`;
-  const max=niceMax(Math.max(...all,0.0001)),n=cur.length,bw=(W-L-R)/n,iw=Math.max(1,bw*.72);
-  const y=v=>T+(H-T-B)*(1-v/max);let g="";
-  for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,max<10?1:0)}</text>`;}
+  const all=[...cur,...(prev||[])].filter(Number.isFinite);
+  if(!all.length||!cur.length)return `<div class="note">Ingen data för perioden.</div>`;
+  const sc=signedChartScale(all),n=cur.length,bw=(W-L-R)/n,iw=Math.max(1,bw*.72);
+  const y=v=>T+(H-T-B)*(sc.max-v)/(sc.max-sc.min);let g="";
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
   cur.forEach((v,i)=>{
     const pv=prev?prev[i]:null,dd=v!=null&&pv?((v-pv)/Math.abs(pv)*100):null,dg=v!=null&&v<10?1:0;
     const txt=(labels[i]||"")+": "+(v==null?"saknar data":fmt(v,dg)+" "+unit)+(pv!=null?" · jämförelse "+(plabels&&plabels[i]?plabels[i]+": ":"")+fmt(pv,pv<10?1:0)+" "+unit+(dd!=null?" ("+(dd>0?"+":"")+fmt(dd,1)+" %)":""):"");
-    const x=L+i*bw+(bw-iw)/2,yy=v==null?y(0):y(Math.max(v,0));
-    g+=`<g class="hv" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent"/>${v==null?"":`<rect x="${x}" y="${yy}" width="${iw}" height="${Math.max(0,y(0)-yy)}" rx="2" fill="var(--cur)"/>`}</g>`;});
+    const x=L+i*bw+(bw-iw)/2,yy=Number.isFinite(v)?y(v):y(0);
+    g+=`<g class="hv" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent"/>${!Number.isFinite(v)?"":`<rect x="${x}" y="${Math.min(yy,y(0))}" width="${iw}" height="${Math.abs(y(0)-yy)}" rx="2" fill="${v<0?"var(--bad)":"var(--cur)"}"/>`}</g>`;});
   if(prev){const segs=[];let seg=[];
-    prev.forEach((v,i)=>{if(v!=null)seg.push((L+i*bw+bw/2)+","+y(Math.max(v,0)));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
+    prev.forEach((v,i)=>{if(Number.isFinite(v))seg.push((L+i*bw+bw/2)+","+y(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
     for(const s of segs)g+=s.length>1?`<polyline points="${s.join(" ")}" fill="none" stroke="var(--prev)" stroke-width="2.4" stroke-dasharray="5 4" pointer-events="none"/>`:`<circle cx="${s[0].split(",")[0]}" cy="${s[0].split(",")[1]}" r="2.5" fill="var(--prev)"/>`;}
   const step=Math.max(1,Math.ceil(n/10));
   for(let i=0;i<n;i+=step)g+=`<text x="${L+i*bw+bw/2}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
@@ -1804,6 +1809,7 @@ async function dagbokHtml(full){
 async function kortSections(R,S){
   const c=S?{S,R,u:state.unit}:await kortCtx(addDays(todayStr(),-400),R);
   await loadVars();
+  c.S.climate235=await climateDailyContext(R,"235",c.S.uppv);
   let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde. ${COST_COMPARISON_NOTE}</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
   for(const d of KORTCHARTS.map(k=>CHARTS.find(x=>x.k===k))){let b="";try{b=await d.build(c);}catch(e){b=`<div class="note err">${esc(e.message)}</div>`;}
     h+=`<div class="card chartcard" data-chart="${d.k}" tabindex="0" role="button"><h2>${d.title}</h2>${b}</div>`;}
@@ -2237,6 +2243,7 @@ async function renderEnergyCheck(){
   }
   const inRange=(r,s,e)=>s&&r.d>=s&&r.d<=e;
   const selected=rows.filter(r=>inRange(r,R.s,R.e)),prev=rows.filter(r=>inRange(r,R.ps,R.pe));
+  const dailyClimate=dailyMode?await climateDailyContext(R,prop):null;
   const sum=(rows,field)=>rows.reduce((n,r)=>n+r[field],0);
   const priced=selected.filter(r=>Number.isFinite(r.cost)),valid=selected.filter(r=>!r.bad);
   for(const r of selected){
@@ -2286,7 +2293,7 @@ async function renderEnergyCheck(){
     ${tile("Kategoriavvikelser",modern.length?modern.filter(r=>r.bad).length:"–",dailyMode?"dygn":"kvart","Negativa eller saknade delvärden")}
   </div></section>`;
   h+=`<section class="grp"><h3>Energifördelning och utetemperatur</h3><div class="card"><div class="bar"><button class="btn sm" data-act="eaSelect" data-v="all">Alla grupper</button>${is235?'<button class="btn sm" data-act="eaSelect" data-v="heat">Bara uppvärmning + temperatur</button>':""}<button class="btn sm" data-act="eaSelect" data-v="none">Inga grupper</button></div><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div>${energyAnalysisChart(series,names,colors)}</div>
-    <div class="note">${energyClimateNote(selected,prev,is235)}</div><div class="note">Streckad stapel visar ofullständigt underlag eller kategoriavvikelse. Giltiga delvärden visas ändå. Ej kategoriserad energi visas separat; saknade värden räknas inte som noll. Utetemperaturen är gemensam för 235 och 236.</div>
+    <div class="note">${dailyClimate?climateDailyHtml(dailyClimate,R,true):energyClimateNote(selected,prev,is235)}</div><div class="note">Streckad stapel visar ofullständigt underlag eller kategoriavvikelse. Giltiga delvärden visas ändå. Ej kategoriserad energi visas separat; saknade värden räknas inte som noll. Utetemperaturen är gemensam för 235 och 236.</div>
     <div class="grid" style="margin-top:12px">${(()=>{const a=eaCategorySummary(selected,keys.length);return keys.map((k,i)=>tile(names[i],fmt(a.values?.[i],2),"kWh",a.coverage[i]+" av "+selected.length+(dailyMode?" dygn":" kvart")+" med värde"+(a.partial?" · kontrollera täckning":""))).join("");})()}</div></section>`;
   h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card ea-period" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th>${names.map(n=>`<th>${esc(n)} kWh</th>`).join("")}<th>Rörlig kr</th><th>kr/kWh</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
     ${series.slice().reverse().map(p=>`<tr><td>${esc(p.label)}</td><td>${p.status}</td><td>${fmt(p.total,3)}</td>${keys.map((k,i)=>`<td>${fmt(p.categories?.[i],3)}${p.categoryCoverage?.[i]===0?"":p.partial?" *":""}</td>`).join("")}<td>${fmt(p.cost,2)}</td><td>${fmt(p.total>0&&Number.isFinite(p.cost)&&Number.isFinite(p.measured)&&Number.isFinite(p.pricedMinutes)&&Math.abs(p.measured-p.pricedMinutes)<0.1?p.cost/p.total:null,2)}</td><td>${fmt(p.measured,1)}${p.expected>0?" / "+fmt(p.expected,0):""}</td><td>${fmt(p.pricedMinutes,1)}</td></tr>`).join("")}
@@ -2305,7 +2312,7 @@ async function renderEnergyCheck(){
   const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
-  h+=energyInsightsHtml(selected,prev,is235,dailyMode);
+  h+=dailyClimate?climateDailyHtml(dailyClimate,R):energyInsightsHtml(selected,prev,is235,dailyMode);
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
@@ -2867,18 +2874,56 @@ function liveOf(k){
 }
 function dayList(T,u,s,e){const a=[];for(let d=s;d<=e;d=addDays(d,1)){const v=T[u][d];if(v!=null)a.push([d,v]);}return a;}
 function spark(arr){
-  const vals=arr.filter(x=>x!=null);if(!vals.length)return "";
-  const max=Math.max(...vals,0.0001),n=arr.length,w=200/n;
-  return `<svg viewBox="0 0 200 44" width="100%" height="44" preserveAspectRatio="none">${arr.map((v,i)=>v==null?"":`<rect x="${i*w+w*.12}" width="${w*.76}" y="${44-Math.max(1,v/max*42)}" height="${Math.max(1,v/max*42)}" fill="var(--cur)" rx="1"/>`).join("")}</svg>`;
+  const vals=arr.filter(Number.isFinite);if(!vals.length)return "";
+  const sc=signedChartScale(vals),n=arr.length,w=200/n,y=v=>2+40*(sc.max-v)/(sc.max-sc.min),zero=y(0);
+  return `<svg viewBox="0 0 200 44" width="100%" height="44" preserveAspectRatio="none"><line x1="0" x2="200" y1="${zero}" y2="${zero}" stroke="var(--line)"/>${arr.map((v,i)=>!Number.isFinite(v)?"":`<rect x="${i*w+w*.12}" width="${w*.76}" y="${Math.min(zero,y(v))}" height="${Math.abs(zero-y(v))}" fill="${v<0?"var(--bad)":"var(--cur)"}" rx="1"/>`).join("")}</svg>`;
 }
-function energyCardTempData(R){
+async function climateDailyContext(R,prop,T=null){
+  let archive={},older={},D={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[prop]||{};}catch{}
+  const start=R.ps&&R.ps<R.s?R.ps:R.s;
+  if(start<ENERGY_HISTORY_START&&!isDemo()){
+    const results=await Promise.allSettled([cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok()]);
+    if(results[0].status==="fulfilled")older=results[0].value||{};
+    if(results[1].status==="fulfilled")D=results[1].value||{};
+  }
+  const today=todayStr(), rows={};
+  const end=R.pe&&R.pe>R.e?R.pe:R.e;
+  for(let d=start;d<=end&&d<today;d=addDays(d,1)){
+    if(d<ENERGY_HISTORY_START){
+      if(prop!=="235")continue;
+      const e=D[d]?.uppv?.kwh??T?.kwh?.[d],out=older[d];
+      if(Number.isFinite(e)&&e>=0&&Number.isFinite(out))rows[d]={e,out,m:1440,legacy:true};
+      continue;
+    }
+    const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000,e=prop==="235"?a?.heat:a?.hp;
+    if(!a||!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||Math.abs(a.outMinutes-m)>0.1||!Number.isFinite(a.outSum)||prop==="236"&&a.hpMinutes!==a.minutes)continue;
+    rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false};
+  }
+  return {rows,older};
+}
+function climateDailyCompare(ctx,R,base){
+  const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy)};};
+  const current=[],previous=[],pairedCur=[],pairedPrev=[];
+  for(let i=0;i<R.len;i++){const d=addDays(R.s,i);if(d>=todayStr())continue;const a=ctx.rows[d],p=R.ps&&addDays(R.ps,i),b=p&&p<=R.pe?ctx.rows[p]:null;if(a)current.push(a);if(b)previous.push(b);if(a&&b){pairedCur.push(a);pairedPrev.push(b);}}
+  const c=summarize(current),p=summarize(previous),pc=summarize(pairedCur),pp=summarize(pairedPrev);
+  return {c,p,pc,pp,change:pc.ratio!=null&&pp.ratio>0?100*(pc.ratio/pp.ratio-1):null};
+}
+function climateDailyHtml(ctx,R,compact=false){
+  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
+  const x=climateDailyCompare(ctx,R,base),hasPair=x.pc.count>0,c=hasPair?x.pc:x.c,p=hasPair?x.pp:x.p;
+  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" matchade avslutade dygn per period":c.count+" / "+p.count+" avslutade dygn; ingen matchad procentjämförelse")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+".";
+  const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
+  if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
+  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Matchade dygn":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><div class="note">'+note+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>';
+}
+function energyCardTempData(R,ctx=null){
   let archive={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")["235"]||{}}catch{}
   const days=Array.from({length:R.len},(_,i)=>addDays(R.s,i));
-  return days.map(d=>{const r=archive[d];return r?.outMinutes>0&&Number.isFinite(r.outSum)?r.outSum/r.outMinutes:null;});
+  return days.map(d=>{const r=archive[d];return d<ENERGY_HISTORY_START?ctx?.older?.[d]??null:r?.outMinutes>0&&Number.isFinite(r.outSum)?r.outSum/r.outMinutes:null;});
 }
 function tempBucket(a,b){const out=[];for(let i=0;i<a.length;i+=b){const v=a.slice(i,i+b).filter(Number.isFinite);out.push(v.length?v.reduce((x,y)=>x+y,0)/v.length:null);}return out;}
-function heatingMiniCurve(R,b){
-  const v=tempBucket(energyCardTempData(R),b),finite=v.filter(Number.isFinite);if(!finite.length)return '<div class="note">Utetemperatur saknas för vald period.</div>';
+function heatingMiniCurve(R,b,ctx){
+  const v=tempBucket(energyCardTempData(R,ctx),b),finite=v.filter(Number.isFinite);if(!finite.length)return '<div class="note">Utetemperatur saknas för vald period.</div>';
   const lo=Math.min(...finite)-1,hi=Math.max(...finite)+1,x=i=>v.length===1?100:4+192*i/(v.length-1),y=t=>4+28*(hi-t)/(hi-lo);let g="",seg=[];
   const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="#dc5757" stroke-width="2"/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="2" fill="#dc5757"/>';seg=[];};
   v.forEach((t,i)=>{if(Number.isFinite(t))seg.push(x(i)+","+y(t));else flush();});flush();
@@ -2898,7 +2943,7 @@ function kCard(k,name,S,R,u){
   return `<div class="card kcard" data-card="${k}" tabindex="0" role="button" aria-label="${name}, visa detaljer">
     <div class="top2"><span class="nm">${ic(name)}${name}</span><span class="live">${liveOf(k)}</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${col(kr.v,"kr",pk,T.est)}${col(kw.v,"kWh",pw,false)}</div>
-    <div style="margin:4px 0 2px">${spark(sp)}${k==="uppv"?heatingMiniCurve(R,bsz):""}</div><div class="note">${esc(R.s+" – "+R.e+(R.ps?" · mot "+R.ps+" – "+R.pe:" · ingen jämförelse"))}</div>
+    <div style="margin:4px 0 2px">${spark(sp)}${k==="uppv"?heatingMiniCurve(R,bsz,S.climate235)+(S.climate235?climateDailyHtml(S.climate235,R,true):""):""}</div><div class="note">${esc(R.s+" – "+R.e+(R.ps?" · mot "+R.ps+" – "+R.pe:" · ingen jämförelse"))}</div>
     <div class="meta"><span>kr exkl. fast avgift</span>${kw.missing?`<span>Energi: ${kw.n-kw.missing}/${kw.n} dygn</span>`:""}${kr.missing?`<span>Kostnad: ${kr.n-kr.missing}/${kr.n} dygn</span>`:""}${avg?`<span>${avg}</span>`:""}${share?`<span>${share}</span>`:""}${T.est?`<span>≈ kr = kWh × timpris när den var igång</span>`:""}${eu==="kwh"&&u==="kr"?`<span>Kronor finns inte för den här källan</span>`:""}${T.calc?`<span>Beräknad fördelning, ej separat mätt${(()=>{const ks=Object.keys(T.kwh||{}).sort();return ks.length?" · historik från "+ks[0]:" · historik saknas ännu";})()}</span>`:""}</div></div>`;
 }
 /* ---- diagramdefinitioner ---- */
@@ -3054,7 +3099,7 @@ function detailExtremes(T,R){
   };
   return cards("Högsta energi","e","kWh",true)+cards("Lägsta energi","e","kWh",false)+cards("Dyraste dygn","c","kr",true)+cards("Billigaste dygn","c","kr",false)+cards("Högsta snittpris","rate","kr/kWh",true)+cards("Lägsta snittpris","rate","kr/kWh",false);
 }
-function unifiedEnergyModal(k,T,R,name,S){
+function unifiedEnergyModal(k,T,R,name,S,climate=null){
   let h=modalHead(name);
   if(!T)return h+'<div class="card">Ingen källa är angiven eller mätdata saknas.</div>';
   h+='<div class="note">'+COST_COMPARISON_NOTE+'</div>';
@@ -3070,8 +3115,9 @@ function unifiedEnergyModal(k,T,R,name,S){
     tile("Snittpris",fmt(c.rate.rate,2),"kr/kWh",c.rate.days+" matchade dygn")+
     tile("Mättäckning",c.a.n-c.a.missing+" / "+c.a.n,"dygn","Kostnad "+(c.b.n-c.b.missing)+" / "+c.b.n)+'</div>';
   if(k==="uppv"){
-    const b=R.len<=45?1:R.len<=200?7:30, energy=bucketize(dayArray(T,"kwh",R.s,R.len),b),temp=tempBucket(energyCardTempData(R),b),labels=energy.map((_,i)=>labelDate(addDays(R.s,i*b)));
-    h+='<div class="card" style="margin:14px 0"><h2>Uppvärmning och utetemperatur</h2>'+multiLine([{name:"Uppvärmning",unit:"kWh",color:"var(--cur)",vals:energy},{name:"Utetemperatur",unit:"°C",color:"#dc5757",axis:"right",vals:temp}],labels)+'<div class="note">Inverterad temperaturskala. Temperatur från registrerad myUplink-historik; saknade värden visas inte som noll.</div></div>';
+    if(climate)h+=climateDailyHtml(climate,R);
+    const b=R.len<=45?1:R.len<=200?7:30, energy=bucketize(dayArray(T,"kwh",R.s,R.len),b),temp=tempBucket(energyCardTempData(R,climate),b),labels=energy.map((_,i)=>labelDate(addDays(R.s,i*b)));
+    h+='<div class="card" style="margin:14px 0"><h2>Uppvärmning och utetemperatur</h2>'+multiLine([{name:"Uppvärmning",unit:"kWh",color:"var(--cur)",vals:energy},{name:"Utetemperatur",unit:"°C",color:"#dc5757",axis:"right",vals:temp}],labels)+'<div class="note">Inverterad temperaturskala. Temperatur från myUplink, före 5 december från äldre utegivare där den finns. Saknade värden visas inte som noll.</div></div>';
   }
   for(const u of ["kwh","kr"]){if(u==="kr"&&!Object.keys(T.kr||{}).length){h+='<div class="note">Kostnadshistorik saknas.</div>';continue;}const ch=chartBlock(name,T,R,u);h+=ch.html||ch;}
   h+='</section><section class="grp"><h3>4 · Högsta och lägsta dygn</h3><div class="grid">'+detailExtremes(T,R)+'</div><div class="note">Registrerade avslutade kalenderdygn inom vald period. Dagens ofullständiga värde är undantaget.</div></section>';
@@ -3113,7 +3159,8 @@ async function renderModal(){
   if(m.t==="card"||m.t==="daily"){
     const k=m.t==="daily"?mainKey():m.k,name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
-    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S);
+    const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k]):null;if(state.modal!==m)return;
+    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate);
     const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
   }
   const bld=async(c)=>{const R=c.R,u=c.u;let h="";
@@ -3143,7 +3190,7 @@ function chartBlock(title,T,R,u,opts={}){
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>labelDate(addDays(R.s,i*b)));
   return {cur,prv,html:`<div class="card" style="margin:14px 0"><h2>${title} ${u==="kr"?"(kr)":"(kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2>
-    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`};
+    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}<div class="note">Gemensam skala för båda perioderna. ${[...cb,...(pb||[])].some(v=>Number.isFinite(v)&&v<0)?"Negativa värden visas under noll och bör kontrolleras mot mätunderlaget. ":""}${b>1?"Staplar visar summan per intervall, inte dygnsmedel. ":""}Saknade värden visas som luckor.</div></div>`};
 }
 function presetBar(R,compare=true){
   const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
