@@ -4214,6 +4214,75 @@ function hpoHeatAssessment(rows,range,roomSeries=[]){
  return '<div class="card" style="margin-top:12px"><b>'+esc(headline)+'</b><p style="margin:6px 0">'+esc(detail)+'</p>'+(extra?'<p style="margin:6px 0">'+esc(extra)+'</p>':"")+'<div class="note">Bedömningen avser prisutfall, inte bevisad SPA-effekt. ±5 % används som orienterande bedömningsgräns. Komfort, väder och COP måste beaktas; ingen automatisk styrning.</div></div>';
 }
 
+
+/* Kostnadsutveckling över tid. Separat från prisfördel inom vald period. */
+function hpoPreviousDay(d,period){
+ if(period==="week")return addDays(d,-7);
+ if(period==="month"||period==="year"){
+  const [y,m,day]=d.split("-").map(Number),x=new Date(Date.UTC(y-(period==="year"?1:0),m-(period==="month"?2:1),day,12));
+  return x.getUTCDate()===day?x.toISOString().slice(0,10):null;
+ }
+ return addDays(d,-1);
+}
+function hpoPreviousRange(range,period,today){
+ const last=range.mode==="hour"?range.e:range.e===today?addDays(today,-1):range.e;
+ if(last<range.s)return {s:range.s,e:last,ps:null,pe:null};
+ const ds=[];for(let d=range.s;d<=last;d=addDays(d,1)){const p=hpoPreviousDay(d,period);if(p)ds.push(p);}
+ return {s:range.s,e:last,ps:ds[0]??null,pe:ds.at(-1)??null};
+}
+function hpoPeriodPairs(current,range,period,today,now,ph,hourMap,prices,history){
+ const pairs=[],window=hpoPreviousRange(range,period,today);
+ if(range.mode==="hour"){
+  const previous=hpoPreviousDay(range.s,period),start=energyDayStart(previous),end=energyDayStart(addDays(previous,1)),byHour=new Map(),seen=new Map();
+  for(let t=start;t<end;t+=3600000){const k=new Date(t).toISOString(),hh=energyLocalTime.format(t).slice(-5),a=byHour.get(hh)||[];a.push(k);byHour.set(hh,a);}
+  for(const r of current){const t=Date.parse(r.key);if(t+3600000>now)continue;const hh=energyLocalTime.format(t).slice(-5),i=seen.get(hh)||0;seen.set(hh,i+1);const pk=byHour.get(hh)?.[i];if(!pk)continue;
+   const pt=Date.parse(pk),p=hpoRow(hourMap[pk],hpoPriceAverage(prices,pt,pt+3600000),60,pk,true);pairs.push([r,p]);
+  }
+ }else{
+  for(const r of current){if(r.key>=today)continue;const d=hpoPreviousDay(r.key,period);if(!d)continue;const t=energyDayStart(d),end=energyDayStart(addDays(d,1)),expected=(end-t)/60000;if(expected!==r.expected)continue;
+   let price=hpoPriceAverage(prices,t,end);const old=history[d];if(price==null&&old&&[expected/15,expected/60].includes(old.n))price=old.avg+Number(cfg.markup??.448);
+   pairs.push([r,hpoRow(ph.days?.[d],price,expected,d,true)]);
+  }
+ }
+ return {pairs,window};
+}
+function hpoTrendData(pairs){
+ const usable=pairs.filter(([a,b])=>a.complete&&b.complete&&a.expected===b.expected&&Math.abs(a.minutes-b.minutes)<=Math.max(.2,a.expected*.02));
+ const output=[];
+ const add=(name,unit,fields,calc,digits=2,percent=true,test=()=>true)=>{
+  const selected=usable.filter(p=>p.every(r=>fields.every(k=>hpoFinite(r[k]))&&test(r)));
+  const v=selected.length?calc(selected.map(p=>p[0])):null,prev=selected.length?calc(selected.map(p=>p[1])):null;
+  const delta=hpoFinite(v)&&hpoFinite(prev)?v-prev:null,pct=percent&&hpoFinite(delta)&&prev>0?100*delta/prev:null;
+  output.push({name,unit,v,prev,delta,pct,digits,minutes:selected.reduce((n,p)=>n+Math.min(p[0].minutes,p[1].minutes),0),count:selected.length,percent});
+ };
+ const sum=k=>rr=>hpoSum(rr,k),ratio=(a,b)=>rr=>hpoRatio(hpoSum(rr,a),hpoSum(rr,b));
+ add("VP elenergi","kWh",["e"],sum("e"));
+ add("VP elkostnad","kr",["c"],sum("c"));
+ add("VP viktat elpris","kr/kWh",["e","c"],ratio("c","e"),3);
+ add("Uppvärmning elenergi","kWh",["heat"],sum("heat"));
+ add("Uppvärmning elkostnad","kr",["hc"],sum("hc"));
+ add("Uppvärmning viktat elpris","kr/kWh",["heat","hc"],ratio("hc","heat"),3);
+ add("Varmvatten elenergi","kWh",["water"],sum("water"));
+ add("Varmvatten elkostnad","kr",["wc"],sum("wc"));
+ add("Varmvatten viktat elpris","kr/kWh",["water","wc"],ratio("wc","water"),3);
+ add("Uppvärmning per graddag","kWh/GD",["heat","gd"],ratio("heat","gd"),2,true,r=>r.gd>0);
+ add("Värmekostnad per graddag","kr/GD",["hc","gd"],ratio("hc","gd"),2,true,r=>r.gd>0);
+ add("Graddagar","GD",["gd"],sum("gd"));
+ add("Utetemperatur","°C",["out"],rr=>hpoMean(rr,"out","minutes"),1,false,r=>hpoFinite(r.gd));
+ add("COP totalt","",["production","e"],ratio("production","e"),2);
+ add("Periodens snittpris","kr/kWh",["price"],rr=>hpoMean(rr,"price"),3,true,r=>r.matched);
+ return output;
+}
+function hpoTrendHtml(context,range,today){
+ const {pairs,window}=context,metrics=hpoTrendData(pairs),hours=pairs.reduce((n,p)=>n+p[0].expected,0)/60;
+ const v=(x,d,u)=>hpoFinite(x)?fmt(x,d)+(u?" "+u:""):"–";
+ const sign=(x,d,u)=>hpoFinite(x)?(x>0?"+":"")+v(x,d,u):"–";
+ const dates=(a,b)=>a?(a===b?a:a+" – "+b):"Ingen motsvarande period";
+ const tr=metrics.map(m=>'<tr><th scope="row">'+esc(m.name)+'</th><td>'+esc(v(m.v,m.digits,m.unit))+'</td><td>'+esc(v(m.prev,m.digits,m.unit))+'</td><td>'+esc(sign(m.delta,m.digits,m.unit))+'</td><td>'+esc(sign(m.pct,1,"%"))+'</td><td>'+fmt(m.minutes/60,1)+' / '+fmt(hours,1)+' h</td></tr>').join("");
+ const partial=range.mode!=="hour"&&range.e===today?" Pågående dygn utelämnas på båda sidor.":"";
+ return '<section class="grp"><h3>Kostnadsutveckling mot föregående motsvarande period</h3><div class="card hp-table-scroll"><div class="note"><b>Vald period:</b> '+esc(dates(window.s,window.e))+' · <b>Jämförelse:</b> '+esc(dates(window.ps,window.pe))+(range.mode==="hour"?" · samma avslutade lokala timmar":" · motsvarande avslutade datum")+esc(partial)+'</div><table><thead><tr><th>Nyckeltal</th><th>Vald period</th><th>Föregående</th><th>Skillnad</th><th>Förändring</th><th>Matchad mättid / möjlig</th></tr></thead><tbody>'+tr+'</tbody></table><div class="note">Skillnad = vald period minus föregående. Endast matchade intervall med minst 95 % täckning på båda sidor och likvärdig mättid. Varje rad visar sin egen gemensamma datatäckning. Saknade värden visas som streck; olika långa kalendermånader jämförs endast för gemensamma datum. Graddagskvoter är summor dividerade med summan av graddagar (17 °C). Kostnad enligt sparad rörlig prismodell, utan fasta avgifter. Positiv kostnadsförändring betyder dyrare; detta är en annan jämförelse än prisfördelen inom vald period.</div></div></section>';
+}
+
 function hpoMonthly(days){
  const m=new Map();for(const r of days){const k=r.key.slice(0,7);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}
  return [...m].map(([key,a])=>{const t=hpoTotals(a),z=a.filter(r=>r.gd>0&&hpoFinite(r.heat));return {key,expected:a.reduce((n,r)=>n+r.expected,0),minutes:t.minutes,e:t.e,c:t.c,heat:t.heat,water:t.water,hc:t.hc,wc:t.wc,unknown:t.unknown,out:hpoMean(a.filter(r=>r.minutes>0),"out","minutes"),price:hpoMean(a,"price"),hpPrice:t.vpavg,gd:hpoSum(z,"gd"),egd:t.egd,cgd:t.cgd,cop:t.cop,matched:false};});
@@ -4317,6 +4386,7 @@ async function hpOptimizationHtml(){
  h+=hpoPanel("economy","1. Ekonomi och drift",economics,hpoChart(rows,select("economy",economics),{shower:range.mode==="hour",economy:{ref:priceAvg,vp:weighted}}), "Staplarnas energi är beräknad fördelning av Shelly-el på värme och varmvatten. Ej klassificerad energi ("+fmt(total.unknown,2)+" kWh) ingår i VP-totalen men visas inte som egen serie. Snittpriser jämför endast matchat underlag; dygn med minst 95 % mättäckning.");
  const assessmentRows=range.mode==="hour"?rows:days;
  h+=hpoPeriodSummary(assessmentRows,range,total);
+ h+=hpoTrendHtml(hpoPeriodPairs(assessmentRows,range,hpoPeriod,today,now,ph,hourMap,prices,history),range,today);
  const gdDays=days;
  const gt=hpoTotals(range.mode==="hour"?rows:days),gr=rows,egd=hpoSeries(gr,"egd","kWh/graddag","kWh/GD","#4388d4",{bar:true}),cgd=hpoSeries(gr,"cgd","kr/graddag","kr/GD","#269b68",{bar:true}),gout=hpoSeries(gr,"out","Utetemperatur","°C","#dc5757",{axis:"right"});
  let degreeBody='<div class="rowN" style="--c:2">'+tile("Energi per graddag",fmt(gt.egd,2),"kWh/GD","Enbart klassificerad VP-värme")+tile("Kostnad per graddag",fmt(gt.cgd,2),"kr/GD","Enbart klassificerad VP-värme")+'</div>';
