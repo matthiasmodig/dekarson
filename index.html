@@ -4173,6 +4173,19 @@ async function hpoComfortRead(range,rows,now){
  }
  return hpoComfortMetrics(keys,logs,hpoComfortConfig,rows,range.mode);
 }
+function hpoSimulationHtml(range){
+ const sim=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),settings=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),a=sim.latest;
+ const fmtVal=(v,d=2)=>Number.isFinite(v)?fmt(v,d):"–",sign=v=>Number.isFinite(v)?(v>0?"+":"")+fmt(v,0):"–";
+ const roomName=k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k;
+ const names=keys=>(keys||[]).map(roomName).join(", ")||"Inga";
+ const mismatch=HPO_COMFORT_ORDER.filter(k=>settings.rooms?.[k]&&(settings.rooms[k].target!==hpoComfortConfig[k].target||settings.rooms[k].weight!==hpoComfortConfig[k].weight||settings.rooms[k].min!==roomTempRange(k)?.min||settings.rooms[k].max!==roomTempRange(k)?.max));
+ const notice=mismatch.length?'<div class="warn">Dashboardens lokala inställningar skiljer sig från Homey för '+esc(names(mismatch))+'. Simuleringen använder Homeys egna inställningar tills gemensam sparning har införts.</div>':"";
+ const stale=!a||!Number.isFinite(Date.parse(a.at))||Date.now()-Date.parse(a.at)>45*60000;
+ const selected=(sim.samples||[]).filter(r=>r.t>=energyDayStart(range.s)&&r.t<energyDayStart(addDays(range.e,1))).slice(-96).reverse();
+ const rows=selected.map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+fmtVal(r.deviation)+'</td><td>'+fmtVal(r.avg)+'</td><td>'+fmtVal(r.coverage,0)+' %</td><td>'+sign(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("");
+ const details=Object.entries(settings.rooms||{}).map(([k,r])=>{const t=a?.v?.[k],d=Number.isFinite(t)?t-r.target:null;return '<tr><td>'+esc(roomName(k))+'</td><td>'+fmtVal(t,1)+'</td><td>'+fmtVal(r.target,1)+'</td><td>'+fmtVal(r.min,1)+'</td><td>'+fmtVal(r.weight,0)+' %</td><td>'+fmtVal(d)+'</td><td>'+fmtVal(Number.isFinite(d)?d*r.weight/100:null)+'</td></tr>';}).join("");
+ return '<section class="grp"><h3>Komfortstyrning – simulering i Homey</h3><div class="card"><div class="note"><b>Endast simulering.</b> Homey beräknar var 15:e minut. Inga kommandon skickas till NIBE. Köket ingår med sin ordinarie vikt.</div>'+notice+(stale?'<div class="warn">Aktuell simuleringsstatus saknas eller är äldre än 45 minuter.</div>':"")+'<div class="rowN" style="--c:4">'+tile("Aktuell avvikelse",fmtVal(a?.deviation),"°C","Viktad rumstemperatur")+tile("Rullande avvikelse",fmtVal(a?.avg),"°C","Tre timmars mätunderlag")+tile("Datatäckning",fmtVal(a?.coverage,0),"%","Tillgängliga rumsvikter")+tile("Simulerad korrigering",stale?"–":sign(a?.correction),"steg","Ingen verklig ändring")+'</div><p><b>'+esc(a?.reason||"Inväntar Homey")+'</b></p><div class="note">Rum under min: '+esc(names(a?.cold))+' · saknade givare: '+esc(names(a?.missing))+' · senast: '+esc(a?.at?energyLocalTime.format(Date.parse(a.at)):"–")+'</div></div><div class="card hp-table-scroll" style="margin-top:10px"><h3>Homeys aktiva simuleringsunderlag</h3><table><thead><tr><th>Rum</th><th>Nu °C</th><th>Mål °C</th><th>Min °C</th><th>Vikt</th><th>Avvikelse °C</th><th>Bidrag vid full täckning °C</th></tr></thead><tbody>'+details+'</tbody></table><div class="note">Viktat medel normaliseras med tillgängliga vikter. En saknad givare blockerar sänkning, liksom underskriden individuell minimigräns. Minst 80 % täckning krävs för ett giltigt beslutsunderlag.</div></div><div class="card hp-table-scroll" style="margin-top:10px"><h3>Simuleringshistorik · vald period</h3><table><thead><tr><th>Tid</th><th>Avvikelse °C</th><th>3 h medel °C</th><th>Täckning</th><th>Korrigering</th><th>Motivering</th></tr></thead><tbody>'+rows+'</tbody></table><div class="note">Senaste 96 mätpunkterna inom vald period. Homey samlar högst sju dagars simuleringshistorik från starten; inga äldre värden rekonstrueras.</div></div></section>';
+}
 function hpoComfortHtml(data,rows,range,price,heat){
  const fmtUnit=(x,u,d=1)=>Number.isFinite(x)?fmt(x,d)+" "+u:"–";
  const sign=x=>Number.isFinite(x)?(x>0?"+":"")+fmt(x,2):"–";
@@ -4461,6 +4474,7 @@ async function hpOptimizationHtml(){
  h+=hpoPanel("comfort","3. Temperatur och värmebehov",comfort,comfortBody,"Samma tidsaxel. Rumstemperaturer från Homey Insights (medel av tillgängliga loggintervall). Utetemperatur från NIBE, omvänd högeraxel. Äldre timvärden kan saknas.");
  const comfortData=await hpoComfortRead(range,rows,now);
  h+=hpoComfortHtml(comfortData,rows,range,price,heat);
+ h+=hpoSimulationHtml(range);
  const bt=defs.filter(d=>d.g==="water").map(d=>get(d.k,d.n,"°C",d.c,{vals:values[d.k]||rows.map(()=>null)})),vv=[water,price,...bt];
  let vvBody=hpoChart(rows,select("water",[water,price]),{shower:range.mode==="hour"});
  const bs=select("water",bt);if(bs.length)vvBody+=hpoChart(rows,bs,{leftTemp:true,shower:range.mode==="hour"});
