@@ -32,7 +32,8 @@ run("Fixed fees removed from house and legacy other exactly once",()=>{
   assert(Math.abs(S.ovr.kr["2026-12-01"]-30.56)<1e-8);
   assert.equal(S.tibber.kr["2026-12-02"],21.47);assert.equal(S.d236.kr["2026-12-01"],76.08);
   assert.equal(fees.variableHouseDayCost("235","2026-12-01",25),null);
-  assert(html.includes('normalizeComparisonCosts(S);\n  return await buildEvSeries'));
+  assert(html.includes('normalizeComparisonCosts(S);\n  await buildEvSeries(S,minDate,safe);'));
+  assert(html.indexOf('applyCanonicalDayCategories(S,await loadDagbok())')>html.indexOf('await buildEvSeries(S,minDate,safe);'));
 });
 run("Full-month totals only; missing and partial periods excluded",()=>{
   const M={kwh:{},kr:{}};for(let d="2026-11-01";d<"2026-12-01";d=plusDays(d,1)){M.kwh[d]=10;M.kr[d]=10;}
@@ -56,3 +57,19 @@ run("Token format validation",()=>{const req=t=>({headers:{get:()=>t}});assert.e
 console.log(checks.length+" regression checks passed: "+checks.join("; "));
 
 run("Live COP uses kW to W and rejects missing or zero power",()=>{const f=new Function(cut("function hpLiveCop(","function hpModeLabel(")+"\nreturn hpLiveCop;")();assert.equal(f(4.8,1200),4);assert.equal(f(4.8,0),null);assert.equal(f(null,1200),null);});
+
+run("Canonical completed days, no double-counted conservatory and no fabricated categories",()=>{
+ const f=new Function("variableHouseDayCost","todayStr",cut("function canonicalDay235(","/* Dagbok-arket är facit")+"\nreturn {canonicalDay235,applyCanonicalDayCategories};")(fees.variableHouseDayCost,()=>"2026-12-09");
+ const row={tibber:{kwh:36.86,kr:28.05},uppv:{kwh:18.39,kr:14.15},hushall:{kwh:11.80,kr:9.15},elbil:{kwh:6.67,kr:4.75},ovrigt:{kwh:0,kr:0}};
+ assert.deepEqual(f.canonicalDay235(row,"2026-12-08").vals,[18.39,11.8,6.67,0]);
+ assert.deepEqual(f.canonicalDay235(row,"2026-12-08").costs,[14.15,9.15,4.75,0]);
+ assert.equal(f.canonicalDay235({...row,elbil:null},"2026-12-08"),null);
+ assert.equal(f.canonicalDay235({...row,ovrigt:{kwh:1,kr:0}},"2026-12-08"),null);
+ assert.equal(f.canonicalDay235({...row,elbil:{kwh:6.67,kr:null}},"2026-12-08").costs,null);
+ const S={};f.applyCanonicalDayCategories(S,{"2026-12-08":row,"2026-12-09":row});
+ assert.equal(S.uppv.kwh["2026-12-08"],18.39);assert.equal(S.uppv.kwh["2026-12-09"],undefined);
+ const evSource=cut("async function buildEvSeries(","async function loadSeries(");
+ assert(evSource.includes("seriesAdd([S.entre,S.trl,S.trm])"));assert(!evSource.includes("seriesAdd([S.entre,S.golv])"));
+ const measured={vals:[10],out:7,m:1440,om:1440};
+ assert.equal(idx([{daySource:true,measuredRow:measured,vals:[99],out:7,m:1440,om:1440}],17).energy,10);
+});
