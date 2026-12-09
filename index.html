@@ -698,6 +698,19 @@ async function loadSeriesUncached(minDate){
   normalizeComparisonCosts(S);
   await buildEvSeries(S,minDate,safe);
   try{applyCanonicalDayCategories(S,await loadDagbok());}catch(e){}
+  validateCategoryDays(S);
+  return S;
+}
+function validateCategoryDays(S){
+  const total=S.tibber?.kwh||{},today=todayStr();
+  for(const k of ["hush","uppv","elbil","ovr"]){
+    const t=S[k];if(!t)continue;
+    for(const [d,v] of Object.entries(t.kwh||{})){
+      if(d>=today||!Number.isFinite(v)||!Number.isFinite(total[d])||total[d]<0||v<=total[d]+0.03)continue;
+      (t.invalidDays??={})[d]={kwh:v,kr:t.kr?.[d],total:total[d]};
+      delete t.kwh[d];if(t.kr)delete t.kr[d];if(t.hkr)delete t.hkr[d];
+    }
+  }
   return S;
 }
 function canonicalDay235(row,day){
@@ -1809,7 +1822,7 @@ async function dagbokHtml(full){
 async function kortSections(R,S){
   const c=S?{S,R,u:state.unit}:await kortCtx(addDays(todayStr(),-400),R);
   await loadVars();
-  c.S.climate235=await climateDailyContext(R,"235",c.S.uppv);
+  c.S.climate235=await climateDailyContext(R,"235",c.S.uppv,c.S.tibber);
   let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde. ${COST_COMPARISON_NOTE}</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
   for(const d of KORTCHARTS.map(k=>CHARTS.find(x=>x.k===k))){let b="";try{b=await d.build(c);}catch(e){b=`<div class="note err">${esc(e.message)}</div>`;}
     h+=`<div class="card chartcard" data-chart="${d.k}" tabindex="0" role="button"><h2>${d.title}</h2>${b}</div>`;}
@@ -2878,31 +2891,33 @@ function spark(arr){
   const sc=signedChartScale(vals),n=arr.length,w=200/n,y=v=>2+40*(sc.max-v)/(sc.max-sc.min),zero=y(0);
   return `<svg viewBox="0 0 200 44" width="100%" height="44" preserveAspectRatio="none"><line x1="0" x2="200" y1="${zero}" y2="${zero}" stroke="var(--line)"/>${arr.map((v,i)=>!Number.isFinite(v)?"":`<rect x="${i*w+w*.12}" width="${w*.76}" y="${Math.min(zero,y(v))}" height="${Math.abs(zero-y(v))}" fill="${v<0?"var(--bad)":"var(--cur)"}" rx="1"/>`).join("")}</svg>`;
 }
-async function climateDailyContext(R,prop,T=null){
+async function climateDailyContext(R,prop,T=null,house=null){
   let archive={},older={},D={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[prop]||{};}catch{}
   const start=R.ps&&R.ps<R.s?R.ps:R.s;
-  let report=T?.kwh||{};
+  let report=T?.kwh||{},totals=house?.kwh||{};
   if(!isDemo()){
-    const results=await Promise.allSettled([start<ENERGY_HISTORY_START&&cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
+    const results=await Promise.allSettled([start<ENERGY_HISTORY_START&&cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{},prop==="235"&&!house&&cfg.ids.tibber?fetchMerged(cfg.ids.tibber,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
     if(results[0].status==="fulfilled")older=results[0].value||{};
     if(results[1].status==="fulfilled")D=results[1].value||{};
     if(results[2].status==="fulfilled"&&!T)report=results[2].value||{};
+    if(results[3].status==="fulfilled"&&!house)totals=results[3].value||{};
   }
   const today=todayStr(), rows={};
   const end=R.pe&&R.pe>R.e?R.pe:R.e;
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
+    const total=D[d]?.tibber?.kwh??totals[d],validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
     if(d<ENERGY_HISTORY_START){
       if(prop!=="235")continue;
       const e=D[d]?.uppv?.kwh??report[d],out=older[d];
-      if(Number.isFinite(e)&&e>=0&&Number.isFinite(out))rows[d]={e,out,m:1440,legacy:true};
+      if(validHeat(e)&&Number.isFinite(out))rows[d]={e,out,m:1440,legacy:true};
       continue;
     }
     const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
     if(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m||!Number.isFinite(a.outSum))continue;
     if(prop==="235"){
-      const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=Number.isFinite(daily)&&daily>=0;
+      const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=validHeat(daily);
       const e=fromDaily?daily:a.heat;
-      if(!Number.isFinite(e)||e<0||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
+      if(!validHeat(e)||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
       rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,estimated:!canonical||Math.abs(a.outMinutes-m)>0.1};
     }else{
       const e=a.hp;if(!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||a.hpMinutes!==a.minutes)continue;
@@ -2961,15 +2976,7 @@ function monthKeys(n){const t=todayStr();const y=+t.slice(0,4),m=+t.slice(5,7),a
 function monthSum(T,u,ym){const [y,m]=ym.split("-").map(Number),dim=new Date(Date.UTC(y,m,0)).getUTCDate();let v=0,n=0;for(let d=1;d<=dim;d++){const x=T[u][ym+"-"+pad(d)];if(x!=null){v+=x;n++;}}return n?v:null;}
 function cumArr(a){let c=0;return a.map(v=>{if(v==null)return c||null;c+=v;return c;});}
 function polyChart(cur,prev,labels,unit){
-  const W=1000,H=280,L=52,B=28,T=10,R=8,n=cur.length,all=[...cur,...(prev||[])].filter(x=>x!=null);
-  if(!all.length)return `<div class="note">Ingen data.</div>`;
-  const max=niceMax(Math.max(...all,0.0001)),bw=(W-L-R)/Math.max(1,n-1),y=v=>T+(H-T-B)*(1-v/max);let g="";
-  for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,max<10?1:0)}</text>`;}
-  const pts=a=>a.map((v,i)=>v==null?null:(L+i*bw)+","+y(v)).filter(Boolean).join(" ");
-  if(prev)g+=`<polyline points="${pts(prev)}" fill="none" stroke="var(--prev)" stroke-width="2.4" stroke-dasharray="5 4" pointer-events="none"/>`;
-  g+=`<polyline points="${pts(cur)}" fill="none" stroke="var(--cur)" stroke-width="3"/>`;
-  const step=Math.max(1,Math.ceil(n/10));for(let i=0;i<n;i+=step)g+=`<text x="${L+i*bw}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
+  return multiLine([{name:"Vald period",unit,color:"var(--cur)",vals:cur},...(prev?[{name:"Jämförelse",unit,color:"var(--prev)",vals:prev}]:[])],labels);
 }
 function hbars(rows,unit){
   const max=Math.max(...rows.map(r=>r.v||0),0.0001);
@@ -3119,6 +3126,8 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   h+='<div class="note">Visar identifierade mätare och fördelade laster. Delmätarna är inte nödvändigtvis en fullständig uppdelning av totalen. Summera inte huvudmätaren en gång till.</div></section>';
   h+='<section class="grp"><h3>2 · Dagens, veckans och månadens förbrukning</h3><div class="card compact-details" style="overflow:auto">'+detailPeriodTable(T)+'</div><div class="note">Månad jämförs från den första i föregående månad; övriga rader jämförs med föregående lika långa period. Om föregående månad har färre dagar visas ingen totalprocent. Dagens värde är hittills; jämförelsedygnet är avslutat. Procentsiffror visas endast när samtliga kalenderdatum har registrerade värden.</div></section>';
   const c=detailComparison(T,R.s,R.e,R.ps,R.pe);
+  const invalid=Object.entries(T.invalidDays||{}).filter(([d])=>d>=R.s&&d<=R.e||R.ps&&d>=R.ps&&d<=R.pe);
+  if(invalid.length)h+='<div class="warn">Underlag avviker: '+invalid.map(([d,v])=>esc(d)+": "+fmt(v.kwh,2)+" kWh över husets "+fmt(v.total,2)+" kWh").join(" · ")+". Uteslutet ur periodvärden och diagram; originaldata oförändrade.</div>";
   h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.s+" – "+R.e+(R.ps?" · Jämförelse "+R.ps+" – "+R.pe:""))+'</div><div class="rowN" style="--c:4">'+
     tile("Energi",fmt(c.a.v,2),"kWh",R.ps?"Jämförelse "+fmt(c.p?.v,2)+" kWh · "+c.pctK:"")+
     tile("Kostnad",fmt(c.b.v,2),"kr",R.ps?"Jämförelse "+fmt(c.q?.v,2)+" kr · "+c.pctKr:"")+
@@ -3169,7 +3178,7 @@ async function renderModal(){
   if(m.t==="card"||m.t==="daily"){
     const k=m.t==="daily"?mainKey():m.k,name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
-    const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k]):null;if(state.modal!==m)return;
+    const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber):null;if(state.modal!==m)return;
     body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate);
     const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
   }
@@ -3278,10 +3287,10 @@ window.addEventListener("resize",()=>{clearTimeout(window.__fd);window.__fd=setT
 function fillH(){const sb=window.innerWidth>900?248:0,cw=Math.max(300,window.innerWidth-sb-34),cols=Math.max(1,Math.floor((cw+12)/432)),w=(cw-12*(cols-1))/cols-34;return Math.max(260,Math.min(620,Math.round(1000*290/w)));}
 function lineChart(vals,labels,unit,color,Hh){
   const W=1000,H=Hh||260,L=52,B=28,T=10,R=8,n=vals.length;
-  const all=vals.filter(x=>x!=null);if(!all.length)return `<div class="note">Ingen data.</div>`;
-  const max=niceMax(Math.max(...all,0.0001)),bw=(W-L-R)/n,y=v=>T+(H-T-B)*(1-v/max);let g="";
-  for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,max<10?1:0)}</text>`;}
-  vals.forEach((v,i)=>{if(v==null)return;const iw=Math.max(1,bw*.7);g+=`<rect x="${L+i*bw+(bw-iw)/2}" y="${y(v)}" width="${iw}" height="${Math.max(0,y(0)-y(v))}" rx="2" fill="${color||"var(--cur)"}"><title>${labels[i]}: ${fmt(v,2)} ${unit}</title></rect>`;});
+  const all=vals.filter(Number.isFinite);if(!all.length)return `<div class="note">Ingen data.</div>`;
+  const sc=signedChartScale(all),bw=(W-L-R)/n,y=v=>T+(H-T-B)*(sc.max-v)/(sc.max-sc.min);let g="";
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
+  vals.forEach((v,i)=>{if(!Number.isFinite(v))return;const iw=Math.max(1,bw*.7);g+=`<rect x="${L+i*bw+(bw-iw)/2}" y="${Math.min(y(v),y(0))}" width="${iw}" height="${Math.abs(y(0)-y(v))}" rx="2" fill="${color||"var(--cur)"}"><title>${labels[i]}: ${fmt(v,2)} ${unit}</title></rect>`;});
   const step=Math.max(1,Math.ceil(n/12));
   for(let i=0;i<n;i+=step)g+=`<text x="${L+i*bw+bw/2}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
