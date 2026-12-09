@@ -4131,7 +4131,62 @@ function heatPump236Html(){
 /* Driftoptimering: läsning och analys, aldrig styrning av NIBE. */
 let hpoPeriod="today",hpoDate="",hpoRun=0,hpoCache=new Map();
 const HPO_ROOMS=[["allrum","Allrum","2fd0cc0a-4ecd-4d78-a663-1cacbf13e252","#269b68"],["kok","Kök","97c95291-0a6a-45eb-a7d5-39695c4fa655","#e69a40"],["sov2","Klaras rum","2c78da3a-fa5f-4cc0-b647-23731dc44ea8","#4388d4"],["sov3","Måns rum","f81e4219-88d3-43ef-83e4-33c8b0f6a111","#9367c5"],["hall","Hall","c6bdcbd0-2ddc-4fcf-a0e8-3b0b2a9f1c5e","#718096"],["sovrum","Sovrum","be8835dd-f35e-4fd9-b2bf-86a36f01455c","#1a9caa"],["matplats","Matplats","cb1b5d83-42b1-4ef0-ada4-239eaefaa56a","#ad658c"]];
-const HPO_DEFAULTS={economy:["heat","water","price","avg","vpavg"],degree:["egd","cgd","out"],comfort:["heat","out","allrum","kok","sov2","sov3"],water:["water","price","bt6","bt7"]};
+
+/* Komfortanalys: endast läsning från Homey; mål/vikter är lokala analysinställningar. */
+const HPO_COMFORT_DEFAULTS={allrum:{target:21,weight:10},hall:{target:20.3,weight:15},sovrum:{target:21.5,weight:20},sov2:{target:18,weight:15},sov3:{target:18,weight:15},matplats:{target:21,weight:10},kok:{target:21,weight:15}};
+const HPO_COMFORT_ORDER=["allrum","hall","sovrum","sov2","sov3","matplats","kok"];
+let hpoComfortConfig=(()=>{try{const saved=JSON.parse(localStorage.getItem("hpo-comfort-v1")||"{}");return Object.fromEntries(HPO_COMFORT_ORDER.map(k=>{const d=HPO_COMFORT_DEFAULTS[k],r=saved[k];return [k,{target:Number.isFinite(r?.target)&&r.target>=10&&r.target<=30?r.target:d.target,weight:Number.isFinite(r?.weight)&&r.weight>=0&&r.weight<=100?r.weight:d.weight}];}));}catch{return JSON.parse(JSON.stringify(HPO_COMFORT_DEFAULTS));}})();
+const HPO_COMFORT_TOLERANCE=.5;
+function hpoComfortMetrics(keys,logs,settings,rows,mode){
+ const roomKeys=HPO_COMFORT_ORDER,totalWeight=roomKeys.reduce((n,k)=>n+settings[k].weight,0),tol=HPO_COMFORT_TOLERANCE;
+ const perRoom=Object.fromEntries(roomKeys.map(k=>[k,{count:0,sum:0,min:null,max:null,ok:0,under:0,over:0,cold:0,hot:0}]));
+ const bins=new Map(),tot={weight:0,ok:0,under:0,over:0,cold:0,hot:0,delta:0,hours:0};
+ for(const key of keys){
+  let w=0,delta=0,cold=0,hot=0,ok=0,under=0,over=0;
+  for(const k of roomKeys){
+   const t=logs[k]?.get(key),q=settings[k],p=perRoom[k];if(!Number.isFinite(t))continue;
+   const d=t-q.target,below=Math.max(0,-d-tol),above=Math.max(0,d-tol),good=below<1e-8&&above<1e-8;
+   p.count++;p.sum+=t;p.min=p.min==null?t:Math.min(p.min,t);p.max=p.max==null?t:Math.max(p.max,t);p.ok+=good?1:0;p.under+=below>1e-8?1:0;p.over+=above>1e-8?1:0;p.cold+=below;p.hot+=above;
+   w+=q.weight;delta+=q.weight*d;cold+=q.weight*below;hot+=q.weight*above;ok+=good?q.weight:0;under+=below>1e-8?q.weight:0;over+=above>1e-8?q.weight:0;
+  }
+  tot.weight+=w;tot.ok+=ok;tot.under+=under;tot.over+=over;tot.cold+=cold;tot.hot+=hot;tot.delta+=delta;
+  if(totalWeight<=0||w<totalWeight*.8)continue;
+  tot.hours++;
+  const bkey=mode==="hour"?key:mode==="month"?hpoDay(Date.parse(key)).slice(0,7):hpoDay(Date.parse(key)),b=bins.get(bkey)||{w:0,delta:0,cold:0,hot:0,ok:0,count:0};
+  b.w+=w;b.delta+=delta;b.cold+=cold;b.hot+=hot;b.ok+=ok;b.count++;bins.set(bkey,b);
+ }
+ const series=rows.map(r=>{const b=bins.get(r.key);return {...r,comfortDeviation:b?.w>0?b.delta/b.w:null,comfortCold:b?.w>0?-b.cold/b.w:null,comfortHot:b?.w>0?b.hot/b.w:null,comfortPct:b?.w>0?100*b.ok/b.w:null};});
+ return {series,perRoom,expected:keys.length,totalWeight,coverage:keys.length&&totalWeight>0?100*tot.weight/(keys.length*totalWeight):null,comfort:tot.weight>0?100*tot.ok/tot.weight:null,under:tot.weight>0?100*tot.under/tot.weight:null,over:tot.weight>0?100*tot.over/tot.weight:null,deviation:tot.weight>0?tot.delta/tot.weight:null,coldHours:tot.weight>0&&totalWeight>0?tot.cold/totalWeight:null,hotHours:tot.weight>0&&totalWeight>0?tot.hot/totalWeight:null,qualifiedHours:tot.hours};
+}
+async function hpoComfortRead(range,rows,now){
+ const start=energyDayStart(range.s),end=Math.min(energyDayStart(addDays(range.e,1)),Math.floor(now/3600000)*3600000),keys=[];
+ for(let t=start;t<end;t+=3600000)keys.push(new Date(t).toISOString());
+ const logs={};
+ if(!isDemo()&&end>Math.max(start,now-7*86400000)){
+  await Promise.all(HPO_ROOMS.map(async ([k,n,id])=>{
+   const raw=await hpoCached("sensor:"+id+":measure_temperature:last7Days",()=>logEntries(id,"measure_temperature","last7Days"))||[],map=new Map();
+   for(const e of raw){const t=Date.parse(e.t);if(!Number.isFinite(t)||!Number.isFinite(e.v)||t<start||t>=end||t%3600000!==0)continue;map.set(new Date(t).toISOString(),e.v);}
+   logs[k]=map;
+  }));
+ }
+ return hpoComfortMetrics(keys,logs,hpoComfortConfig,rows,range.mode);
+}
+function hpoComfortHtml(data,rows,range,price,heat){
+ const fmtUnit=(x,u,d=1)=>Number.isFinite(x)?fmt(x,d)+" "+u:"–";
+ const sign=x=>Number.isFinite(x)?(x>0?"+":"")+fmt(x,2):"–";
+ const settings=HPO_COMFORT_ORDER.map(k=>{const q=hpoComfortConfig[k],p=data.perRoom[k],room=HPO_ROOMS.find(r=>r[0]===k);
+  return '<tr><th scope="row">'+esc(room[1])+'</th><td><input aria-label="'+esc(room[1]+" måltemperatur")+'" data-hpo-target="'+k+'" type="number" step="0.1" min="10" max="30" value="'+q.target+'" style="width:76px"> °C</td><td><input aria-label="'+esc(room[1]+" vikt")+'" data-hpo-weight="'+k+'" type="number" step="1" min="0" max="100" value="'+q.weight+'" style="width:66px"> %</td><td>'+fmtUnit(p.count?p.sum/p.count:null,"°C")+'</td><td>'+fmtUnit(p.min,"°C")+' / '+fmtUnit(p.max,"°C")+'</td><td>'+fmtUnit(p.count?100*p.ok/p.count:null,"%")+'</td><td>'+fmtUnit(p.count?p.under:null,"h",0)+'</td><td>'+fmtUnit(p.count?p.over:null,"h",0)+'</td><td>'+fmtUnit(p.count?p.cold:null,"°Ch",2)+'</td><td>'+fmtUnit(p.count?p.hot:null,"°Ch",2)+'</td><td>'+p.count+' / '+data.expected+' h</td></tr>';
+ }).join("");
+ const model=[hpoSeries(data.series,"comfortDeviation","Viktad avvikelse från mål","°C","#269b68"),hpoSeries(data.series,"comfortCold","Underskott utanför komfortband","°C","#4388d4"),hpoSeries(data.series,"comfortHot","Överskott utanför komfortband","°C","#e69a40"),price];
+ const heating=[heat,price];
+ const sel=a=>a.filter(x=>hpoSelection.comfortModel.includes(x.key));
+ const warning=data.totalWeight!==100?'<div class="warn">Vikterna summerar till '+fmt(data.totalWeight,0)+' %. De normaliseras relativt varandra i analysen; 100 % rekommenderas.</div>':"";
+ const grade=data.coverage==null?"Ingen mätdata":data.coverage<80?"Begränsat underlag":data.comfort>=90?"Hög komfortgrad":"Temperaturavvikelser behöver följas upp";
+ const summary='<div class="rowN" style="--c:4">'+tile("Komfortgrad",fmt(data.comfort,1),"%","Viktad andel observerad rumstid inom mål ±0,5 °C")+tile("Viktad avvikelse",sign(data.deviation),"°C","Positivt = varmare än mål")+tile("Undertemperatur",fmt(data.coldHours,2),"°Ch","Viktade gradtimmar utanför komfortband")+tile("Övertemperatur",fmt(data.hotHours,2),"°Ch","Viktade gradtimmar utanför komfortband")+'</div><div class="note"><b>'+esc(grade)+'</b> · Datatäckning '+fmt(data.coverage,1)+' % · '+data.qualifiedHours+' av '+data.expected+' avslutade timmar med minst 80 % av rumsvikterna. Under målband '+fmt(data.under,1)+' %, över målband '+fmt(data.over,1)+' % av observerad viktad rumstid.</div>';
+ return '<section class="grp"><h3>4. Komfort och prisoptimering</h3><div class="card">'+summary+warning+hpoControls("comfortModel",[...model,heat])+hpoChart(data.series,sel(model),{})+(hpoSelection.comfortModel.includes("heat")?hpoChart(rows,sel(heating),{}):"")+'<div class="note">Samma tidsaxel som övriga diagram. Komfortanalysen visar endast avslutade timmedelvärden från Homey Insights (rullande sju dagar). Vecka, månad och år grupperar till samma upplösning som vald period; äldre timmar saknas och räknas inte som komfort. Kall- och varmavvikelser hålls separata så att varma rum inte döljer kalla. Grad­timmar avser avvikelse utanför mål ±0,5 °C, inte byggnadens graddagar. Positiv prisfördel är inte bevis för optimal komfort.</div></div><div class="card hp-table-scroll" style="margin-top:12px"><h3>Måltemperaturer, rumsvikter och komfortutfall</h3><div class="note">Endast lokala analysinställningar i denna webbläsare. Ingen skrivning till Homey, termostater eller NIBE. Ändringar räknar om hela valda perioden med de nya målen.</div><table><thead><tr><th>Rum</th><th>Mål</th><th>Vikt</th><th>Medel</th><th>Min / max</th><th>Inom målband</th><th>För kallt</th><th>För varmt</th><th>Under °Ch</th><th>Över °Ch</th><th>Timdata</th></tr></thead><tbody>'+settings+'</tbody></table><div class="bar" style="margin-top:8px"><button class="btn sm" id="hpoComfortSave">Spara analysinställningar</button><button class="btn sm" id="hpoComfortReset">Återställ mål och vikter</button><span id="hpoComfortMessage" class="note">Total vikt: '+fmt(data.totalWeight,0)+' %</span></div></div></section>';
+}
+
+const HPO_DEFAULTS={comfortModel:["comfortDeviation","comfortCold","comfortHot","price","heat"],economy:["heat","water","price","avg","vpavg"],degree:["egd","cgd","out"],comfort:["heat","out","allrum","kok","sov2","sov3"],water:["water","price","bt6","bt7"]};
 let hpoSelection=(()=>{try{const a=JSON.parse(localStorage.getItem("hpo-series-v1")||"{}");return Object.fromEntries(Object.entries(HPO_DEFAULTS).map(([k,v])=>[k,Array.isArray(a[k])?a[k]:v.slice()]));}catch{return JSON.parse(JSON.stringify(HPO_DEFAULTS));}})();
 const hpoFinite=x=>Number.isFinite(x);
 const hpoSum=(a,k)=>a.length&&a.every(r=>hpoFinite(r[k]))?a.reduce((n,r)=>n+r[k],0):null;
@@ -4402,10 +4457,12 @@ async function hpOptimizationHtml(){
  let comfortBody="";if(hpoSelection.comfort.includes("heat"))comfortBody+=hpoChart(rows,[heat,...(hpoSelection.comfort.includes("out")?[out]:[])],{rightTemp:true,invert:true});
  const rc=select("comfort",rooms);if(rc.length||(!hpoSelection.comfort.includes("heat")&&hpoSelection.comfort.includes("out")))comfortBody+=hpoChart(rows,[...rc,...(hpoSelection.comfort.includes("out")?[rc.length?out:{...out,axis:"left"}]:[])],{leftTemp:true,rightTemp:true,invert:true});
  h+=hpoPanel("comfort","3. Temperatur och värmebehov",comfort,comfortBody,"Samma tidsaxel. Rumstemperaturer från Homey Insights (medel av tillgängliga loggintervall). Utetemperatur från NIBE, omvänd högeraxel. Äldre timvärden kan saknas.");
+ const comfortData=await hpoComfortRead(range,rows,now);
+ h+=hpoComfortHtml(comfortData,rows,range,price,heat);
  const bt=defs.filter(d=>d.g==="water").map(d=>get(d.k,d.n,"°C",d.c,{vals:values[d.k]||rows.map(()=>null)})),vv=[water,price,...bt];
  let vvBody=hpoChart(rows,select("water",[water,price]),{shower:range.mode==="hour"});
  const bs=select("water",bt);if(bs.length)vvBody+=hpoChart(rows,bs,{leftTemp:true,shower:range.mode==="hour"});
- h+=hpoPanel("water","4. Varmvattenoptimering",vv,vvBody,"Grönt markerar normalt duschbehov kl. 20–23 i dygnsvyn. BT6/BT7 visar temperaturreserv, inte exakt tillgänglig vattenvolym. Laddning före kvällen kan vara fördelaktig; återladdning efter dusch är inte automatiskt en avvikelse.");
+ h+=hpoPanel("water","5. Varmvattenoptimering",vv,vvBody,"Grönt markerar normalt duschbehov kl. 20–23 i dygnsvyn. BT6/BT7 visar temperaturreserv, inte exakt tillgänglig vattenvolym. Laddning före kvällen kan vara fördelaktig; återladdning efter dusch är inte automatiskt en avvikelse.");
  const sign=x=>hpoFinite(x)?(x>0?"+":"")+fmt(x,1)+" %":"saknar jämförbart underlag";
  h+='<section class="grp"><h3>Bedömning av uppvärmningens prisoptimering</h3>'+hpoHeatAssessment(assessmentRows,range,rooms)+'<div class="note">Varmvatten: prisfördel '+sign(total.waterAdv)+'. Period-COP '+fmt(total.cop,2)+' · endast intervall med registrerad produktion.</div></section>';
  h+='<section class="grp"><h3>Dygnshistorik</h3><div class="card hp-table-scroll"><table><thead><tr><th>Dygn</th><th>Värme kWh</th><th>VV kWh</th><th>VP kr</th><th>Elpris</th><th>VP kr/kWh</th><th>kWh/GD</th><th>kr/GD</th><th>Ute °C</th><th>Datatäckning</th></tr></thead><tbody>'+[...gdDays].reverse().map(r=>'<tr><td><button class="btn sm" data-hpo-day="'+r.key+'">'+r.key+'</button></td>'+[r.heat,r.water,r.c,r.price,r.hpPrice,r.egd,r.cgd,r.out].map((v,i)=>'<td>'+fmt(v,i===3||i===4?3:2)+'</td>').join("")+'<td>'+fmt(r.minutes/r.expected*100,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Luckor visas som –. Historik från befintligt Homey-arkiv; längre perioder fylls inte med påhittade värden.</div></section>';
@@ -4413,6 +4470,9 @@ async function hpOptimizationHtml(){
 }
 function hpoBind(el){
  const refresh=()=>renderDriftOptimization();
+ const save=el.querySelector("#hpoComfortSave"),resetComfort=el.querySelector("#hpoComfortReset");
+ if(save)save.onclick=()=>{const next={};for(const k of HPO_COMFORT_ORDER){const t=el.querySelector('[data-hpo-target="'+k+'"]'),w=el.querySelector('[data-hpo-weight="'+k+'"]');const target=t.valueAsNumber,weight=w.valueAsNumber;if(!Number.isFinite(target)||target<10||target>30||!Number.isFinite(weight)||weight<0||weight>100){el.querySelector("#hpoComfortMessage").textContent="Ange giltig måltemperatur (10–30 °C) och vikt (0–100 %).";return;}next[k]={target,weight};}if(!Object.values(next).some(x=>x.weight>0)){el.querySelector("#hpoComfortMessage").textContent="Minst ett rum måste ha en positiv vikt.";return;}hpoComfortConfig=next;try{localStorage.setItem("hpo-comfort-v1",JSON.stringify(next));}catch{}refresh();};
+ if(resetComfort)resetComfort.onclick=()=>{hpoComfortConfig=JSON.parse(JSON.stringify(HPO_COMFORT_DEFAULTS));try{localStorage.removeItem("hpo-comfort-v1");}catch{}refresh();};
  el.querySelectorAll("[data-hpo-period]").forEach(b=>b.onclick=()=>{hpoPeriod=b.dataset.hpoPeriod;hpoDate="";refresh();});
  el.querySelectorAll("[data-hpo-day]").forEach(b=>b.onclick=()=>{hpoPeriod="date";hpoDate=b.dataset.hpoDay;refresh();});
  const d=el.querySelector("#hpoDate");if(d)d.onchange=()=>{hpoDate=d.value;if(["today","yesterday","date"].includes(hpoPeriod))hpoPeriod="date";refresh();};
