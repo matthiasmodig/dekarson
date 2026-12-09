@@ -1768,9 +1768,9 @@ async function dagbokHtml(full){
   /* stapeldiagram, äldst till vänster, dyraste dygnet markerat */
   const rev=days.slice().reverse(),bw=100/rev.length,mxB=Math.max(1,...rev.map(d=>val(d,mk,"kwh")||0));
   const chart=`<div style="display:flex;align-items:flex-end;gap:2px;height:96px;margin:4px 0 2px">${rev.map(d=>{const v=val(d,mk,"kwh")||0,r=val(d,mk,"kr");return `<div title="${wd(d)} ${d}: ${fmt(v,1)} kWh${r!=null?" · "+fmt(r,0)+" kr":""}" style="flex:1;height:${Math.max(3,v/mxB*100)}%;border-radius:3px 3px 0 0;background:${d===days[hi]?"var(--bad)":"var(--cur,#3b82f6)"};opacity:${d===days[hi]?1:.8}"></div>`;}).join("")}</div><div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)"><span>${rev[0].slice(5)}</span><span>${rev[rev.length-1].slice(5)}</span></div>`;
-  const CL={hushall:"#3b82f6",uppv:"#f59e0b",ovrigt:"#94a3b8"};
+  const CL={hushall:"#3b82f6",uppv:"#f59e0b",elbil:"#269b68",ovrigt:"#94a3b8"};
   const split=d=>{const t=val(d,"tibber","kwh");if(!is235||!t)return "";const p=k=>Math.max(0,(val(d,k,"kwh")||0)/t*100);
-    return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:120px" title="Hushåll ${fmt(p("hushall"),0)} % · Uppvärmning ${fmt(p("uppv"),0)} % · Övrigt ${fmt(p("ovrigt"),0)} %">${["hushall","uppv","ovrigt"].map(k=>`<i style="width:${p(k)}%;background:${CL[k]}"></i>`).join("")}</div>`;};
+    return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:120px" title="Hushåll ${fmt(p("hushall"),0)} % · Uppvärmning ${fmt(p("uppv"),0)} % · ELBIL ${fmt(p("elbil"),0)} % · Övrigt ${fmt(p("ovrigt"),0)} %">${["hushall","uppv","elbil","ovrigt"].map(k=>`<i style="width:${p(k)}%;background:${CL[k]}"></i>`).join("")}</div>`;};
   const rows=days.map(d=>{const v=val(d,mk,"kwh"),r=val(d,mk,"kr"),vp=is235?val(d,"vp","kwh"):null,we=["lör","sön"].includes(wd(d));
     return `<tr><td style="white-space:nowrap"><b>${d.slice(8)}</b> <span style="color:var(--mut)">${wd(d)} ${["jan","feb","mar","apr","maj","jun","jul","aug","sep","okt","nov","dec"][+d.slice(5,7)-1]}</span>${we?` <span class="pill">helg</span>`:""}</td>
       <td style="min-width:150px"><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:5px;background:var(--soft);overflow:hidden"><div style="width:${(v||0)/mxK*100}%;height:100%;background:${d===days[hi]?"var(--bad)":"var(--cur,#3b82f6)"}"></div></div><b style="width:62px;text-align:right">${v!=null?fmt(v,1)+" kWh":"–"}</b></div></td>
@@ -2099,7 +2099,7 @@ function eaChartSelection(p,chosen,count){
 }
 
 function energyClimateIndex(rows,base){
-  const valid=rows.filter(r=>!r.bad&&!r.legacy&&!r.daySource&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
+  const valid=rows.map(r=>r.daySource?r.measuredRow:r).filter(r=>r&&!r.bad&&!r.legacy&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
   const energy=valid.reduce((a,r)=>a+r.vals[0],0),minutes=valid.reduce((a,r)=>a+r.m,0);
   const degrees=valid.reduce((a,r)=>a+Math.max(0,base-r.out)*r.m/1440,0);
   return {energy:valid.length?energy:null,minutes,degrees:valid.length?degrees:null,ratio:degrees>0?energy/degrees:null,count:valid.length};
@@ -2183,9 +2183,10 @@ async function renderEnergyCheck(){
         const total=is235?day.tibber?.kwh:day.d236?.kwh;
         if(!finiteEnergy(total))continue;
         const cost=is235?variableHouseDayCost("235",d,day.tibber?.kr):day.d236?.kr;
-        const vals=is235?(c?.vals??[null,null,null,null]):old&&old.m>0&&Math.abs(old.m-(energyDayStart(addDays(d,1))-energyDayStart(d))/60000)<0.1&&Math.abs(old.e-total)<=0.1&&finiteEnergy(old.vals?.[0])&&old.vals[0]<=total?[old.vals[0],total-old.vals[0]]:[null,null];
-        const categoryCost=is235&&c?.costs?Object.fromEntries(keys.map((k,i)=>[k,c.costs[i]])):{};
-        const updated={...(old||{d,t:d,m:0,pm:0,om:0,tm:0}),e:total,cost:Number.isFinite(cost)?cost:null,vals,bad:!validCategories(vals),categoryCost,daySource:true};
+        const oldComplete=old&&old.m>0&&Math.abs(old.m-(energyDayStart(addDays(d,1))-energyDayStart(d))/60000)<0.1&&Math.abs(old.e-total)<=0.1&&!old.bad;
+        const vals=is235?(c?.vals??(d<"2026-12-05"&&oldComplete&&Math.abs(old.vals.reduce((a,b)=>a+b,0)-total)<=0.03?old.vals:[null,null,null,null])):oldComplete&&finiteEnergy(old.vals?.[0])&&old.vals[0]<=total?[old.vals[0],total-old.vals[0]]:[null,null];
+        const categoryCost=is235&&c?.costs?Object.fromEntries(keys.map((k,i)=>[k,c.costs[i]])):!is235&&oldComplete&&Number.isFinite(old.categoryCost?.hp)&&Number.isFinite(cost)&&old.categoryCost.hp<=cost&&Math.abs(old.cost-cost)<=0.1?{hp:old.categoryCost.hp,rest:cost-old.categoryCost.hp}:{};
+        const updated={...(old||{d,t:d,m:0,pm:0,om:0,tm:0}),e:total,cost:Number.isFinite(cost)?cost:null,vals,bad:!validCategories(vals),categoryCost,daySource:true,measuredRow:old??null};
         if(old)rows[rows.indexOf(old)]=updated;else rows.push(updated);
       }
     }catch(e){/* mätt arkiv förblir tillgängligt */}
@@ -2222,7 +2223,7 @@ async function renderEnergyCheck(){
     periods.get(energyPeriodKey(resolution,r.t,r.d))?.rows.push(r);
   }
   const categoryCost=(r,i)=>{
-    if(r.daySource){const v=is235?r.categoryCost[keys[i]]:null;return !r.bad&&Number.isFinite(v)?v:null;}
+    if(r.daySource){const v=r.categoryCost[keys[i]];return !r.bad&&Number.isFinite(v)?v:null;}
     if(r.bad||Math.abs(r.pm-r.m)>0.001||!Number.isFinite(r.cost))return null;
     const value=!dailyMode?r.vals[i]*r.rate:is235?r.categoryCost[keys[i]]:i===0?r.categoryCost.hp:r.cost-r.categoryCost.hp;
     return Number.isFinite(value)?value:null;
