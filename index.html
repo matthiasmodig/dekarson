@@ -652,9 +652,9 @@ async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
 let seriesShared=null;
 async function loadSeries(minDate){
   const key=minDate.slice(0,4), cache=state.cache, day=todayStr(), config=cfg, now=Date.now();
-  if(seriesShared&&seriesShared.cache===cache&&seriesShared.config===config&&seriesShared.day===day&&seriesShared.key<=key&&now-seriesShared.t<30000)return seriesShared.promise;
+  if(seriesShared&&seriesShared.cache===cache&&seriesShared.config===config&&seriesShared.day===day&&seriesShared.key<=key&&(!seriesShared.done||now-seriesShared.t<30000))return seriesShared.promise;
   const rec={key,cache,config,day,t:now};
-  rec.promise=loadSeriesUncached(minDate).then(v=>{rec.t=Date.now();return v;},e=>{if(seriesShared===rec)seriesShared=null;throw e;});
+  rec.promise=loadSeriesUncached(minDate).then(v=>{rec.t=Date.now();rec.done=true;return v;},e=>{if(seriesShared===rec)seriesShared=null;throw e;});
   seriesShared=rec;return rec.promise;
 }
 async function loadSeriesUncached(minDate){
@@ -2349,7 +2349,7 @@ async function renderEnergi(){
   if(state.energiView==="detalj"){await renderDetalj();return;}
   if(state.energiView==="jamfor"){await renderCompare();return;}
   const R=calcRange(),minDate=R.ps&&R.ps<R.s?R.ps:R.s;
-  let S=null,serr=null;try{const historyStart=addDays(todayStr(),-400);S=await loadSeries(state.prop==="235"&&historyStart<minDate?historyStart:minDate);}catch(e){serr=e.message;}
+  let S=null,serr=null;try{await loadVars();const historyStart=addDays(todayStr(),-400);S=await loadSeries(state.prop==="235"&&historyStart<minDate?historyStart:minDate);}catch(e){serr=e.message;}
   const u=state.unit,un=unitName(u);
   const is235=state.prop==="235",T=S?(is235?S.tibber:S.d236):null;
   const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
@@ -3078,11 +3078,11 @@ function unifiedEnergyModal(k,T,R,name,S){
   if(T.calc)h+='<div class="note">Beräknad fördelning: när traktorns motorvärmare är på räknas upp till 15 W som laddning och resten som motorvärmare. Annars räknas allt som laddning.</div>';
   if(T.est)h+='<div class="note">Kostnader kan vara uppskattade från timpris eller dygnssnitt. Saknade priser visas inte som noll.</div>';
   if(k==="elbil")h+='<section class="grp"><h3>Elbilar separat</h3><div class="grid">'+[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+teslaOldTile()+'</div></section>';
+  const mk=monthKeys(12);
+  if(k==="tibber"||k==="d236")h+=fullMonthReportsHtml(T,mk,k==="tibber"?"235":"236");
   const days=[];for(let d=R.s;d<=R.e;d=addDays(d,1))days.push(d);
   h+='<details class="det"><summary>5 · Visa dygnstabell</summary><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Dygn","kWh","kr","kr/kWh"],body:days.reverse().map(d=>{const a=T.kwh?.[d],b=T.kr?.[d];return [d,fmt(a,2),fmt(b,2),fmt(a>0&&Number.isFinite(b)?b/a:null,2)]})})+'</div></details>';
-  const mk=monthKeys(12);
   h+='<section class="grp"><h3>6 · Månadshistorik – senaste 12 månaderna</h3><div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Månad","kWh","kr","Förra året kWh","Förra året kr"],body:mk.map(x=>[x,fmt(monthSum(T,"kwh",x),1),fmt(monthSum(T,"kr",x),2),fmt(monthSum(T,"kwh",(+x.slice(0,4)-1)+x.slice(4)),1),fmt(monthSum(T,"kr",(+x.slice(0,4)-1)+x.slice(4)),2)])})+'</div><div class="note">Rullande 12 kalendermånader inklusive innevarande månad, oberoende av vald period. Pågående månad och historiska luckor kan göra jämförelsen ofullständig.</div></section>';
-  if(k==="tibber"||k==="d236")h+=fullMonthReportsHtml(T,mk,k==="tibber"?"235":"236");
   return h;
 }
 
@@ -3327,6 +3327,7 @@ function airHeatPumpDeviceCard(d){
   return '<div class="card tile"><div class="l">'+ic("Värmepump")+'Luftvärmepump</div><div class="v">'+fmt(w,0)+' <small>W</small></div><div class="s">'+esc(status)+' · '+fmt(e,3)+' kWh totalt</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:12px"><button type="button" class="btn '+(on===false?'pri':'')+'" style="display:block;width:100%;min-height:44px;font-weight:700;font-size:15px;visibility:visible" data-act="tglc" data-dev="'+esc(d.id)+'" data-nm="Luftvärmepump Dekarsön 236 – strömförsörjning" '+(can?"":"disabled")+'>'+(on===true?'Stäng av luftvärmepump':on===false?'Starta luftvärmepump':'Styrning ej tillgänglig')+'</button><button type="button" class="btn sm" style="display:block;width:100%" data-onoff="'+esc(d.id)+'">Visa statistik</button></div><div class="note">Av/på styr Shelly-uttaget, inte pumpens interna driftläge.</div></div>';
 }
 function devCard(d){
+  if(state.prop==="235"&&/^garage$/i.test(zoneName(d))&&/^garageport\s+(enkel|dubbel)/i.test(devName(d))){const p=gPortList().find(x=>x.d.id===d.id);if(p)return garageDeviceTile(p);}
   if(d.id===cfg.ids.vp236)return airHeatPumpDeviceCard(d);
   const c=d.capabilitiesObj,on=!!(c.onoff&&c.onoff.value);
   const pw=d.available!==false&&c.measure_power&&c.measure_power.value!=null?fmt(c.measure_power.value,0)+" W":"";
@@ -3466,6 +3467,7 @@ function husCeil(r){const rk=d=>{const n=devName(d);return /v(ä|a)nster/i.test(
 function gPortList(){
   const find=re=>Object.values(state.devices).find(d=>re.test(devName(d)));
   return [["enkel","Port enkel"],["dubbel","Port dubbel"]].map(([k,l])=>{const d=find(new RegExp("^garageport\\s+"+k,"i")),sn=find(new RegExp("^portsensor\\s+"+k,"i")),open=sn?capVal(sn,"alarm_contact"):null;return d?{k,l,d,sn,open}:null;}).filter(Boolean);}
+function garageDeviceTile(p){const st=p.open===true?"Öppen":p.open===false?"Stängd":"Okänd",c=p.open===true?"var(--bad)":p.open===false?"var(--good)":"var(--mut)";return `<div class="card tile" data-gport="${esc(p.d.id)}" data-nm="${esc("Garageport "+p.k)}" tabindex="0" role="button" title="Visa när porten aktiverats" style="cursor:pointer"><div class="l"><span class="dot" style="background:${c}"></span> ${ic("Garageport")}Garageport ${p.k}<button class="btn sm" data-act="garageport" data-dev="${esc(p.d.id)}" data-nm="${esc("Garageport "+p.k)}" style="float:right;padding:0 8px;min-height:24px;font-size:12px">Aktivera</button></div><div class="v" style="color:${c}">${st}</div><div class="s">Klicka för aktiveringshistorik</div></div>`;}
 function husPorts(r){return r.id==="garage"?gPortList():[];}
 function husPortG(r,mode,H){
   const ps=husPorts(r);let g="";
