@@ -626,8 +626,8 @@ async function buildEvSeries(S,minDate,safe){const phases=evDevices("tesla");
   try{const D=await loadDagbok();for(const d of Object.keys(D||{})){if(d<"2026-12-05"||d>=todayStr())continue;for(const k of ["tesla","zoe","trl","trm","golv","entre"]){const v=D[d][k];if(!Number.isFinite(v?.kwh))continue;const x=S[k]||(S[k]={kwh:{},kr:{}});x.kwh[d]=v.kwh;if(Number.isFinite(v.kr))x.kr[d]=v.kr;}}}catch(e){}
   S.elbil=seriesAdd([S.tesla,S.zoe]);
   /* Traktor är del av Övrigt och får inte adderas separat i huvudsummeringen. */
-  const baseOvr=seriesAdd([S.entre,S.golv]);
-  const newOvr=seriesAdd([baseOvr,S.trl,S.trm]);
+  // Uterum ingår redan i uppvärmning. Övrigt = entréplatta + traktor.
+  const newOvr=seriesAdd([S.entre,S.trl,S.trm]);
   const cutoff="2026-12-05",oldOvr=S.ovr,oldHush=S.hush;
   const legacy=(x)=>({kwh:Object.fromEntries(Object.entries(x?.kwh||{}).filter(([d])=>d<cutoff)),kr:Object.fromEntries(Object.entries(x?.kr||{}).filter(([d])=>d<cutoff))});
   S.ovr={...legacy(oldOvr),comp:true,est:true};
@@ -681,7 +681,29 @@ async function loadSeries(minDate){
   addEstKr(S);buildOvr(S);
   try{applyDagbok(S,await loadDagbok());}catch(e){}
   normalizeComparisonCosts(S);
-  return await buildEvSeries(S,minDate,safe);
+  await buildEvSeries(S,minDate,safe);
+  try{applyCanonicalDayCategories(S,await loadDagbok());}catch(e){}
+  return S;
+}
+function canonicalDay235(row,day){
+  if(day<"2026-12-05"||!row)return null;
+  const fields=["uppv","hushall","elbil","ovrigt"],vals=fields.map(k=>row[k]?.kwh),total=row.tibber?.kwh;
+  if(!Number.isFinite(total)||total<0||!vals.every(v=>Number.isFinite(v)&&v>=0)||Math.abs(vals.reduce((a,b)=>a+b,0)-total)>0.03)return null;
+  const cost=variableHouseDayCost("235",day,row.tibber?.kr),costs=fields.map(k=>row[k]?.kr);
+  const costOK=Number.isFinite(cost)&&costs.every(Number.isFinite)&&Math.abs(costs.reduce((a,b)=>a+b,0)-cost)<=0.04;
+  return {total,vals,cost,costs:costOK?costs:null};
+}
+function applyCanonicalDayCategories(S,D){
+  for(const [d,row] of Object.entries(D||{})){
+    if(d>=todayStr())continue;
+    const c=canonicalDay235(row,d);if(!c)continue;
+    for(const [i,k] of ["uppv","hush","elbil","ovr"].entries()){
+      const x=S[k]||(S[k]={kwh:{},kr:{}});
+      x.kwh[d]=c.vals[i];(x.fromDagbok=x.fromDagbok||{})[d]=true;
+      if(c.costs){x.kr[d]=c.costs[i];if(x.hkr)delete x.hkr[d];}
+    }
+  }
+  return S;
 }
 /* Dagbok-arket är facit för avslutade dygn: där en rad finns ersätter den Homeys dygnsvärden (rättar mätarhopp och luckor). Dagens dygn kommer alltid från Homey. */
 const DAGBOK_MAP=[["tibber","tibber"],["hushall","hush"],["uppv","uppv"],["vp","vp"],["ovrigt","ovr"],["d236","d236"]];
@@ -1746,9 +1768,9 @@ async function dagbokHtml(full){
   /* stapeldiagram, äldst till vänster, dyraste dygnet markerat */
   const rev=days.slice().reverse(),bw=100/rev.length,mxB=Math.max(1,...rev.map(d=>val(d,mk,"kwh")||0));
   const chart=`<div style="display:flex;align-items:flex-end;gap:2px;height:96px;margin:4px 0 2px">${rev.map(d=>{const v=val(d,mk,"kwh")||0,r=val(d,mk,"kr");return `<div title="${wd(d)} ${d}: ${fmt(v,1)} kWh${r!=null?" · "+fmt(r,0)+" kr":""}" style="flex:1;height:${Math.max(3,v/mxB*100)}%;border-radius:3px 3px 0 0;background:${d===days[hi]?"var(--bad)":"var(--cur,#3b82f6)"};opacity:${d===days[hi]?1:.8}"></div>`;}).join("")}</div><div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)"><span>${rev[0].slice(5)}</span><span>${rev[rev.length-1].slice(5)}</span></div>`;
-  const CL={hushall:"#3b82f6",uppv:"#f59e0b",ovrigt:"#94a3b8"};
+  const CL={hushall:"#3b82f6",uppv:"#f59e0b",elbil:"#269b68",ovrigt:"#94a3b8"};
   const split=d=>{const t=val(d,"tibber","kwh");if(!is235||!t)return "";const p=k=>Math.max(0,(val(d,k,"kwh")||0)/t*100);
-    return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:120px" title="Hushåll ${fmt(p("hushall"),0)} % · Uppvärmning ${fmt(p("uppv"),0)} % · Övrigt ${fmt(p("ovrigt"),0)} %">${["hushall","uppv","ovrigt"].map(k=>`<i style="width:${p(k)}%;background:${CL[k]}"></i>`).join("")}</div>`;};
+    return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:120px" title="Hushåll ${fmt(p("hushall"),0)} % · Uppvärmning ${fmt(p("uppv"),0)} % · ELBIL ${fmt(p("elbil"),0)} % · Övrigt ${fmt(p("ovrigt"),0)} %">${["hushall","uppv","elbil","ovrigt"].map(k=>`<i style="width:${p(k)}%;background:${CL[k]}"></i>`).join("")}</div>`;};
   const rows=days.map(d=>{const v=val(d,mk,"kwh"),r=val(d,mk,"kr"),vp=is235?val(d,"vp","kwh"):null,we=["lör","sön"].includes(wd(d));
     return `<tr><td style="white-space:nowrap"><b>${d.slice(8)}</b> <span style="color:var(--mut)">${wd(d)} ${["jan","feb","mar","apr","maj","jun","jul","aug","sep","okt","nov","dec"][+d.slice(5,7)-1]}</span>${we?` <span class="pill">helg</span>`:""}</td>
       <td style="min-width:150px"><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;border-radius:5px;background:var(--soft);overflow:hidden"><div style="width:${(v||0)/mxK*100}%;height:100%;background:${d===days[hi]?"var(--bad)":"var(--cur,#3b82f6)"}"></div></div><b style="width:62px;text-align:right">${v!=null?fmt(v,1)+" kWh":"–"}</b></div></td>
@@ -2077,7 +2099,7 @@ function eaChartSelection(p,chosen,count){
 }
 
 function energyClimateIndex(rows,base){
-  const valid=rows.filter(r=>!r.bad&&!r.legacy&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
+  const valid=rows.map(r=>r.daySource?r.measuredRow:r).filter(r=>r&&!r.bad&&!r.legacy&&Number.isFinite(r.vals?.[0])&&r.vals[0]>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.om)&&Math.abs(r.om-r.m)<0.1);
   const energy=valid.reduce((a,r)=>a+r.vals[0],0),minutes=valid.reduce((a,r)=>a+r.m,0);
   const degrees=valid.reduce((a,r)=>a+Math.max(0,base-r.out)*r.m/1440,0);
   return {energy:valid.length?energy:null,minutes,degrees:valid.length?degrees:null,ratio:degrees>0?energy/degrees:null,count:valid.length};
@@ -2150,6 +2172,25 @@ async function renderEnergyCheck(){
         out:out?.minutes>0?out.sum/out.minutes:null,om:out?.minutes||0});
     }
   }
+  // Avslutade dygn: samma verifierade totaler och kategorier som Energi/Dagsbok.
+  // Faktisk mättäckning och temperaturhistorik bevaras; ingen imputerad mättid.
+  if(dailyMode&&!isDemo()){
+    try{
+      const D=await loadDagbok();
+      for(const [d,day] of Object.entries(D||{})){
+        if(d<ENERGY_HISTORY_START||d<start||d>=today||d>R.e)continue;
+        const old=rows.find(r=>r.d===d),c=is235?canonicalDay235(day,d):null;
+        const total=is235?day.tibber?.kwh:day.d236?.kwh;
+        if(!finiteEnergy(total))continue;
+        const cost=is235?variableHouseDayCost("235",d,day.tibber?.kr):day.d236?.kr;
+        const oldComplete=old&&old.m>0&&Math.abs(old.m-(energyDayStart(addDays(d,1))-energyDayStart(d))/60000)<0.1&&Math.abs(old.e-total)<=0.1&&!old.bad;
+        const vals=is235?(c?.vals??(d<"2026-12-05"&&oldComplete&&Math.abs(old.vals.reduce((a,b)=>a+b,0)-total)<=0.03?old.vals:[null,null,null,null])):oldComplete&&finiteEnergy(old.vals?.[0])&&old.vals[0]<=total?[old.vals[0],total-old.vals[0]]:[null,null];
+        const categoryCost=is235&&c?.costs?Object.fromEntries(keys.map((k,i)=>[k,c.costs[i]])):!is235&&oldComplete&&Number.isFinite(old.categoryCost?.hp)&&Number.isFinite(cost)&&old.categoryCost.hp<=cost&&Math.abs(old.cost-cost)<=0.1?{hp:old.categoryCost.hp,rest:cost-old.categoryCost.hp}:{};
+        const updated={...(old||{d,t:d,m:0,pm:0,om:0,tm:0}),e:total,cost:Number.isFinite(cost)?cost:null,vals,bad:!validCategories(vals),categoryCost,daySource:true,measuredRow:old??null};
+        if(old)rows[rows.indexOf(old)]=updated;else rows.push(updated);
+      }
+    }catch(e){/* mätt arkiv förblir tillgängligt */}
+  }
   let olderError=false,olderTempError=false;
   if(dailyMode&&start<ENERGY_HISTORY_START){
     const [olderEnergy,olderTemperature,olderDagbok]=await Promise.allSettled([
@@ -2182,6 +2223,7 @@ async function renderEnergyCheck(){
     periods.get(energyPeriodKey(resolution,r.t,r.d))?.rows.push(r);
   }
   const categoryCost=(r,i)=>{
+    if(r.daySource){const v=r.categoryCost[keys[i]];return !r.bad&&Number.isFinite(v)?v:null;}
     if(r.bad||Math.abs(r.pm-r.m)>0.001||!Number.isFinite(r.cost))return null;
     const value=!dailyMode?r.vals[i]*r.rate:is235?r.categoryCost[keys[i]]:i===0?r.categoryCost.hp:r.cost-r.categoryCost.hp;
     return Number.isFinite(value)?value:null;
@@ -2198,7 +2240,7 @@ async function renderEnergyCheck(){
     const label=dailyMode?key:energyLocalTime.format(Date.parse(key))+" ("+key.slice(11,16)+" UTC)";
     const shortLabel=!dailyMode?(R.len===1?label.slice(11,16):label.slice(5,16)):resolution==="month"?key:key.slice(5);
     const cat=eaCategorySummary(a,keys.length);
-    const status=(!a.length?(p.expected>0?"Saknas":"Inväntar data"):historical?(modern.length?"Blandad historik":"Äldre historik")+(incomplete?" · ofullständig":""):incomplete?"Ofullständig":"Mätt")+(a.length&&cat.partial?" · kategoriavvikelse":"");
+    const status=(!a.length?(p.expected>0?"Saknas":"Inväntar data"):historical?(modern.length?"Blandad historik":"Äldre historik")+(incomplete?" · ofullständig":""):incomplete?"Ofullständig":"Mätt")+(a.length&&cat.partial?" · kategoriavvikelse":"")+(a.some(r=>r.daySource)?" · Dagsbok":"");
     return {label,shortLabel,status,incomplete,expected:p.expected,measured:modern.length?sum(modern,"m"):null,
       pricedMinutes:modern.length?sum(withPrice,"pm"):null,total:a.length?sum(a,"e"):null,cost:withPrice.length?sum(withPrice,"cost"):null,
       categories:cat.values,categoryCoverage:cat.coverage,partial:cat.partial,
@@ -2219,7 +2261,7 @@ async function renderEnergyCheck(){
   if(olderError||olderTempError)h+=`<div class="warn">Äldre ${olderError&&olderTempError?"energi- och temperaturhistorik":olderError?"energihistorik":"temperaturhistorik"} kunde inte läsas.</div>`;
   h+=`<section class="grp"><div class="grid">
     ${tile("Registrerad energi",fmt(selected.length?sum(selected,"e"):null,2),"kWh",coverage)}
-    ${tile("Rörlig kostnad",fmt(priced.length?sum(priced,"cost"):null,2),"kr","Timprisbaserad uppskattning · "+fmt(sum(priced,"pm"),1)+" av "+fmt(sum(modern,"m"),1)+" mätminuter prissatta")}
+    ${tile("Rörlig kostnad",fmt(priced.length?sum(priced,"cost"):null,2),"kr","Rörlig kostnad från Dagsbok eller timpris · "+fmt(sum(priced,"pm"),1)+" av "+fmt(sum(modern,"m"),1)+" mätminuter prissatta")}
     ${tile("Jämförelseperiod",fmt(prev.length?sum(prev,"e"):null,2),"kWh",compareNote)}
     ${tile("Kategoriavvikelser",modern.length?modern.filter(r=>r.bad).length:"–",dailyMode?"dygn":"kvart","Negativa eller saknade delvärden")}
   </div></section>`;
