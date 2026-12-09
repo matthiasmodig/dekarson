@@ -4160,6 +4160,16 @@ function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
  return history;
 }
 
+function ksMergeArchive(old,fresh,end,keys){
+ const min=end-14*86400000,m=new Map();
+ for(const f of [...old,...fresh]){
+  if(!f||!Number.isFinite(f.t)||f.t%900000!==0||f.t<min||f.t>=end||!f.v||typeof f.v!=="object")continue;
+  const prev=m.get(f.t)||{t:f.t,v:{}};
+  for(const k of keys)if(Number.isFinite(f.v[k])&&f.v[k]>=0&&f.v[k]<=40)prev.v[k]=f.v[k];
+  if(Object.keys(prev.v).length)m.set(f.t,prev);
+ }
+ return [...m.values()].sort((a,b)=>a.t-b.t);
+}
 let ksSpan="24",ksLocal=(()=>{try{const v=JSON.parse(localStorage.getItem("klimat-sim-v2")||"null");return v&&Array.isArray(v.thresholds)&&v.thresholds.length===5&&v.thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&(i===0||x>v.thresholds[i-1]))&&Number.isInteger(v.maxDown)&&v.maxDown>=0&&v.maxDown<=5&&Number.isInteger(v.maxUp)&&v.maxUp>=0&&v.maxUp<=2?{...KS_DEFAULT,...v,margins:KS_DEFAULT.margins}:KS_DEFAULT;}catch{return KS_DEFAULT;}})();
 async function ksHtml(){
  const cfg=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),rooms=cfg.rooms||{},keys=Object.keys(rooms);
@@ -4171,21 +4181,30 @@ async function ksHtml(){
    all[k]=new Map(raw.filter(x=>Number.isFinite(x.v)&&Number.isFinite(Date.parse(x.t))).map(x=>[Date.parse(x.t),x.v]));
   }catch{errors.push(k);all[k]=new Map();}
  }));
- const frames=[];
- for(let t=start;t<end;t+=900000){
+ const freshFrames=[];
+ for(let t=end-86400000;t<end;t+=900000){
   const v={};for(const k of keys){const a=all[k];if(a?.has(t))v[k]=a.get(t);}
-  frames.push({t,v});
+  freshFrames.push({t,v});
  }
+ const archiveKey="klimat-sim-archive-v1:"+keys.map(k=>k+":"+rooms[k].id).join("|");
+ let archive=[],saved=false;
+ try{archive=JSON.parse(localStorage.getItem(archiveKey)||"[]");if(!Array.isArray(archive))archive=[];}catch{}
+ archive=ksMergeArchive(archive,freshFrames,end,keys);
+ try{localStorage.setItem(archiveKey,JSON.stringify(archive));saved=true;}catch{}
+ const frameMap=new Map(archive.map(f=>[f.t,f]));
+ const frames=[];for(let t=start;t<end;t+=900000)frames.push(frameMap.get(t)||{t,v:{}});
+ const archiveDays=archive.length?(end-archive[0].t)/86400000:0;
  const results=KS_MODELS.map(m=>ksReplay(frames,rooms,m,ksLocal));
- const labels=frames.map(f=>({key:new Date(f.t).toISOString(),label:energyLocalTime.format(f.t).slice(-5)}));
+ const labels=frames.map(f=>({key:new Date(f.t).toISOString(),label:Number(ksSpan)>24?energyLocalTime.format(f.t).slice(5):energyLocalTime.format(f.t).slice(-5)}));
  const colors=["#4388d4","#269b68","#e69a40"];
  const series=results.map((a,i)=>({name:KS_MODELS[i].name,unit:"steg",color:colors[i],vals:a.map(x=>x.level)}));
  const measured=results[0]||[],last=measured.at(-1), live=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb").latest;
  const pct=measured.length?100*measured.filter(x=>x.coverage===100).length/measured.length:0;
- let h='<section class="grp"><h3>Klimatoptimering – parallell testsimulering</h3><div class="card"><strong>ENDAST SIMULERING · Inga kommandon till Homey eller NIBE</strong><div class="note">Historisk uppspelning av verkliga temperaturvärden var 15:e minut, med nuvarande rumsmål och vikter. Varje modell börjar på 0 vid periodens start. Ingen interpolering av saknade mätningar. Simulerade kurvsteg påverkar inte mätvärdena och är inte uppmätt energibesparing.</div><div class="bar"><label>Testperiod <select id="ksSpan"><option value="24" '+(ksSpan==="24"?"selected":"")+'>Senaste 24 timmar</option><option value="12" '+(ksSpan==="12"?"selected":"")+'>Senaste 12 timmar</option><option value="6" '+(ksSpan==="6"?"selected":"")+'>Senaste 6 timmar</option></select></label><button class="btn sm" id="ksRefresh">Läs om historiken</button></div><div class="note">Full täckning i historiken: '+fmt(pct,1)+' % · senaste befintliga Homey-simulering: '+esc(live?.at||"saknas")+' · saknade givare nu enligt Homey: '+esc((live?.missing||[]).join(", ")||"inga rapporterade")+'. Historiska loggar visar inte alltid historisk enhetstillgänglighet.</div>';
+ let h='<section class="grp"><h3>Klimatoptimering – parallell testsimulering</h3><div class="card"><strong>ENDAST SIMULERING · Inga kommandon till Homey eller NIBE</strong><div class="note">Historisk uppspelning av verkliga temperaturvärden var 15:e minut, med nuvarande rumsmål och vikter. Varje modell börjar på 0 vid periodens start. Ingen interpolering av saknade mätningar. Lokalt arkiv fylls på vid öppning/uppdatering, inte när sidan är stängd. Simulerade kurvsteg påverkar inte mätvärdena och är inte uppmätt energibesparing.</div><div class="bar"><label>Testperiod <select id="ksSpan"><option value="24" '+(ksSpan==="24"?"selected":"")+'>Senaste 24 timmar</option><option value="12" '+(ksSpan==="12"?"selected":"")+'>Senaste 12 timmar</option><option value="6" '+(ksSpan==="6"?"selected":"")+'>Senaste 6 timmar</option><option value="168" '+(ksSpan==="168"?"selected":"")+'>Senaste 7 dagar (lokalt arkiv)</option><option value="336" '+(ksSpan==="336"?"selected":"")+'>Senaste 14 dagar (lokalt arkiv)</option></select></label><button class="btn sm" id="ksRefresh">Läs om historiken</button></div><div class="note">Full täckning i historiken: '+fmt(pct,1)+' % · senaste befintliga Homey-simulering: '+esc(live?.at||"saknas")+' · saknade givare nu enligt Homey: '+esc((live?.missing||[]).join(", ")||"inga rapporterade")+'. Historiska loggar visar inte alltid historisk enhetstillgänglighet.</div>';
+ h+='<div class="note">Lokalt arkiv: '+archive.length+' kvartspunkter över '+fmt(archiveDays,1)+' dygn. '+(saved?'Sparat i denna webbläsare.':'Kunde inte spara lokalt.')+' Längre perioder kan innehålla luckor. Nuvarande givarbortfall används inte som underlag för verklig styrning.</div>';
  if(errors.length)h+='<div class="warn">Historik saknas för '+esc(errors.join(", "))+'</div>';
  h+='<div class="rowN" style="--c:3">'+results.map((a,i)=>{const x=a.at(-1);return tile(KS_MODELS[i].name,fmt(x?.level,0),"steg",esc(x?.reason||"saknas"));}).join("")+'</div>';
- h+='<h4>Kurvförskjutning – tänkta styrbeslut</h4>'+hpoChart(labels,series);
+ h+='<h4>Kurvförskjutning – historiska tänkta styrbeslut</h4>'+hpoChart(labels,series);
  h+='<h4>Viktad avvikelse och minsta komfortmarginal</h4>'+hpoChart(labels,[{name:"Viktad avvikelse",unit:"°C",color:"#4388d4",vals:measured.map(x=>x.avg)},{name:"Minsta marginal till min",unit:"°C",color:"#e69a40",vals:measured.map(x=>x.margin)}],{leftTemp:true});
  h+='<h4>Modelljämförelse</h4><div class="hp-table-scroll"><table><thead><tr><th>Modell</th><th>Tid sänkt</th><th>Tid höjd</th><th>Min steg</th><th>Ändringar</th><th>Tid spärrad (data)</th></tr></thead><tbody>'+results.map((a,i)=>'<tr><td>'+KS_MODELS[i].name+'</td><td>'+fmt(a.filter(x=>x.level<0).length/4,2)+' h</td><td>'+fmt(a.filter(x=>x.level>0).length/4,2)+' h</td><td>'+Math.min(0,...a.map(x=>x.level))+'</td><td>'+a.filter((x,j)=>x.level!==(j?a[j-1].level:0)).length+'</td><td>'+fmt(a.filter(x=>x.coverage<100).length/4,2)+' h</td></tr>').join("")+'</tbody></table></div>';
  h+='<h4>Testinställningar (lokalt i denna webbläsare)</h4><div class="bar" style="flex-wrap:wrap">'+ksLocal.thresholds.map((v,i)=>'<label>−'+(i+1)+' över °C <input id="ksT'+i+'" type="number" step="0.1" min="0.1" max="10" value="'+v+'" style="width:75px"></label>').join("")+'<label>Max sänkning <input id="ksDown" type="number" min="0" max="5" value="'+ksLocal.maxDown+'" style="width:65px"></label><label>Max höjning <input id="ksUp" type="number" min="0" max="2" value="'+ksLocal.maxUp+'" style="width:65px"></label><button id="ksSave" class="btn sm">Tillämpa testvärden</button><button id="ksReset" class="btn sm">Återställ</button></div><div class="note">Balanserad modell: 45/60/90/120/180 min före respektive sänkning. Komfortmarginaler: 0,2/0,4/0,6/0,8/&gt;1,0 °C. Saknade givare eller risk för kalla rum blockerar sänkning. Återgång sker stegvis eller omedelbart av säkerhetsskäl.</div>';
