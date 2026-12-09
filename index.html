@@ -71,7 +71,14 @@ h3{font-size:14px;margin:18px 0 8px;font-weight:700;color:var(--mut);text-transf
 .rowN{display:grid;gap:12px;grid-template-columns:repeat(var(--c,4),minmax(0,1fr))}
 .grp{margin:0 0 22px}.grp>h3{margin:0 0 10px}
 @media(max-width:900px){.rowN{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(min-width:901px){.advent-control{grid-column:4}}
+/* Styrkort följer DOM-ordning; Advent ska inte längre tvingas till kolumn 4. */
+.control-grid{align-items:stretch}
+.control-grid .quick-light-card{display:grid;grid-template-rows:32px 32px auto;row-gap:5px;align-content:start;min-width:0}
+.control-grid .quick-light-card .l{display:flex;align-items:center;line-height:1.2;overflow-wrap:anywhere;min-width:0}
+.control-grid .quick-light-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:stretch}
+.control-grid .quick-light-actions .btn{width:100%;height:32px;min-height:32px;padding:3px 4px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:420px){.control-grid .quick-light-actions .btn{font-size:11px}}
+
 .ico{width:1.45em;height:1.45em;vertical-align:-.35em;margin-right:7px;flex:none;color:hsl(var(--ih,215) 74% var(--il,44%));fill:hsl(var(--ih,215) 74% var(--il,44%) / .16);stroke-width:1.9}
 .zonehead .ico{width:1.75em;height:1.75em;vertical-align:-.45em}
 .tile .l .ico,.kcard .nm .ico{width:1.55em;height:1.55em;vertical-align:-.4em}
@@ -1274,7 +1281,7 @@ function heatCards(){
   const floor=t(cfg.ids.floor,"Golvvärme uterum");
   const floorCard=floor&&floorStart?floor.replace(/<\/div>$/,`<div class="bar" style="margin:5px 0 0">${manualButton(floorStart,"Starta 24 h")}</div></div>`):floor||floorFlow;
   const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(outdoorOutletTile(),"Vägguttag ovansida")+slot(adventTile,"Advent")+snabbFlowCards();
-  return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
+  return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN control-grid" style="--c:4">${all}</div>`:""}</section>`;
 }
 const PWRON=5;
 async function onoffSegs(id,f,t,cap){
@@ -3670,7 +3677,7 @@ function snabbFlowCards(){
   return [["Takspot (STÄD)",0],["Fönsterspot + takfot",2]].map(([label,start])=>{
     const buttons=SNABB.slice(start,start+2).map(([id,re,l],i)=>{const f=state.flows.find(x=>x.id===id)||state.flows.find(x=>re.test(x.name)),fid=f?f.id:id;
       return `<button class="btn sm" data-act="flow" data-id="${esc(fid)}" title="${esc(l)}" aria-label="${esc(l)}">${state.flash[fid]?"Skickat ✓":i===0?"Tänd":"Släck"}</button>`;}).join("");
-    return `<div class="card tile"><div class="l">${ic("Takspot")}${esc(label)}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${buttons}</div><div class="s">Alla ${start===0?"takspot":"fönsterspot + takfot"}</div></div>`;
+    return `<div class="card tile quick-light-card"><div class="l">${ic("Takspot")}${esc(label)}</div><div class="quick-light-actions">${buttons}</div><div class="s">Alla ${start===0?"takspot":"fönsterspot + takfot"}</div></div>`;
   }).join("");
 }
 function snabbFlows(){
