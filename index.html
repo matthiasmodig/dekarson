@@ -293,7 +293,7 @@ body.panel .drift-global{top:0}
   <section id="p-admin" class="hide"></section>
 </main>
 </div></div>
-<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<dialog id="dlg"><div id="dlgControlError" class="warn hide" role="alert"></div><div id="dlgBody"></div></dialog>
 
 <script>
 "use strict";
@@ -584,12 +584,19 @@ async function loadFlows(force){
 }
 async function setCap(id,cap,value){
   const d=state.devices[id];if(!d||!d.capabilitiesObj?.[cap])throw Error("Enhet eller funktion saknas");if(d.available===false)throw Error(devName(d)+": saknar kontakt");
-  if(!isDemo())await api("/api/manager/devices/device/"+id+"/capability/"+cap,{method:"PUT",body:JSON.stringify({value})});
+  if(d.capabilitiesObj[cap].setable===false)throw Error(devName(d)+": funktionen är inte skrivbar.");
+  if(!isDemo())try{await api("/api/manager/devices/device/"+id+"/capability/"+cap,{method:"PUT",body:JSON.stringify({value})});}catch(e){throw Error(devName(d)+": "+(/timeout|timed out|504/i.test(e.message)?"Homey/enheten svarade inte i tid. Läget är inte bekräftat.":e.message));}
   d.capabilitiesObj[cap].value=value;
 }
+async function setGroupOnOff(devices,to){
+  const failed=[];
+  for(const d of devices){try{await setCap(d.id,"onoff",to);}catch(e){failed.push(devName(d));}}
+  return failed;
+}
+function reportGroupErrors(failed){if(failed.length)showErr("Inget bekräftat svar från: "+failed.join(", ")+". Övriga enheter har behandlats.");}
 async function runFlow(id){
   let f=state.flows.find(x=>x.id===id);
-  if(!f){const sn=(typeof SNABB!=="undefined"?SNABB:[]).find(x=>x[0]===id);if(!sn)return;f={id,kind:id==="e7584390-9046-44c6-a64a-1c0104628505"||id==="e160d06e-183d-473e-833f-43a9833356f2"?"adv":"std"};}
+  if(!f){const sn=(typeof SNABB!=="undefined"?SNABB:[]).find(x=>x[0]===id);if(!sn)throw Error("Flödet hittades inte i Homey. Uppdatera dashboarden.");f={id,kind:id==="e7584390-9046-44c6-a64a-1c0104628505"||id==="e160d06e-183d-473e-833f-43a9833356f2"?"adv":"std"};}
   if(!isDemo())await api("/api/manager/flow/"+(f.kind==="adv"?"advancedflow":"flow")+"/"+id+"/trigger",{method:"POST",body:"{}"});
 }
 
@@ -3090,7 +3097,7 @@ async function renderModal(){
   h=h1===MODAL_HEAD+h2?h1:h1+`<h3 style="margin:22px 0 6px">Energi (kWh)</h3>`+h2;
   body.innerHTML=h;const mc=$("#mcmp");if(mc)mc.value=state.cmp;
 }
-async function openModal(t,k){state.modal={t,k};$("#dlgBody").innerHTML="<div class='note'>Hämtar…</div>";const d=$("#dlg");if(!d.open)d.showModal();try{await renderModal();}catch(e){$("#dlgBody").innerHTML=`<div class="warn">${esc(e.message)}</div><button class="btn" data-close="1">Stäng</button>`;}}
+async function openModal(t,k){const error=$("#dlgControlError");if(error){error.textContent="";error.classList.add("hide");}state.modal={t,k};$("#dlgBody").innerHTML="<div class='note'>Hämtar…</div>";const d=$("#dlg");if(!d.open)d.showModal();try{await renderModal();}catch(e){$("#dlgBody").innerHTML=`<div class="warn">${esc(e.message)}</div><button class="btn" data-close="1">Stäng</button>`;}}
 
 /* ---------- Detaljer: fler kort ---------- */
 const DETS=[["timmar","Timmar och effekt"],["vp","Värmepump"],["tesla","Tesla"],["traktor","Traktor"],["vvb","Varmvatten (NIBE)"],["uterum","Uterum"]];
@@ -3904,7 +3911,7 @@ function demoFlows(){return [
    HUVUDLOOP
    ===================================================================== */
 function setStatus(t,err){const s=$("#status");s.textContent=t;s.className="status"+(err?" err":"");}
-function showErr(msg){const b=$("#errBox");if(msg){b.textContent=msg;b.classList.remove("hide");}else b.classList.add("hide");}
+function showErr(msg){for(const b of [$("#errBox"),$("#dlgControlError")]){if(!b)continue;b.textContent=msg||"";b.classList.toggle("hide",!msg);}}
 let busy=false;
 async function refresh(opts={}){
   if(busy&&!opts.force)return;busy=true;
@@ -4482,7 +4489,7 @@ document.addEventListener("click",async e=>{
     else if(act==="hide"){(cfg.ui.devices[id]=cfg.ui.devices[id]||{}).show=false;persist();draw();}
     else if(act==="unhide"){(cfg.ui.devices[b.dataset.dev]=cfg.ui.devices[b.dataset.dev]||{}).show=true;persist();draw();}
     else if(act==="toggle"){const d=state.devices[id];await setCap(id,"onoff",!d.capabilitiesObj.onoff.value);draw();}
-    else if(act==="adventtoggle"){const devices=adventDevices(),to=!devices.some(d=>capVal(d,"onoff")===true);if(!devices.length)return;b.setAttribute("aria-busy","true");for(const d of devices){if(capVal(d,"onoff")!==to)await setCap(d.id,"onoff",to);}draw();if(state.modal?.t==="advent")await renderModal();}
+    else if(act==="adventtoggle"){const devices=adventDevices(),to=!devices.some(d=>capVal(d,"onoff")===true);if(!devices.length)return;b.setAttribute("aria-busy","true");const failed=await setGroupOnOff(devices.filter(d=>capVal(d,"onoff")!==to),to);await draw();reportGroupErrors(failed);}
     else if(act==="eaSelect"){state.eaGroups??={};state.eaGroups[state.prop]={};const n=state.prop==="235"?4:2;for(let i=0;i<n;i++)state.eaGroups[state.prop][i]=b.dataset.v==="all"||b.dataset.v==="heat"&&i===0;if(b.dataset.v==="heat")state.eaTemperature=true;draw();return;}
     else if(act==="energiview"){state.energiView=b.dataset.v;state.search="";draw();}
     else if(act==="vvball"){const to=b.dataset.to==="true";for(const id of (cfg.ids.vvb||[])){const d=state.devices[id];if(d&&hasOnoff(d))await setCap(id,"onoff",to);}draw();}
@@ -4490,8 +4497,8 @@ document.addEventListener("click",async e=>{
     else if(act==="camall"){b.disabled=true;await camSnapAll(true);setTimeout(()=>{b.disabled=false;},5000);}
     else if(act==="camsnap"){const d=state.devices[b.dataset.dev];if(!d)return;b.disabled=true;try{await camSnap(d.id);}catch(err){showErr("Kunde inte ta bild: "+err.message);}camPoll(d).finally(()=>{b.disabled=false;});}
     else if(act==="garageport"){const d=state.devices[b.dataset.dev];if(!d)return;if(!confirm((b.dataset.nm||"Garageporten")+": öppna eller stänga porten?"))return;await setCap(d.id,"onoff",true);draw();}
-    else if(act==="roomwin"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husWin(r))await setCap(d.id,"onoff",to);draw();}
-    else if(act==="roomlights"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";for(const d of husDevs(r).filter(d=>isLamp(d)&&hasOnoff(d)))await setCap(d.id,"onoff",to);draw();}
+    else if(act==="roomwin"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";const failed=await setGroupOnOff(husWin(r),to);await draw();reportGroupErrors(failed);}
+    else if(act==="roomlights"){const r=HUS_ROOMS.find(x=>x.id===b.dataset.room),to=b.dataset.to==="true";const failed=await setGroupOnOff(husDevs(r).filter(d=>isLamp(d)&&hasOnoff(d)),to);await draw();reportGroupErrors(failed);}
     else if(act==="styrview"){state.styrView=b.dataset.v;state.search="";state.prop=["flows","sonos"].includes(state.styrView)?"235":state.ovProp||"235";drawProp();draw();}
     else if(act==="accounts"){openModal("accounts","");return;}
     else if(act==="roomTempSettings"){openModal("roomTempSettings","");return;}
@@ -4509,7 +4516,7 @@ document.addEventListener("click",async e=>{
     else if(act==="lampoff"){await setCap(b.dataset.dev,"onoff",false);draw();return;}
     else if(act==="alloff"){
       if(!confirm("Släcka alla tända lampor i "+PROPS.find(p=>p.k===state.prop).name+"?"))return;
-      for(const d of propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&d.capabilitiesObj.onoff.value))await setCap(d.id,"onoff",false);draw();}
+      const failed=await setGroupOnOff(propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&d.capabilitiesObj.onoff.value),false);await draw();reportGroupErrors(failed);}
     else if(act==="test"){await testConn();}
     else if(act==="login"){if(!cfg.workerUrl){showErr("Fyll i serveradressen först.");return;}location.href=cfg.workerUrl.replace(/\/$/,"")+"/login";}
     else if(act==="logout"){try{await fetch(base()+"/logout",{method:"POST",headers:{"Authorization":"Bearer "+cfg.session}});}catch(e){}cfg.session="";persist();gateUpdate();state.devices={};draw();refresh({force:true});}
@@ -4574,7 +4581,7 @@ document.addEventListener("change",async e=>{
 
 (function(){const m=/[#&]session=([a-f0-9]{64})/.exec(location.hash);if(m){cfg.session=m[1];cfg.demo=false;cfg.mode="cloud";persist();history.replaceState(null,"",location.pathname+location.search);}})();
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.classList&&d.classList.contains("det")&&d.id)state.detClosed[d.id]=!d.open;},true);
-document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&(e.target.dataset.hphistory||e.target.dataset.card||e.target.dataset.chart||e.target.dataset.daily||e.target.dataset.sens||e.target.dataset.onoff||e.target.dataset.goto||(e.target.dataset.act==="toggle"&&e.target.getAttribute("role")==="switch"))){e.preventDefault();e.target.click();}});
+document.addEventListener("keydown",e=>{const t=e.target;if(e.repeat||!["Enter"," "].includes(e.key)||!t.dataset||t.matches("button,input,select,textarea,a"))return;if(t.dataset.hphistory||t.dataset.card||t.dataset.chart||t.dataset.daily||t.dataset.sens||t.dataset.onoff||t.dataset.goto||t.dataset.gport||t.dataset.room||["toggle","adventtoggle","tgl","tglc"].includes(t.dataset.act)){e.preventDefault();t.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}});
 document.addEventListener("mousemove",sensHover);document.addEventListener("touchmove",e=>{if(e.touches[0])sensHover({target:e.target,clientX:e.touches[0].clientX});},{passive:true});
 $("#dlg").addEventListener("close",()=>{state.modal=null;});
 try{applyTheme(localStorage.getItem("homeyTheme")||"auto");}catch(e){applyTheme("auto");}
