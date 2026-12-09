@@ -1255,8 +1255,8 @@ function heatCards(){
   const slot=(html,label)=>html||tile(label,"–","","Enhet eller flöde saknas");
   const floor=t(cfg.ids.floor,"Golvvärme uterum");
   const floorCard=floor&&floorStart?floor.replace(/<\/div>$/,`<div class="bar" style="margin:5px 0 0">${manualButton(floorStart,"Starta 24 h")}</div></div>`):floor||floorFlow;
-  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(outdoorOutletTile(),"Vägguttag ovansida")+slot(adventTile,"Advent");
-  return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}${snabbFlows()}</section>`;
+  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(outdoorOutletTile(),"Vägguttag ovansida")+slot(adventTile,"Advent")+snabbFlowCards();
+  return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
 }
 const PWRON=5;
 async function onoffSegs(id,f,t,cap){
@@ -3600,6 +3600,13 @@ function roomModalHtml(id,inline){
 
 /* Fyra snabbflöden i Homey (id först, namn som reserv) */
 const SNABB=[["e7584390-9046-44c6-a64a-1c0104628505",/^st(ä|a)d p(å|a)$/i,"Tänd alla takspot","STÄD PÅ"],["e160d06e-183d-473e-833f-43a9833356f2",/^st(ä|a)d av$/i,"Släck alla takspot","STÄD AV"],["342b2055-0e3b-424d-9216-d1de4d98b352",/fönsterspot.*takfot p(å|a)/i,"Tänd alla fönsterspot + takfot",""],["79c06d2e-b297-4ef2-bd74-fcba22f20e1b",/fönsterspot.*takfot av/i,"Släck alla fönsterspot + takfot",""]];
+function snabbFlowCards(){
+  return [["Takspot (STÄD)",0],["Fönsterspot + takfot",2]].map(([label,start])=>{
+    const buttons=SNABB.slice(start,start+2).map(([id,re,l],i)=>{const f=state.flows.find(x=>x.id===id)||state.flows.find(x=>re.test(x.name)),fid=f?f.id:id;
+      return `<button class="btn sm" data-act="flow" data-id="${esc(fid)}" title="${esc(l)}" aria-label="${esc(l)}">${state.flash[fid]?"Skickat ✓":i===0?"Tänd":"Släck"}</button>`;}).join("");
+    return `<div class="card tile"><div class="l">${ic("Takspot")}${esc(label)}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${buttons}</div><div class="s">Alla ${start===0?"takspot":"fönsterspot + takfot"}</div></div>`;
+  }).join("");
+}
 function snabbFlows(){
   return `<div class="bar" style="flex-wrap:wrap;gap:8px">${SNABB.map(([id,re,l,sub])=>{const f=state.flows.find(x=>x.id===id)||state.flows.find(x=>re.test(x.name)),fid=f?f.id:id,on=l.startsWith("Tänd");
     return `<button class="btn ${on?"":""}" data-act="flow" data-id="${esc(fid)}" title="Startar flödet ${esc(f?f.name:"")}">${state.flash[fid]?"Skickat ✓":esc(l)}${sub&&!state.flash[fid]?` <span class="note" style="margin:0 0 0 4px">(${sub})</span>`:""}</button>`;}).join("")}</div>`;}
