@@ -2312,7 +2312,7 @@ async function renderEnergyCheck(){
   const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
-  h+=dailyClimate?climateDailyHtml(dailyClimate,R):energyInsightsHtml(selected,prev,is235,dailyMode);
+  h+=dailyClimate?'<div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+(Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17)+'"> °C</label></div>'+climateDailyHtml(dailyClimate,R):energyInsightsHtml(selected,prev,is235,dailyMode);
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
@@ -2881,28 +2881,38 @@ function spark(arr){
 async function climateDailyContext(R,prop,T=null){
   let archive={},older={},D={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[prop]||{};}catch{}
   const start=R.ps&&R.ps<R.s?R.ps:R.s;
-  if(start<ENERGY_HISTORY_START&&!isDemo()){
-    const results=await Promise.allSettled([cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok()]);
+  let report=T?.kwh||{};
+  if(!isDemo()){
+    const results=await Promise.allSettled([start<ENERGY_HISTORY_START&&cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
     if(results[0].status==="fulfilled")older=results[0].value||{};
     if(results[1].status==="fulfilled")D=results[1].value||{};
+    if(results[2].status==="fulfilled"&&!T)report=results[2].value||{};
   }
   const today=todayStr(), rows={};
   const end=R.pe&&R.pe>R.e?R.pe:R.e;
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
     if(d<ENERGY_HISTORY_START){
       if(prop!=="235")continue;
-      const e=D[d]?.uppv?.kwh??T?.kwh?.[d],out=older[d];
+      const e=D[d]?.uppv?.kwh??report[d],out=older[d];
       if(Number.isFinite(e)&&e>=0&&Number.isFinite(out))rows[d]={e,out,m:1440,legacy:true};
       continue;
     }
-    const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000,e=prop==="235"?a?.heat:a?.hp;
-    if(!a||!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||Math.abs(a.outMinutes-m)>0.1||!Number.isFinite(a.outSum)||prop==="236"&&a.hpMinutes!==a.minutes)continue;
-    rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false};
+    const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
+    if(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m||!Number.isFinite(a.outSum))continue;
+    if(prop==="235"){
+      const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=Number.isFinite(daily)&&daily>=0;
+      const e=fromDaily?daily:a.heat;
+      if(!Number.isFinite(e)||e<0||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
+      rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,estimated:!canonical||Math.abs(a.outMinutes-m)>0.1};
+    }else{
+      const e=a.hp;if(!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||a.hpMinutes!==a.minutes)continue;
+      rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,estimated:Math.abs(a.outMinutes-m)>0.1};
+    }
   }
   return {rows,older};
 }
 function climateDailyCompare(ctx,R,base){
-  const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy)};};
+  const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy),estimated:rows.some(r=>r.estimated)};};
   const current=[],previous=[],pairedCur=[],pairedPrev=[];
   for(let i=0;i<R.len;i++){const d=addDays(R.s,i);if(d>=todayStr())continue;const a=ctx.rows[d],p=R.ps&&addDays(R.ps,i),b=p&&p<=R.pe?ctx.rows[p]:null;if(a)current.push(a);if(b)previous.push(b);if(a&&b){pairedCur.push(a);pairedPrev.push(b);}}
   const c=summarize(current),p=summarize(previous),pc=summarize(pairedCur),pp=summarize(pairedPrev);
@@ -2911,7 +2921,7 @@ function climateDailyCompare(ctx,R,base){
 function climateDailyHtml(ctx,R,compact=false){
   const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
   const x=climateDailyCompare(ctx,R,base),hasPair=x.pc.count>0,c=hasPair?x.pc:x.c,p=hasPair?x.pp:x.p;
-  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" matchade avslutade dygn per period":c.count+" / "+p.count+" avslutade dygn; ingen matchad procentjämförelse")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+".";
+  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" matchade avslutade dygn per period":c.count+" / "+p.count+" avslutade dygn; ingen matchad procentjämförelse")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+(c.estimated||p.estimated?" · uppskattat dygnsmedel, minst 95 % temperaturtäckning":"")+".";
   const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Matchade dygn":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><div class="note">'+note+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>';
