@@ -200,23 +200,23 @@ body.panel .drift-global{top:0}
 #p-styr .dbot{gap:5px}
 #p-styr .dbot input{min-height:22px}
 .hp-system{max-width:1150px;margin:0 auto}.hp-diagram-scroll{overflow:auto}.hp-diagram-scroll svg{display:block;width:100%;min-width:880px;max-width:1140px;margin:auto}.hp-system .note{font-size:11px}
-#p-varmepump .grid,#p-varmepump .rowN,#dlgBody .hp-detail .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
-#p-varmepump .card,#p-varmepump .tile,#p-varmepump .grp,#dlgBody .hp-detail .card{min-width:0;max-width:100%;overflow-wrap:anywhere}
-#p-varmepump .tile .l,#p-varmepump .tile .s,#dlgBody .hp-detail .tile .l,#dlgBody .hp-detail .tile .s{white-space:normal;line-height:1.35;overflow-wrap:anywhere}
-#p-varmepump .tile .v,#dlgBody .hp-detail .tile .v{font-size:clamp(22px,2.4vw,32px);line-height:1.2;white-space:normal;overflow-wrap:anywhere;letter-spacing:-.4px}
-#p-varmepump .tile .v small,#dlgBody .hp-detail .tile .v small{display:inline-block;font-size:.52em;white-space:normal}
-#p-varmepump .seg,#dlgBody .hp-detail .seg{display:flex;flex-wrap:wrap;max-width:100%;gap:4px}
-#p-varmepump button,#dlgBody .hp-detail button{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-width:0;line-height:1.3}
-#p-varmepump label,#dlgBody .hp-detail label{min-width:0;max-width:100%;overflow-wrap:anywhere}
-#p-varmepump input,#p-varmepump select,#dlgBody .hp-detail input{max-width:100%;min-width:0}
-#p-varmepump .hp-table-scroll{max-width:100%;overflow-x:auto}
-#p-varmepump th,#p-varmepump td,#dlgBody .hp-detail th,#dlgBody .hp-detail td{white-space:normal;overflow-wrap:anywhere;min-width:86px}
-#p-varmepump .hp-diagram-scroll{max-width:100%;overflow-x:auto}
-#p-varmepump .hp-diagram-scroll svg{min-width:1000px}
+:is(#p-varmepump,#p-driftoptimering) .grid,:is(#p-varmepump,#p-driftoptimering) .rowN,#dlgBody .hp-detail .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+:is(#p-varmepump,#p-driftoptimering) .card,:is(#p-varmepump,#p-driftoptimering) .tile,:is(#p-varmepump,#p-driftoptimering) .grp,#dlgBody .hp-detail .card{min-width:0;max-width:100%;overflow-wrap:anywhere}
+:is(#p-varmepump,#p-driftoptimering) .tile .l,:is(#p-varmepump,#p-driftoptimering) .tile .s,#dlgBody .hp-detail .tile .l,#dlgBody .hp-detail .tile .s{white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+:is(#p-varmepump,#p-driftoptimering) .tile .v,#dlgBody .hp-detail .tile .v{font-size:clamp(22px,2.4vw,32px);line-height:1.2;white-space:normal;overflow-wrap:anywhere;letter-spacing:-.4px}
+:is(#p-varmepump,#p-driftoptimering) .tile .v small,#dlgBody .hp-detail .tile .v small{display:inline-block;font-size:.52em;white-space:normal}
+:is(#p-varmepump,#p-driftoptimering) .seg,#dlgBody .hp-detail .seg{display:flex;flex-wrap:wrap;max-width:100%;gap:4px}
+:is(#p-varmepump,#p-driftoptimering) button,#dlgBody .hp-detail button{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-width:0;line-height:1.3}
+:is(#p-varmepump,#p-driftoptimering) label,#dlgBody .hp-detail label{min-width:0;max-width:100%;overflow-wrap:anywhere}
+:is(#p-varmepump,#p-driftoptimering) input,:is(#p-varmepump,#p-driftoptimering) select,#dlgBody .hp-detail input{max-width:100%;min-width:0}
+:is(#p-varmepump,#p-driftoptimering) .hp-table-scroll{max-width:100%;overflow-x:auto}
+:is(#p-varmepump,#p-driftoptimering) th,:is(#p-varmepump,#p-driftoptimering) td,#dlgBody .hp-detail th,#dlgBody .hp-detail td{white-space:normal;overflow-wrap:anywhere;min-width:86px}
+:is(#p-varmepump,#p-driftoptimering) .hp-diagram-scroll{max-width:100%;overflow-x:auto}
+:is(#p-varmepump,#p-driftoptimering) .hp-diagram-scroll svg{min-width:1000px}
 #dlgBody .hp-detail .mhead{flex-wrap:wrap}
 #dlgBody .hp-detail .mhead h2{min-width:0;overflow-wrap:anywhere}
-@media(max-width:600px){#p-varmepump .grid,#p-varmepump .rowN,#dlgBody .hp-detail .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#p-varmepump .card,#dlgBody .hp-detail .card{padding:10px}#p-varmepump .tile .v,#dlgBody .hp-detail .tile .v{font-size:22px}#p-varmepump .seg button{padding:8px 10px;font-size:13px}}
-@media(max-width:360px){#p-varmepump .grid,#p-varmepump .rowN,#dlgBody .hp-detail .grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){:is(#p-varmepump,#p-driftoptimering) .grid,:is(#p-varmepump,#p-driftoptimering) .rowN,#dlgBody .hp-detail .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}:is(#p-varmepump,#p-driftoptimering) .card,#dlgBody .hp-detail .card{padding:10px}:is(#p-varmepump,#p-driftoptimering) .tile .v,#dlgBody .hp-detail .tile .v{font-size:22px}:is(#p-varmepump,#p-driftoptimering) .seg button{padding:8px 10px;font-size:13px}}
+@media(max-width:360px){:is(#p-varmepump,#p-driftoptimering) .grid,:is(#p-varmepump,#p-driftoptimering) .rowN,#dlgBody .hp-detail .grid{grid-template-columns:minmax(0,1fr)}}
 .ea-plot{max-width:1000px;margin:auto}.ea-plot svg{max-height:300px}#p-energianalys .grp .card>svg{display:block;width:100%;max-width:1000px;max-height:300px;margin:auto}
 
 .room-temp-editor{--min-bg:#e5f1ff;--min-ink:#123b73;--min-border:#2868b5;--max-bg:#fff0df;--max-ink:#783407;--max-border:#ad5916;--edit-bg:#fff3b3;--edit-ink:#513600;--edit-border:#916500;--invalid-bg:#ffe2e2;--invalid-ink:#7c1515;--invalid-border:#b82424}
@@ -262,6 +262,7 @@ body.panel .drift-global{top:0}
     <button data-tab="energi" aria-selected="false">Energi</button>
     <button data-tab="energianalys" aria-selected="false">Energianalys</button>
     <button data-tab="varmepump" aria-selected="false">Värmepump</button>
+    <button data-tab="driftoptimering" aria-selected="false">Driftoptimering</button>
 
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
@@ -292,6 +293,7 @@ body.panel .drift-global{top:0}
   <section id="p-energi" class="hide"></section>
   <section id="p-energianalys" class="hide"></section>
   <section id="p-varmepump" class="hide"></section>
+  <section id="p-driftoptimering" class="hide"></section>
 
   <section id="p-kameror" class="hide"></section>
   <section id="p-idrott" class="hide"></section>
@@ -4410,12 +4412,23 @@ async function hpOptimizationHtml(){
  return h;
 }
 function hpoBind(el){
- const refresh=()=>renderHeatPump();
+ const refresh=()=>renderDriftOptimization();
  el.querySelectorAll("[data-hpo-period]").forEach(b=>b.onclick=()=>{hpoPeriod=b.dataset.hpoPeriod;hpoDate="";refresh();});
  el.querySelectorAll("[data-hpo-day]").forEach(b=>b.onclick=()=>{hpoPeriod="date";hpoDate=b.dataset.hpoDay;refresh();});
  const d=el.querySelector("#hpoDate");if(d)d.onchange=()=>{hpoDate=d.value;if(["today","yesterday","date"].includes(hpoPeriod))hpoPeriod="date";refresh();};
  el.querySelectorAll("[data-hpo-key]").forEach(b=>b.onchange=()=>{const g=b.dataset.hpoGroup,k=b.dataset.hpoKey;hpoSelection[g]=b.checked?[...new Set([...hpoSelection[g],k])]:hpoSelection[g].filter(x=>x!==k);try{localStorage.setItem("hpo-series-v1",JSON.stringify(hpoSelection));}catch{}refresh();});
  const reset=el.querySelector("#hpoReset");if(reset)reset.onclick=()=>{hpoSelection=JSON.parse(JSON.stringify(HPO_DEFAULTS));try{localStorage.removeItem("hpo-series-v1");}catch{}refresh();};
+}
+
+async function renderDriftOptimization(){
+ const el=$("#p-driftoptimering"),run=++hpoRun;
+ const heading='<section class="grp"><h2>Driftoptimering · NIBE S1255</h2><div class="note">Dekarsön 235 · analys av värme, varmvatten, elpris och effektivitet</div></section>';
+ if(!el.querySelector("[data-hpo-period]"))el.innerHTML=heading+'<div class="note">Läser in driftoptimering…</div>';
+ await loadVars();
+ if(run!==hpoRun||state.tab!=="driftoptimering")return;
+ const analysis=await hpOptimizationHtml().catch(e=>'<div class="warn">Driftoptimering kunde inte läsas: '+esc(e.message)+'</div>');
+ if(run!==hpoRun||state.tab!=="driftoptimering")return;
+ el.innerHTML=heading+analysis;hpoBind(el);
 }
 
 async function renderHeatPump(){
@@ -4430,19 +4443,12 @@ async function renderHeatPump(){
  const time=t=>Number.isFinite(Date.parse(t))?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"}):"–";
  const card=(label,value,unit,note,key=HP_HISTORY_KEYS[label])=>hpHistoryTile(key||"unrecorded",label,value,unit,note);
  const groups={"Översikt":[["4","Utetemperatur BT1"],["5927","Kompressorfrekvens"],["56150","Driftläge"],["55000","Prioritet"],["781","Gradminuter"]],"Värmesystem":[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["55021","Värmebärarpump GP1"]],"Köldbärare":[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"],["55023","Köldbärarpump GP2"]],"Kompressor":[["16","Hetgas BT14"],["19","Suggas BT17"],["17","Vätskeledning BT15"],["1961","Kompressor · drifttid totalt"],["8080","Kompressor · drifttid värme"],["1963","Kompressor · drifttid varmvatten"],["605","Kompressor · drifttid kyla"],["1959","Kompressorstarter"]],"Varmvatten":[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"],["1963","Kompressor varmvatten – drifttid"],["1865","Tillsats varmvatten – drifttid"]],"Eltillsats":[["1755","Eltillsats · drifttid totalt"],["26411","Eltillsats · drifttid värme"],["1865","Eltillsats · drifttid varmvatten"],["1756","Intern tillsatseffekt"]],"Drifttid & energi":[["1961","Kompressor totalt"],["8080","Kompressor värme"],["1963","Kompressor varmvatten"],["605","Kompressor kyla"],["1755","Eltillsats totalt"],["26411","Eltillsats värme"],["1865","Eltillsats varmvatten"],["1959","Kompressorstarter"],["25137","El kompressor värme – ej ackumulerat"],["25138","El kompressor varmvatten – ej ackumulerat"],["25141","El tillsats värme – ej ackumulerat"],["25142","El tillsats varmvatten – ej ackumulerat"],["27378","Producerad värme – kompressor"],["27379","Producerat varmvatten – kompressor"],["27382","Producerad värme inklusive tillsats"],["27383","Producerat varmvatten inklusive tillsats"],["28392","Total produktion NIBE"],["28393","Total konsumtion NIBE"]]};
- const tabs=["Översikt","Driftoptimering",...Object.keys(groups).filter(t=>t!=="Översikt"),"Effektivitet","Alla parametrar","Historik"];
+ const tabs=[...Object.keys(groups),"Effektivitet","Alla parametrar","Historik"];
  let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata från myUplink':'Driftdata från myUplink saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+'</div><div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
  const val=id=>{const p=point(id);return fresh&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
  const dd=(a,b)=>val(a)!=null&&val(b)!=null?val(a)-val(b):null;
  const hpCards=(title,body)=>'<section class="grp"><h3>'+esc(title)+'</h3><div class="rowN" style="--c:4">'+body+'</div></section>';
  const hpItem=(id,label,unit)=>{const p=point(id),un=unit||p?.unit||"";if(id==="56150")return tileA(hpHistoryAttrs(id,label,un),esc(label),esc(hpModeLabel(p,fresh)),"","myUplink · kod visas om betydelsen saknas");return fresh&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,un),esc(label),esc(p.display),"","myUplink"):card(label,val(id),un,"myUplink",id);};
- if(hpTab==="Driftoptimering"){
-   const run=++hpoRun;
-   if(!el.querySelector("[data-hpo-period]"))el.innerHTML=h+'<div class="note">Läser in driftoptimering…</div>';
-   const analysis=await hpOptimizationHtml().catch(e=>'<div class="warn">Driftoptimering kunde inte läsas: '+esc(e.message)+'</div>');
-   if(run!==hpoRun||hpTab!=="Driftoptimering"||state.prop!=="235")return;
-   el.innerHTML=h+analysis;hpoBind(el);el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});return;
- }
  if(hpTab==="Översikt"){
    h+=hpSchematic(point,fresh);h+=hpCards("Aktuell driftstatus",tile("Driftstatus",esc(hpOperatingStatus(point,fresh)),"","Kompressor · prioritet · eltillsats"));
    h+=hpCards("Värmebärare",hpItem("8","Framledning","°C")+hpItem("10","Returledning","°C")+card("ΔT värmebärare",dd("8","10"),"°C","Framledning − retur")+hpItem("1708","Beräknad framledning","°C")+hpItem("55021","Värmebärarpump GP1","%"));
@@ -4791,6 +4797,7 @@ async function draw(){
   else if(state.tab==="energi"){await renderEnergi();fitDiagram();}
   else if(state.tab==="energianalys")await renderEnergyCheck();
   else if(state.tab==="varmepump")await renderHeatPump();
+  else if(state.tab==="driftoptimering")await renderDriftOptimization();
 
   else if(state.tab==="kameror")renderKameror();
   else if(state.tab==="idrott")await renderIdrott();
@@ -4878,7 +4885,7 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
+const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",driftoptimering:"chart",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
 function navIcons(){const menu=$("#mobileNav");if(menu)menu.innerHTML=[...document.querySelectorAll("#nav button:not([hidden])")].map(b=>`<option value="${esc(b.dataset.tab)}">${esc(b.textContent.trim())}</option>`).join("");document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="klimat")t="varmepump";
@@ -4889,7 +4896,7 @@ function showTab(t){
   state.tab=t;state.prop=(["oversikt","energi","energianalys","varmepump","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
   if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
-  for(const k of ["oversikt","energi","energianalys","varmepump","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
+  for(const k of ["oversikt","energi","energianalys","varmepump","driftoptimering","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
   const stale=t!=="idrott"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
 }
