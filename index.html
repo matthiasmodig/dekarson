@@ -4192,6 +4192,34 @@ async function hpoSensor(id,cap,range,rows){
  return rows.map(r=>{const a=b.get(r.key);return a?.length?a.reduce((n,v)=>n+v,0)/a.length:null;});
 }
 /* Gemensamt diagram med max två enheter. Separata skalor, luckor och negativa priser. */
+
+function hpoHoverDetails(row,chosen,i,opts={}){
+ const val=(v,unit,d=2)=>hpoFinite(v)?fmt(v,d)+" "+unit:"–";
+ const sign=(v,d=2)=>hpoFinite(v)?(v>0?"+":"")+fmt(v,d):"–";
+ const compare=(v,ref,unit="kr/kWh",d=3)=>{
+   if(!hpoFinite(v)||!hpoFinite(ref))return "–";
+   const diff=v-ref,pct=ref>0?100*diff/ref:null;
+   return sign(diff,d)+" "+unit+(pct==null?"":" ("+sign(pct,1)+" %)");
+ };
+ const line=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:3px 0"><span>'+esc(label)+'</span><b style="text-align:right;font-variant-numeric:tabular-nums">'+esc(value)+'</b></div>';
+ const grid=(title,body)=>'<div style="min-width:0"><b>'+esc(title)+'</b>'+body+'</div>';
+ const header=row.key.includes("T")?energyLocalTime.format(Date.parse(row.key)):row.key;
+ let body="";
+ if(opts.economy){
+   const ref=opts.economy.ref,wp=opts.economy.vp,actual=row.hpPrice;
+   const use=row.matched&&hpoFinite(row.e)&&hpoFinite(row.c)&&hpoFinite(ref);
+   const costRef=use?row.e*ref:null,benefit=use?costRef-row.c:null;
+   const pct=costRef>0?100*benefit/costRef:null;
+   body=grid("Energi och kostnad",line("Uppvärmning",val(row.heat,"kWh")+" · "+val(row.hc,"kr"))+line("Varmvatten",val(row.water,"kWh")+" · "+val(row.wc,"kr"))+line("VP totalt",val(row.e,"kWh")+" · "+val(row.c,"kr")))+
+   grid("Priser",line(row.key.includes("T")?"Timpris":"Intervallpris",val(row.price,"kr/kWh",3))+line("VP:s faktiska pris",val(actual,"kr/kWh",3))+line("Periodens snittpris",val(ref,"kr/kWh",3))+line("VP:s viktade periodpris",val(wp,"kr/kWh",3)))+
+   grid("Skillnad mot periodens snitt",line("Intervallpris − periodsnitt",compare(row.price,ref))+line("VP:s intervallpris − periodsnitt",compare(actual,ref))+line("VP:s periodpris − periodsnitt",compare(wp,ref))+line("Kostnad vid periodsnitt",val(costRef,"kr"))+line("Prisfördel i intervallet",benefit==null?"–":sign(benefit)+" kr"+(pct==null?"":" ("+sign(pct,1)+" %)")));
+ }else{
+   body=grid("Valda mätvärden",chosen.map(x=>line(x.name,val(x.vals[i],x.unit,x.unit==="kr/kWh"?3:2))).join(""));
+   if(opts.degree){const k=opts.degree.key,unit=opts.degree.unit,baseline=opts.degree.ref;body+=grid("Jämförelse med vald period",line("Periodens "+opts.degree.name,val(baseline,unit))+line("Avvikelse",compare(row[k],baseline,unit,2)));}
+ }
+ return '<div style="font-size:13px"><b>'+esc(header)+'</b>'+(row.key.includes("T")&&Date.parse(row.key)+3600000>Date.now()?' · ännu inte avslutad timme':'')+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px 24px;margin-top:8px">'+body+'</div>'+(opts.economy?'<div class="note" style="margin-top:5px">Negativ prisskillnad = billigare. Positiv prisfördel i kr = lägre kostnad än vid periodsnitt. Beloppsjämförelse kräver matchat underlag; totalen inkluderar ej klassificerad VP-energi.</div>':'')+'</div>';
+}
+
 function hpoChart(rows,series,opts={}){
  let chosen=series.filter(s=>s.vals.some(hpoFinite));if(chosen.length&&chosen.every(s=>s.axis==="right")){chosen=chosen.map(s=>({...s,axis:"left"}));opts={...opts,leftTemp:opts.rightTemp,invert:false};}if(!chosen.length||!rows.length)return '<div class="note">Historik saknas för valda parametrar.</div>';
  const W=1000,H=270,L=65,R=72,T=30,B=35,n=rows.length,bw=(W-L-R)/n,x=i=>L+(i+.5)*bw;
@@ -4205,9 +4233,13 @@ function hpoChart(rows,series,opts={}){
  g+='<text x="'+L+'" y="16">'+esc(left[0]?.unit||"")+'</text><text x="'+(W-5)+'" y="16" text-anchor="end" fill="'+(right[0]?.color||"currentColor")+'">'+esc((right[0]?.unit||"")+(opts.invert?" ↓":""))+'</text>';
  if(opts.shower)rows.forEach((r,i)=>{const hh=Number(energyLocalTime.formatToParts(Date.parse(r.key)).find(p=>p.type==="hour")?.value);if(hh>=20&&hh<23)g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="#269b68" opacity=".10"/>';});
  rows.forEach((r,i)=>{let b=0;for(const ser of stack){const v=ser.vals[i];if(!hpoFinite(v)||v<0)continue;const yy=y(b+v,ls),baseY=y(b,ls);g+='<rect x="'+(x(i)-bw*.34)+'" y="'+yy+'" width="'+(bw*.68)+'" height="'+Math.max(0,baseY-yy)+'" fill="'+ser.color+'" rx="1"/>';b+=v;}});
- for(const ser of chosen.filter(s=>!s.bar)){const aa=ser.axis==="right"?rs:ls,inv=ser.axis==="right"&&opts.invert;let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+ser.color+'" stroke-width="2.5" '+(ser.dash?'stroke-dasharray="'+ser.dash+'"':"")+'/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+ser.color+'"/>';seg=[];};ser.vals.forEach((v,i)=>{if(hpoFinite(v))seg.push(x(i)+","+y(v,aa,inv));else flush();});flush();}
- const step=Math.max(1,Math.ceil(n/12));rows.forEach((r,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-10)+'" text-anchor="middle">'+esc(r.label||r.key)+'</text>';const info=(r.label||r.key)+" · "+chosen.map(s=>s.name+" "+fmt(s.vals[i],2)+" "+s.unit).join(" · ");g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="transparent" data-t="'+esc(info)+'" onmouseover="document.getElementById(\''+rid+'\').textContent=this.dataset.t" ontouchstart="document.getElementById(\''+rid+'\').textContent=this.dataset.t"/>';});
- return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Driftoptimering">'+g+'</svg><div class="note" id="'+rid+'" style="min-height:20px">Håll över diagrammet för intervallvärden.</div>';
+ for(const ser of chosen.filter(s=>!s.bar)){const aa=ser.axis==="right"?rs:ls,inv=ser.axis==="right"&&opts.invert;let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+ser.color+'" stroke-width="'+(ser.dash?3.2:2.5)+'" '+(ser.dash?'stroke-dasharray="'+ser.dash+'"':"")+'/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+ser.color+'"/>';seg=[];};ser.vals.forEach((v,i)=>{if(hpoFinite(v))seg.push(x(i)+","+y(v,aa,inv));else flush();});flush();}
+ const step=Math.max(1,Math.ceil(n/12));rows.forEach((r,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-10)+'" text-anchor="middle">'+esc(r.label||r.key)+'</text>';
+ const info=hpoHoverDetails(r,chosen,i,opts);
+ const event="document.getElementById('"+rid+"').innerHTML=this.dataset.t;this.parentNode.querySelectorAll('[data-hpo-point]').forEach(x=>x.setAttribute('fill-opacity','0'));this.setAttribute('fill-opacity','.08')";
+ g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="currentColor" fill-opacity="0" data-hpo-point="1" tabindex="0" role="button" aria-label="'+esc(r.label||r.key)+'" data-t="'+esc(info)+'" onmouseover="'+esc(event)+'" ontouchstart="'+esc(event)+'" onclick="'+esc(event)+'" onfocus="'+esc(event)+'"/>';});
+ const initial=rows.map((r,i)=>({r,i})).filter(({r,i})=>hpoFinite(r.e)||chosen.some(z=>hpoFinite(z.vals[i]))).at(-1);
+ return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Driftoptimering">'+g+'</svg><div id="'+rid+'" style="border-top:1px solid var(--line);margin-top:8px;padding:10px 4px;min-height:80px">'+(initial?hpoHoverDetails(initial.r,chosen,initial.i,opts):'<div class="note">Håll muspekaren över diagrammet.</div>')+'</div>';
 }
 const hpoSeries=(rows,k,name,unit,color,extra={})=>({key:k,name,unit,color,vals:rows.map(r=>r[k]??null),...extra});
 function hpoControls(group,series){
@@ -4234,17 +4266,17 @@ async function hpOptimizationHtml(){
  const priceAvg=total.ref,weighted=total.matchedAvg;
  const get=(k,n,u,c,x={})=>hpoSeries(rows,k,n,u,c,x),heat=get("heat","Uppvärmning","kWh","#4388d4",{bar:true}),water=get("water","Varmvatten","kWh","#e69a40",{bar:true}),price=get("price",range.mode==="hour"?"Timpris":"Snittpris per "+(range.mode==="month"?"månad":"dygn"),"kr/kWh","#dc5757",{axis:"right"});
  const intervalVp=get("vpRate","VP:s snittpris per "+(range.mode==="hour"?"timme":range.mode==="day"?"dygn":"månad"),"kr/kWh","#8069bd",{axis:"right",vals:rows.map(r=>r.hpPrice)});
- const avg=get("avg","Periodens snittpris","kr/kWh","#dc5757",{axis:"right",dash:"6 4",vals:rows.map(()=>priceAvg)}),vpavg=get("vpavg","VP:s viktade snittpris","kr/kWh","#269b68",{axis:"right",dash:"2 4",vals:rows.map(()=>weighted)});
+ const avg=get("avg","Periodens snittpris","kr/kWh","#dc5757",{axis:"right",dash:"8 5",vals:rows.map(()=>priceAvg)}),vpavg=get("vpavg","VP:s viktade snittpris","kr/kWh","#269b68",{axis:"right",dash:"3 4",vals:rows.map(()=>weighted)});
  const select=(g,a)=>a.filter(s=>hpoSelection[g].includes(s.key));
  const periods=[["today","Idag"],["yesterday","Igår"],["date","Vald dag"],["week","Vecka"],["month","Månad"],["year","År"]];
- let h='<section class="grp"><h3>Gemensam tidsperiod – alla diagram</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>Datum <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><div class="note">'+range.s+' – '+range.e+' · '+(range.mode==="hour"?"Timvärden, avslutade timmar":range.mode==="day"?"Dygnsvärden":"Månadsvärden")+' · '+fmt(total.minutes/60,1)+' h uppmätt · '+fmt(total.matchedMinutes/60,1)+' h med jämförbart pris. Tibber + 0,448 kr/kWh enligt sparad rörlig prismodell, utan fasta avgifter.</div><div class="rowN" style="--c:4">'+tile("VP elenergi",fmt(total.e,2),"kWh","Shelly VP L1–L3")+tile("VP kostnad",fmt(total.c,2),"kr","Prissatt energi "+fmt(total.pe,2)+" kWh")+tile("Periodens snittpris",fmt(priceAvg,3),"kr/kWh","Matchade pris- och mätintervall")+tile("VP viktat elpris",fmt(total.vpavg,3),"kr/kWh","Matchad VP "+fmt(weighted,3)+" · prisfördel "+fmt(total.adv,1)+" %")+'</div></section>';
- const economics=[heat,water,price,avg,vpavg,intervalVp];
- h+=hpoPanel("economy","1. Ekonomi och drift",economics,hpoChart(rows,select("economy",economics),{shower:range.mode==="hour"}), "Staplarnas energi är beräknad fördelning av Shelly-el på värme och varmvatten. Ej klassificerad energi ("+fmt(total.unknown,2)+" kWh) ingår i VP-totalen men visas inte som egen serie. Snittpriser jämför endast matchat underlag; dygn med minst 95 % mättäckning.");
+ let h='<section class="grp"><h3>Gemensam tidsperiod – alla diagram</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>Datum <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><div class="note">'+range.s+' – '+range.e+' · '+(range.mode==="hour"?"Timvärden, avslutade timmar":range.mode==="day"?"Dygnsvärden":"Månadsvärden")+' · '+fmt(total.minutes/60,1)+' h uppmätt · '+fmt(total.matchedMinutes/60,1)+' h med jämförbart pris. Tibber + 0,448 kr/kWh enligt sparad rörlig prismodell, utan fasta avgifter.</div><div class="rowN" style="--c:4">'+tile("VP elenergi",fmt(total.e,2),"kWh","Shelly VP L1–L3")+tile("VP kostnad",fmt(total.c,2),"kr","Prissatt energi "+fmt(total.pe,2)+" kWh")+tile("Periodens snittpris",fmt(priceAvg,3),"kr/kWh","Matchade pris- och mätintervall")+tile("VP viktat elpris",fmt(weighted,3),"kr/kWh","Matchat underlag · prisfördel "+fmt(total.adv,1)+" % · faktiskt snitt "+fmt(total.vpavg,3))+'</div></section>';
+ const economics=[heat,water,price,avg,vpavg,...(range.mode==="hour"?[]:[intervalVp])];
+ h+=hpoPanel("economy","1. Ekonomi och drift",economics,hpoChart(rows,select("economy",economics),{shower:range.mode==="hour",economy:{ref:priceAvg,vp:weighted}}), "Staplarnas energi är beräknad fördelning av Shelly-el på värme och varmvatten. Ej klassificerad energi ("+fmt(total.unknown,2)+" kWh) ingår i VP-totalen men visas inte som egen serie. Snittpriser jämför endast matchat underlag; dygn med minst 95 % mättäckning.");
  h+='<div class="card hp-table-scroll" style="margin:0 0 16px"><table><thead><tr><th>Drift</th><th>kWh</th><th>kr</th><th>kr/kWh</th><th>Prisfördel</th></tr></thead><tbody>'+[["Uppvärmning",total.heat,total.hc,total.heatAvg,total.heatAdv],["Varmvatten",total.water,total.wc,total.waterAvg,total.waterAdv]].map(r=>'<tr><td>'+r[0]+'</td>'+r.slice(1).map((v,i)=>'<td>'+fmt(v,i===2?3:i===3?1:2)+(i===3&&hpoFinite(v)?" %":"")+'</td>').join("")+'</tr>').join("")+'</tbody></table><div class="note">Prisfördel mot jämnt fördelad el under motsvarande registrerade intervall, inte verifierad SPA-besparing.</div></div>';
  const gdDays=days;
  const gt=hpoTotals(range.mode==="hour"?rows:days),gr=rows,egd=hpoSeries(gr,"egd","kWh/graddag","kWh/GD","#4388d4",{bar:true}),cgd=hpoSeries(gr,"cgd","kr/graddag","kr/GD","#269b68",{bar:true}),gout=hpoSeries(gr,"out","Utetemperatur","°C","#dc5757",{axis:"right"});
  let degreeBody='<div class="rowN" style="--c:2">'+tile("Energi per graddag",fmt(gt.egd,2),"kWh/GD","Enbart klassificerad VP-värme")+tile("Kostnad per graddag",fmt(gt.cgd,2),"kr/GD","Enbart klassificerad VP-värme")+'</div>';
- for(const m of [egd,cgd])if(hpoSelection.degree.includes(m.key))degreeBody+=hpoChart(gr,[m,...(hpoSelection.degree.includes("out")?[gout]:[])],{rightTemp:true,invert:true});
+ for(const m of [egd,cgd])if(hpoSelection.degree.includes(m.key))degreeBody+=hpoChart(gr,[m,...(hpoSelection.degree.includes("out")?[gout]:[])],{rightTemp:true,invert:true,degree:{key:m.key,name:m.name,unit:m.unit,ref:gt[m.key]}});
  if(!hpoSelection.degree.includes("egd")&&!hpoSelection.degree.includes("cgd")&&hpoSelection.degree.includes("out"))degreeBody+=hpoChart(gr,[{...gout,axis:"left"}],{leftTemp:true});
  h+=hpoPanel("degree","2. Energieffektivitet", [egd,cgd,gout],degreeBody,"Bas 17 °C. Endast avslutade "+(range.mode==="hour"?"timmar":"dygn")+" med minst 95 % mättäckning och matchad temperatur. "+(range.mode==="hour"?"Timkvoter är indikativa eftersom huset lagrar värme. Graddagar för en timme = max(0,17 − utetemperatur) × mättid/24 timmar. ":"")+"Periodkvot = summa värmeenergi eller kostnad / summa graddagar. Separata enheter och omvänd utetemperaturskala.");
  const nibe=Object.values(state.devices||{}).find(d=>/NIBE S1255/i.test(devName(d)))?.id;
