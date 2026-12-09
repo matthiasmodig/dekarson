@@ -4108,8 +4108,10 @@ function operatingNotice(d){
   const rule=rules.find(([id,expected])=>id&&d.id===id&&on===expected);
   return rule?{level:rule[2],reason:rule[3]}:null;
 }
+function lightingControlSnapshot(){try{const x=JSON.parse(logicValue("daf111a9-9233-4beb-b7ad-40c51f1ab000")||"null");return x&&typeof x.active==="object"&&x.active?x:null;}catch{return null;}}
 function deviceDrift(d){
   const a=[]; if(!d)return a;
+  const fault=lightingControlSnapshot()?.active?.[d.id];if(fault)a.push({level:"bad",reason:"Styravvikelse belysning · "+String(fault.flow||"Homey-flow")+" · önskat "+(fault.desired===true?"på":fault.desired===false?"av":"okänt")});
   if(d.available===false)a.push({level:"bad",reason:"Saknar kontakt"});
   for(const [cap,label] of [["alarm_smoke","Brandlarm"],["alarm_water","Vattenlarm"],["alarm_generic","Aktivt enhetslarm"]])if(capVal(d,cap)===true)a.push({level:"bad",reason:label});
   const notice=operatingNotice(d);if(notice)a.push(notice);
@@ -4126,6 +4128,7 @@ function allDrift(prop=state.prop){
   }
   if(prop==="235"&&Object.keys(state.devices||{}).length&&!isDemo()&&categoryBalance235Flag())rows.push({level:"warn",name:"Energibalans",zone:"Energi",reason:"Kategorier överstiger huvudmätningen; inväntar samstämmiga värden"});
   if(state.logicFetchFailed&&prop==="235")rows.push({level:"warn",name:"Homey Logic",zone:"System",reason:"Senaste variabelhämtning misslyckades"});
+  if(prop==="235"&&!isDemo()){const monitor=lightingControlSnapshot();if(!monitor||!Number.isFinite(monitor.updatedAt)||Date.now()-monitor.updatedAt>600000)rows.push({level:"warn",name:"Belysningens styrkontroll",zone:"System",reason:"Verifieringsdata saknas eller är äldre än 10 minuter"});}
   if(state.refreshFailed&&prop==="235")rows.unshift({level:"bad",name:"Homey",zone:"System",reason:"Senaste hämtning misslyckades"});
   const rank={bad:0,warn:1,info:2};return rows.sort((a,b)=>(rank[a.level]??3)-(rank[b.level]??3));
 }
