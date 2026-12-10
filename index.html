@@ -1200,7 +1200,7 @@ async function devModalHtml(id){
   return h;}
 /* El nu: visar läget i dashboarden och skickar samma rapport till WhatsApp via ett eget Homey-flöde */
 const ELNU_FLOW="e308c047-44ea-41b3-93a4-266962abe524",ELNU={live:"560efffc-57e8-4277-a202-933f2f6efb58",month:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",price:"d58b4538-b597-4d48-b58d-1794b7ff6d64"};
-function monthlyBillHtml(){
+function monthlyBillData(){
   const b=liveBoth(), energy=b.kw.month, raw=b.kr.month, fixed=fixedMonthlyFee(todayStr().slice(0,7));
   const variable=Number.isFinite(raw)?(state.prop==="235"?(raw>=BOOKED_HOUSE_FEE_235?raw-BOOKED_HOUSE_FEE_235:null):raw):null;
   const total=variable!=null?variable+fixed:null;
@@ -1208,14 +1208,22 @@ function monthlyBillHtml(){
   const elapsed=p.day-1+p.hour/24+p.minute/1440,days=new Date(Date.UTC(p.year,p.month,0)).getUTCDate();
   const forecast=elapsed>0&&variable!=null?fixed+variable*days/elapsed:null, forecastEnergy=elapsed>0&&Number.isFinite(energy)?energy*days/elapsed:null;
   const month=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long",year:"numeric"}).format(now);
+  return {energy,variable,fixed,total,forecast,forecastEnergy,month,rate:energy>0&&total!=null?total/energy:null,forecastRate:forecastEnergy>0&&forecast!=null?forecast/forecastEnergy:null};
+}
+function monthlyBillHtml(){
+  const {energy,variable,fixed,total,forecast,forecastEnergy,month}=monthlyBillData();
   return '<section class="grp"><h3>Elräkning och månadsprognos</h3><div class="note">'+esc(month)+' · aktuell kalendermånad, oberoende av vald jämförelseperiod.</div><div class="grid">'+
     tile("Elräkning hittills",fmt(total,2),"kr",fmt(energy,2)+" kWh · inkl. fast avgift","hero")+
-    tile("Månadsprognos",fmt(forecast,0),"kr",fmt(forecastEnergy,0)+" kWh · inkl. fast avgift")+
+    tile("Månadsprognos",fmt(forecast,0),"kr",fmt(forecastEnergy,0)+" kWh · "+fmt(forecastEnergy>0&&forecast!=null?forecast/forecastEnergy:null,2)+" kr/kWh · inkl. fast avgift")+
     tile("Rörlig kostnad",fmt(variable,2),"kr","Exkl. fast avgift")+
     tile("Fast månadsavgift",fmt(fixed,2),"kr","En gång per månad")+
     tile("Snittpris inkl. avgift",fmt(energy>0&&total!=null?total/energy:null,2),"kr/kWh","Total kostnad")+
     tile("Snittpris exkl. avgift",fmt(energy>0&&variable!=null?variable/energy:null,2),"kr/kWh","Rörlig kostnad")+
     '</div><div class="note">Prognosen bygger på hittillsvarande genomsnitt per dygn. Fast avgift räknas inte upp. '+(state.prop==="236"?"Homeys månadsbelopp är rörligt; fast avgift läggs till exakt en gång.":"")+'</div></section>';
+}
+function monthlyBillOverviewHtml(){
+  const x=monthlyBillData(),summary=(cost,energy,rate)=>'<div class="v" style="font-size:clamp(20px,3vw,30px);white-space:normal">'+fmt(cost,0)+' <small>kr</small></div><div class="s">'+fmt(energy,1)+' kWh · '+fmt(rate,2)+' kr/kWh</div>';
+  return '<section class="grp"><div class="card" style="padding:14px"><h3 style="margin:0 0 4px">Elfaktura · '+esc(x.month)+'</h3><div class="note" style="margin:0 0 10px">Dekarsön '+esc(state.prop)+' · inklusive fast månadsavgift</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><div><div class="note" style="margin:0;font-weight:600">Innevarande månad hittills</div>'+summary(x.total,x.energy,x.rate)+'</div><div style="border-left:1px solid var(--line);padding-left:12px"><div class="note" style="margin:0;font-weight:600">Prognos hela månaden</div>'+summary(x.forecast,x.forecastEnergy,x.forecastRate)+'</div></div><div class="note" style="margin:8px 0 0">Beräknad faktura, inte utfärdad. Prognos baserad på hittillsvarande dygnssnitt; fast avgift ingår en gång.</div></div></section>';
 }
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
@@ -1697,6 +1705,7 @@ async function render236(){
   if(ph.length)h+=`<div class="card tile" data-fashist="1" tabindex="0" role="button" title="Visa statistik" style="cursor:pointer"><div class="l">${ic("Fas")}Faser<button type="button" class="btn sm" data-fasinfo="1" title="Vad som hänger på varje fas" aria-label="Info om faserna" style="margin-left:auto;padding:1px 9px;border-radius:50%;font-weight:700">i</button></div><div style="display:grid;grid-template-columns:repeat(${ph.length},1fr);gap:8px;margin-top:4px">${ph.map(([i,d])=>`<div><div class="note" style="margin:0">L${i}</div><div class="v" style="font-size:22px">${fmt(capVal(d,"measure_power"),0)} <small>W</small></div><div class="s">${capVal(d,"measure_current")!=null?fmt(capVal(d,"measure_current"),1)+" A":""}</div></div>`).join("")}</div></div>`;
   h+=dualTile('data-card="d236"',"Denna månad",{v:b.kr.month,un:"kr"},{v:b.kw.month,un:"kWh"})+dualTile('data-card="d236"',"I år",{v:b.kr.year,un:"kr"},{v:b.kw.year,un:"kWh"});
   h+=`</div>`;
+  h+=monthlyBillOverviewHtml();
   h+=await medelEffektHtml();
   if(ctl.length)h+=`<div class="zonehead"><b>${ic("Styrning")}Styr och kontroll</b></div><div class="grid">${ctl.map(devCard).join("")}</div>`;
   {const tl=[];
@@ -1728,7 +1737,7 @@ async function renderOversikt(){
     g1+=tileA('data-chart="hours"',"Pågående timmes medeleffekt",md&&md.hour?fmt(md.hour.v,2):"–","kW",md&&md.hour?"Ofullständig timme · "+fmt(md.hour.kwh,2)+" kWh på "+fmt(md.hour.min,0)+" min":"Inväntar mätvärde"+(md&&md.hourWhy?" · "+md.hourWhy:""));
     g1+=tileA('data-tpavg="1"',"Elpris nu",pnow!=null?fmt(pnow,2):"–","kr/kWh",ph0!=null?"Nästa 8 h i snitt: "+fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2):"Tibber + påslag");
     g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText(rd,rdp,"kr")},{v:kd,un:"kWh",dec:1,sub:dayPaceText(kd,kdp,"kWh")});
-    h+=catPowerHtml(g1)+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
+    h+=catPowerHtml(g1)+monthlyBillOverviewHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
@@ -4546,6 +4555,7 @@ async function ksHtml(){
  let h='<section class="grp"><h3>Klimatoptimering – parallell testsimulering</h3><div class="card"><strong>ENDAST SIMULERING · Inga kommandon till Homey eller NIBE</strong><div class="note">Historisk uppspelning av verkliga temperaturvärden var 15:e minut, med nuvarande rumsmål och vikter. Varje modell börjar på 0 vid periodens start. Ingen interpolering av saknade mätningar. Lokalt arkiv fylls på vid öppning/uppdatering, inte när sidan är stängd. Simulerade kurvsteg påverkar inte mätvärdena och är inte uppmätt energibesparing.</div><div class="bar"><label>Testperiod <select id="ksSpan"><option value="24" '+(ksSpan==="24"?"selected":"")+'>Senaste 24 timmar</option><option value="12" '+(ksSpan==="12"?"selected":"")+'>Senaste 12 timmar</option><option value="6" '+(ksSpan==="6"?"selected":"")+'>Senaste 6 timmar</option><option value="168" '+(ksSpan==="168"?"selected":"")+'>Senaste 7 dagar (lokalt arkiv)</option><option value="336" '+(ksSpan==="336"?"selected":"")+'>Senaste 14 dagar (lokalt arkiv)</option></select></label><button class="btn sm" id="ksRefresh">Läs om historiken</button></div><div class="note">Full täckning i historiken: '+fmt(pct,1)+' % · senaste befintliga Homey-simulering: '+esc(live?.at||"saknas")+' · saknade givare nu enligt Homey: '+esc((live?.missing||[]).join(", ")||"inga rapporterade")+'. Historiska loggar visar inte alltid historisk enhetstillgänglighet.</div>';
  h+='<div class="note">Lokalt arkiv: '+archive.length+' kvartspunkter över '+fmt(archiveDays,1)+' dygn. '+(saved?'Sparat i denna webbläsare.':'Kunde inte spara lokalt.')+' Längre perioder kan innehålla luckor. Nuvarande givarbortfall används inte som underlag för verklig styrning.</div>';
  if(errors.length)h+='<div class="warn">Historik saknas för '+esc(errors.join(", "))+'</div>';
+ h+=monthlyBillOverviewHtml();
  h+='<div class="rowN" style="--c:3">'+results.map((a,i)=>{const x=a.at(-1);return tile(KS_MODELS[i].name,fmt(x?.level,0),"steg",esc(x?.reason||"saknas"));}).join("")+'</div>';
  h+='<h4>Kurvförskjutning – simulerade styrbeslut</h4><div class="note"><strong>Ingen verklig styrning sker.</strong> 0 = ordinarie värmekurva, −1 till −5 = tänkt sänkning, +1 till +2 = tänkt höjning. Luckor = otillräckliga givardata. Linjer kan överlappa; håll över diagrammet för samtliga modellvärden.</div>'+ksLegend(series)+hpoChart(labels,series);
  h+='<h4>Viktad avvikelse och minsta komfortmarginal</h4>'+ksLegend(tempSeries)+hpoChart(labels,tempSeries,{leftTemp:true})+'<div class="note">Uppmätta temperaturer under befintlig drift – inte temperaturer som orsakats av simuleringen.</div>';
