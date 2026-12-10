@@ -1335,12 +1335,18 @@ function elNuHtml(){
   <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(variable==null?null:variable+FIX,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Inkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Inkl. fast avgift")}</div>
   <div style="margin-top:10px">${sent}</div>${demo?'<div class="note">Demodata.</div>':""}`;
 }
-function safeRestartBtn(){
-  const ID="5ffe013f-1f77-41cf-b40e-9c7d2dc32707",f=state.flows.find(x=>x.id===ID)||state.flows.find(x=>/starta upp efter strömavbrott/i.test(x.name));
-  if(!f&&!isDemo())return "";const fid=f?f.id:ID;
-  const cf="Starta efter strömavbrott? Flödet återställer matningen till värmepump, avloppspump och ventilation, stänger av entrévärmen och slår på frysvakten vid högst 10 °C. Homey kontrollerar Shelly-anslutningen och skickar en statusrapport.";
-  return `<button class="btn sm" data-act="flow" data-id="${esc(fid)}" data-confirm="${esc(cf)}" style="background:#c53838;border-color:#c53838;color:#fff;font-weight:600" title="Startar flödet Starta upp efter strömavbrott">${state.flash[fid]?"Skickat ✓":"Säkerhetsomstart"}</button>`;
+const SECURITY_STATUS_ID="4a937be4-356f-4388-96ec-ad2ce8e9f22b",SECURITY_FLOWS={check:"2e822f51-8c88-46ee-b405-c405bfd172a1",normal:"5ffe013f-1f77-41cf-b40e-9c7d2dc32707",extended:"b7bd209e-b650-46b0-b05b-0c808d0ab4d2"};
+function safeRestartBtn(){return '<button class="btn sm" data-act="securityopen" style="background:#c53838;border-color:#c53838;color:#fff;font-weight:600">Säkerhetscentral</button>';}
+async function securityModalHtml(){
+ let x={},audit={},sheetText="Ej kontrollerad",sheetOK=false;
+ if(!isDemo()){state.vars=null;await loadVars();try{x=JSON.parse(logicValue(SECURITY_STATUS_ID)||"{}");}catch{}try{audit=JSON.parse(logicValue("39637bcf-4c3f-483f-a33e-1ce635ed7ea7")||"{}");}catch{}
+ try{state.dagbok=null;const D=await loadDagbok(),day=addDays(todayStr(),-1),row=D?.[day],pairs=[[row?.tibber?.kwh,audit.total_kwh],[row?.tibber?.kr,audit.total_kr],[row?.d236?.kwh,audit.kwh236],[row?.d236?.kr,audit.kostnad236]];const match=audit.datum===day&&pairs.every(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.02);sheetOK=match;sheetText=match?day+" · båda fastigheternas dygnskWh och kr stämmer med Homeys export":day+" · "+(!row?"rad saknas eller kan inte läsas":"värden eller exportdatum behöver stämmas av");}catch(e){sheetText="Kalkylblad kunde inte läsas: "+e.message;}}
+ const running=x.status==="Pågår"&&Date.now()-Date.parse(x.started)<15*60000,st=x.status==="Pågår"&&!running?"Avbruten eller försenad":x.status||"Ej körd";
+ const btn=(mode,title,desc)=>'<div class="card" style="margin:8px 0"><h3>'+title+'</h3><div class="note">'+desc+'</div><button class="btn '+(mode==="extended"?"":"pri")+'" data-act="securityrun" data-v="'+mode+'" '+(running||isDemo()?"disabled":"")+'>Starta '+title.toLowerCase()+'</button></div>';
+ return '<div class="mhead"><h2>Säkerhetscentral · 235 och 236</h2><span class="grow"></span><button class="btn" data-act="securityrefresh">Uppdatera status</button><button class="btn" data-close="1">Stäng</button></div>'+btn("check","Systemkontroll","Läser driftstatus och exportkvitton, ändrar inte enheternas styrning.")+btn("normal","Säkerhetsomstart","Villkorad appomstart, väntar på återanslutning och återställer endast kritiska driftlägen.")+btn("extended","Utökad omstart","Båda Shelly-apparna i turordning med 30 min omstartsspärr, därefter kritiska kontroller.")+'<div class="card" style="margin-top:12px"><h3>Senaste kontroll</h3><b>'+esc(st)+'</b><div class="note">'+esc(x.mode||"")+' · '+esc(x.finished||x.started||"")+'</div>'+(Array.isArray(x.checks)?x.checks.map(q=>'<div class="bar" style="margin:4px 0"><b>'+esc(q.name)+'</b><span class="grow"></span><span class="pill">'+esc(({ok:"OK",info:"Info",varning:"Avvikelse",fel:"Fel"})[q.status]||q.status)+'</span></div><div class="note">'+esc(q.detail)+'</div>').join(""):"")+'</div><div class="card" style="margin-top:12px"><h3>Google Sheets · Dagsbok</h3><b>'+esc(sheetOK?"Avstämd":"Ej verifierad")+'</b><div class="note">'+esc(sheetText)+'</div><div class="note">Läsning av gårdagens dagsboksrad för 235 och 236. Full kontroll av kvart-, tim- och VP-historik görs separat. Ingen ny rad skrivs vid omstart.</div></div><div class="note">NIBE, SPA och pågående timers ändras inte. Inga energiräknare nollställs. Uppdatera status efter genomförd kontroll.</div>';
 }
+async function securityRun(mode){const id=SECURITY_FLOWS[mode];if(!id||isDemo())return;const msg=mode==="extended"?"Starta om båda Shelly-apparna i turordning och återställ kritiska driftlägen?":mode==="normal"?"Starta säkerhetsomstart och återställ kritiska driftlägen?":null;if(msg&&!confirm(msg))return;await api("/api/manager/flow/advancedflow/"+id+"/trigger",{method:"POST",body:"{}"});await new Promise(r=>setTimeout(r,700));}
+
 function statusBar(){
   const L=statusLists(),unl=L.locks.filter(x=>!x.ok).length,al=L.alarms.length+L.open.length;
   const chip=(k,dot,txt)=>`<button class="chip" data-status="${k}"><span class="dot ${dot}"></span>${txt}</button>`;
@@ -3294,6 +3300,7 @@ async function renderModal(){
   if(m.t==="status"){body.innerHTML=statusModalHtml(m.k);return;}
   if(m.t==="cal"){body.innerHTML=calModalHtml();return;}
   if(m.t==="room"){body.innerHTML=roomModalHtml(m.k);return;}
+  if(m.t==="security"){const h=await securityModalHtml();if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="accounts"){const v=await accountModalHtml();if(state.modal===m)body.innerHTML=v;return;}
   if(m.t==="roomTempSettings"){body.innerHTML=roomTempSettingsHtml();return;}
   if(m.t==="dagbok"){body.innerHTML=`<div class="mhead"><h2>Dagbok</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`+await dagbokHtml(true);return;}
@@ -5337,6 +5344,9 @@ document.addEventListener("click",async e=>{
     else if(act==="elnuSend"){b.disabled=true;try{await runFlow(ELNU_FLOW);state.flash.elnu=true;delete state.flash.elnuErr;}catch(e){state.flash.elnuErr=e.message;delete state.flash.elnu;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
     else if(act==="shoedry"){b.disabled=true;try{await shoeDryerAction(b.dataset.v);}finally{b.disabled=false;}}
     else if(act==="outletmode"){const d=evDevice("zoeOutlet"),mode=b.dataset.v,fid=OUTLET_FLOWS[mode];if(!d||d.available===false||!fid)return;b.disabled=true;try{if(isDemo()){await setCap(d.id,"onoff",mode==="timer"?true:!capVal(d,"onoff"));await draw();}else{await api("/api/manager/flow/flow/"+fid+"/trigger",{method:"POST",body:"{}"});await new Promise(r=>setTimeout(r,700));await refresh({force:true});}}finally{b.disabled=false;}}
+    else if(act==="securityopen"){openModal("security","");return;}
+    else if(act==="securityrefresh"){await renderModal();return;}
+    else if(act==="securityrun"){b.disabled=true;try{await securityRun(b.dataset.v);if(state.modal?.t==="security")await renderModal();}finally{b.disabled=false;}}
     else if(act==="flow"){if(b.dataset.confirm&&!confirm(b.dataset.confirm))return;await runFlow(id);state.flash[id]=true;draw();setTimeout(()=>{delete state.flash[id];draw();},1800);}
     else if(act==="zone"){const to=b.dataset.to==="true",z=b.dataset.zone;
       const targets=propDevices().filter(d=>isLamp(d)&&hasOnoff(d)&&isShown(d)&&zoneName(d)===z);b.disabled=true;const results=await Promise.allSettled(targets.map(d=>setCap(d.id,"onoff",to)));const failed=targets.filter((d,i)=>results[i].status==="rejected");if(!isDemo()){await refresh({force:true});}else await draw();const unconfirmed=targets.filter(d=>state.refreshFailed||capVal(state.devices[d.id],"onoff")!==to||state.devices[d.id]?.available===false);state.groupResult={zone:z,ok:targets.length-new Set([...failed,...unconfirmed]).size,total:targets.length,failed:[...new Set([...failed,...unconfirmed])].map(devName)};await draw();}
