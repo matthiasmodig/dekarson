@@ -326,18 +326,27 @@ const DEFAULTS={
   ui:{devices:{},flows:{},status:{lights:true,sockets:true,locks:true,open:true,alarms:true,motion:true,battery:true,temps:true}}
 };
 const SRC=[{k:"tibber",name:"Tibber, hela huset",total:true},{k:"hush",name:"Hushållsel"},{k:"uppv",name:"Uppvärmning"},{k:"vp",name:"Värmepump"},{k:"ovr",name:"Övrigt"}];
-const MONTHLY_FIXED_FEE_235=370;
-const COST_COMPARISON_NOTE="Kronor och kr/kWh avser rörlig elkostnad, utan fasta avgifter. Fast avgift 370 kr per fastighet ingår i elräkningens total och månadsprognos, inte i jämförelser.";
+const BOOKED_HOUSE_FEE_235=370;
+function fixedMonthlyFee(ym){
+  if(ym<"2026-12")return BOOKED_HOUSE_FEE_235;
+  const [y,m]=ym.split("-").map(Number),days=new Date(Date.UTC(y,m,0)).getUTCDate(),yearDays=(Date.UTC(y+1,0,1)-Date.UTC(y,0,1))/864e5;
+  return Math.round((y===2026?4941:6155)*days/yearDays*100)/100+49;
+}
+function tariffMarkup(at=Date.now()){
+  const n=Number(cfg.markup??0.448);
+  return n===0.448&&new Date(at)>=new Date("2026-12-31T23:00:00Z")?0.4505:n;
+}
+const COST_COMPARISON_NOTE="Kronor och kr/kWh avser rörlig elkostnad, utan fasta avgifter. Fast avgift per fastighet ingår i elräkningens total och månadsprognos, inte i jämförelser.";
 // 235:s äldre husrapport och äldre Övrigt innehåller avgiften på månadens första dygn.
 // 236:s dagbok och befintliga mätserie redovisar rörlig kostnad; dra inte av en avgift som inte bokförts där.
 function variableHouseDayCost(prop,day,raw){
   if(!Number.isFinite(raw))return null;
-  if(prop==="235"&&day.endsWith("-01"))return raw>=MONTHLY_FIXED_FEE_235?raw-MONTHLY_FIXED_FEE_235:null;
+  if(prop==="235"&&day.endsWith("-01"))return raw>=BOOKED_HOUSE_FEE_235?raw-BOOKED_HOUSE_FEE_235:null;
   return raw;
 }
 function variableOtherDayCost(day,raw,containsFee){
   if(!Number.isFinite(raw))return null;
-  if(containsFee&&day.endsWith("-01"))return raw>=MONTHLY_FIXED_FEE_235?raw-MONTHLY_FIXED_FEE_235:null;
+  if(containsFee&&day.endsWith("-01"))return raw>=BOOKED_HOUSE_FEE_235?raw-BOOKED_HOUSE_FEE_235:null;
   return raw;
 }
 function normalizeComparisonCosts(S){
@@ -365,7 +374,8 @@ function completeMonthReport(T,ym,today=todayStr()){
   if(end>=today)return null;
   const e=sumRange(T,"kwh",start,end),c=sumRange(T,"kr",start,end);
   if(e.missing||c.missing||!Number.isFinite(e.v)||!Number.isFinite(c.v))return null;
-  return {month:ym,energy:e.v,variable:c.v,fixed:MONTHLY_FIXED_FEE_235,total:c.v+MONTHLY_FIXED_FEE_235};
+  const fixed=fixedMonthlyFee(ym);
+  return {month:ym,energy:e.v,variable:c.v,fixed,total:c.v+fixed};
 }
 function fullMonthReportsHtml(T,months,prop){
   const rows=months.map(m=>completeMonthReport(T,m)).filter(Boolean);
@@ -796,7 +806,7 @@ async function hourlyKrBest(id){try{const c=await hourlyKrCum(id);if(c)return c;
 async function hourlyKr(id){
   if(!id)return {};
   const ph=await loadPriceHist(),es=await logEntries(id,"measure_power","last7Days"),sm={},ct={};
-  for(const e of es){if(e.v==null)continue;const k=hourKey(new Date(e.t));sm[k]=(sm[k]||0)+e.v;ct[k]=(ct[k]||0)+1;}
+  for(const e of es){if(e.v==null)continue;const k=hourKey(new Date(e.t));sm[k]=(sm[k]||0)+e.v+(useE?0:tariffMarkup(e.t));ct[k]=(ct[k]||0)+1;}
   const out={},bad={};
   for(const k in sm){const kw=sm[k]/ct[k]/1000,d=k.slice(0,10);
     if(kw<0.005){if(out[d]==null)out[d]=0;continue;}
@@ -1076,7 +1086,7 @@ function liveEnergy(){
     const d=state.devices[cfg.ids.tibber],lv=state.devices[cfg.ids.live235],pr=state.devices[cfg.ids.price];
     const w=capVal(lv,"measure_power")??capVal(d,"measure_watt_avg");
     const price=capVal(pr,"measure_price_total");
-    return {w,price:price!=null?price+Number(cfg.markup||0):null,
+    return {w,price:price!=null?price+tariffMarkup():null,
       day:capVal(d,k+"this_day"),prevDay:capVal(d,k+"last_day"),
       month:capVal(d,k+"this_month"),prevMonth:capVal(d,k+"last_month"),
       year:capVal(d,k+"this_year"),prevYear:capVal(d,k+"last_year")};
@@ -1191,8 +1201,8 @@ async function devModalHtml(id){
 /* El nu: visar läget i dashboarden och skickar samma rapport till WhatsApp via ett eget Homey-flöde */
 const ELNU_FLOW="e308c047-44ea-41b3-93a4-266962abe524",ELNU={live:"560efffc-57e8-4277-a202-933f2f6efb58",month:"9984ff30-8ea8-4a59-8b77-ca10a9722cdf",price:"d58b4538-b597-4d48-b58d-1794b7ff6d64"};
 function monthlyBillHtml(){
-  const b=liveBoth(), energy=b.kw.month, raw=b.kr.month, fixed=MONTHLY_FIXED_FEE_235;
-  const variable=Number.isFinite(raw)?(state.prop==="235"?(raw>=fixed?raw-fixed:null):raw):null;
+  const b=liveBoth(), energy=b.kw.month, raw=b.kr.month, fixed=fixedMonthlyFee(todayStr().slice(0,7));
+  const variable=Number.isFinite(raw)?(state.prop==="235"?(raw>=BOOKED_HOUSE_FEE_235?raw-BOOKED_HOUSE_FEE_235:null):raw):null;
   const total=variable!=null?variable+fixed:null;
   const now=new Date(),p=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(now).map(x=>[x.type,Number(x.value)]));
   const elapsed=p.day-1+p.hour/24+p.minute/1440,days=new Date(Date.UTC(p.year,p.month,0)).getUTCDate();
@@ -1214,13 +1224,13 @@ function elNuHtml(){
   const W=demo?1840:v(live,"measure_power"),A=[1,2,3].map(i=>demo?[4.1,2.8,3.3][i-1]:v(live,"measure_current.L"+i));
   const cur=demo?1.12:v(pr,"meter_price_h0"),avg=demo?0.98:v(pr,"meter_price_this_day_avg"),kr=demo?1860:v(mon,"meter_money_this_month"),kwh=demo?1320:v(mon,"meter_kwh_this_month");
   const now=new Date(),parts=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(now).map(x=>[x.type,Number(x.value)]));
-  const days=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),el=parts.day-1+parts.hour/24+parts.minute/1440,FIX=MONTHLY_FIXED_FEE_235;
-  const variable=kr!=null&&(demo||kr>=FIX)?kr-FIX:null;
+  const days=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),el=parts.day-1+parts.hour/24+parts.minute/1440,FIX=fixedMonthlyFee(todayStr().slice(0,7));
+  const variable=kr!=null&&(demo||kr>=BOOKED_HOUSE_FEE_235)?kr-BOOKED_HOUSE_FEE_235:null;
   const fk=el>0&&variable!=null?FIX+variable*days/el:null,fe=el>0&&kwh!=null?kwh*days/el:null;
   const mn=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",month:"long"}).format(now);
   const sent=state.flash.elnuErr?`<div class="warn">Kunde inte skicka till WhatsApp: ${esc(state.flash.elnuErr)}</div>`:state.flash.elnu?'<div class="note" style="color:var(--good);font-weight:600">Skickat till WhatsApp-gruppen ✓</div>':'<div class="note">Rapporten skickas bara om du trycker på Skicka till WhatsApp.</div>';
   return `<div class="mhead"><h2>El nu · Dekarsön 235</h2><span class="grow"></span><button class="btn pri" data-act="elnuSend">Skicka till WhatsApp</button><button class="btn" data-close="1">Stäng</button></div>
-  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(kr,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Inkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Inkl. fast avgift")}</div>
+  <div class="grid">${tile("Effekt just nu",W!=null?fmt(W,0):"–","W",A.map((a,i)=>"L"+(i+1)+" "+(a!=null?fmt(a,1):"–")+" A").join(" · "))}${tile("Elpris nu",cur!=null?fmt(cur,2):"–","kr/kWh","Dagens snitt "+(avg!=null?fmt(avg,2):"–"))}${tile("Hittills i "+mn,fmt(variable==null?null:variable+FIX,0),"kr",(kwh!=null?fmt(kwh,0)+" kWh · ":"")+"Inkl. fast avgift")}${tile("Prognos "+mn,fmt(fk,0),"kr",(fe!=null?fmt(fe,0)+" kWh · ":"")+"Inkl. fast avgift")}</div>
   <div style="margin-top:10px">${sent}</div>${demo?'<div class="note">Demodata.</div>':""}`;
 }
 function safeRestartBtn(){
@@ -1450,8 +1460,8 @@ async function calHtml(){
 function planSlots(){
   /* Tibber-priser (hela publicerade perioden, kvartar → timmedel, inkl. påslag) har företräde framför Homeys 8-timmarsfönster */
   const td=state.tp&&state.tp.d,iv=td&&!td.error?td.intervals||[]:[];
-  if(iv.length){const mk=Number(cfg.markup||0.448),nk=hourKey(new Date()),g=new Map();
-    for(const x of iv){const k=hourKey(new Date(x.s));if(k<nk)continue;const a=g.get(k)||{s:0,n:0};a.s+=x.t+mk;a.n++;g.set(k,a);}
+  if(iv.length){const nk=hourKey(new Date()),g=new Map();
+    for(const x of iv){const k=hourKey(new Date(x.s));if(k<nk)continue;const a=g.get(k)||{s:0,n:0};a.s+=x.t+tariffMarkup(x.s);a.n++;g.set(k,a);}
     const out=[...g.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([k,a])=>({k,v:a.s/a.n}));
     if(out.length>=2)return out;}
   const ed=state.devices[cfg.ids.elpris],now=new Date(),nk=hourKey(now),m=new Map();
@@ -1506,8 +1516,8 @@ async function loadTibber(){
     catch(e){d={error:e.message,intervals:[]};}}
   state.tp={at:now,d,k:String(isDemo())};return d;}
 async function tpAvgModalHtml(){
-  const mk=Number(cfg.markup||0.448),dN=state.tp&&state.tp.d,tk=t=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm"}).format(new Date(t));
-  let h=`<h2 style="margin:0 0 4px">${ic("Elpris","coin")}Snittpris per dag · importpris</h2><div class="note" style="margin:0 0 10px">Tibber <code>total</code> + ${fmt(mk,3)} kr/kWh, öre/kWh. Preliminärt.</div>`;
+  const dN=state.tp&&state.tp.d,tk=t=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm"}).format(new Date(t));
+  let h=`<h2 style="margin:0 0 4px">${ic("Elpris","coin")}Snittpris per dag · importpris</h2><div class="note" style="margin:0 0 10px">Tibber <code>total</code> + datumstyrt nätpåslag, öre/kWh. Preliminärt.</div>`;
   let days=[],note="";
   if(isDemo()){const t0=new Date();t0.setHours(12,0,0,0);for(let i=0;i<60;i++){const d=new Date(t0.getTime()-i*864e5);const avg=0.55+0.35*Math.sin(i/6)+((i*13)%7)*0.02;days.push({day:tk(d),n:96,avg:avg,min:avg-0.2,max:avg+0.3});}days.reverse();}
   else if(isCloud()){try{const r=await fetch(base()+"/tibber?history=1",{headers:{"Authorization":"Bearer "+cfg.session}});const j=await r.json();
@@ -1519,7 +1529,7 @@ async function tpAvgModalHtml(){
   days.sort((a,b)=>a.day<b.day?-1:1);
   if(note)h+=`<div class="warn">${esc(note)}</div>`;
   if(!days.length)return h+`<div class="note">Ingen prishistorik hittades ännu. Dagarna sparas i workern från och med att Tibber-hämtningen startade.</div>`;
-  const v=x=>(x.avg+mk)*100,vals=days.map(v),mx=Math.max(...vals,1),W=1000,H=200,L=40,B=26,T=10,R=6,bw=(W-L-R)/days.length,max=niceMax(mx*1.05),y=q=>T+(H-T-B)*(1-q/max);
+  const v=x=>(x.avg+tariffMarkup(x.day+"T12:00:00+01:00"))*100,vals=days.map(v),mx=Math.max(...vals,1),W=1000,H=200,L=40,B=26,T=10,R=6,bw=(W-L-R)/days.length,max=niceMax(mx*1.05),y=q=>T+(H-T-B)*(1-q/max);
   const lo=Math.min(...vals),hi=Math.max(...vals),col=q=>`hsl(${Math.round(135-135*Math.min(1,Math.max(0,(q-lo)/Math.max(hi-lo,1))))} 62% ${state.dark?58:46}%)`;
   let g="";for(let i=0;i<=4;i++){const q=max*i/4,yy=y(q);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(q,0)}</text>`;}
   days.forEach((d,i)=>{const q=vals[i],top=y(q);g+=`<g class="pb" data-t="${d.day} – ${fmt(q,2)} öre/kWh" onmouseover="document.getElementById('tpd').textContent=this.dataset.t" ontouchstart="document.getElementById('tpd').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent"/><rect x="${L+i*bw+bw*.07}" y="${top}" width="${bw*.86}" height="${Math.max(1,y(0)-top)}" fill="${col(q)}"/></g>`;
@@ -1527,7 +1537,7 @@ async function tpAvgModalHtml(){
   const tot=vals.reduce((a,b)=>a+b,0)/vals.length;
   h+=`<div class="card"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Snittpris per dag">${g}</svg><div class="note" id="tpd" style="min-height:19px;color:var(--ink)">Håll över en stapel för att se dagens snitt. Genomsnitt för ${days.length} dagar: ${fmt(tot,2)} öre/kWh.</div></div>`;
   const WDn=["söndag","måndag","tisdag","onsdag","torsdag","fredag","lördag"];
-  h+=`<div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Veckodag</th><th style="text-align:right">Snitt</th><th style="text-align:right">Lägst</th><th style="text-align:right">Högst</th><th style="text-align:right">Intervall</th></tr>${days.slice().reverse().map(d=>`<tr><td>${d.day}</td><td>${WDn[new Date(d.day+"T12:00:00").getDay()]}</td><td style="text-align:right"><b>${fmt((d.avg+mk)*100,2)}</b></td><td style="text-align:right">${fmt((d.min+mk)*100,2)}</td><td style="text-align:right">${fmt((d.max+mk)*100,2)}</td><td style="text-align:right">${d.n}</td></tr>`).join("")}</table></div><div class="note">Alla värden i öre/kWh. Historiken sparas i Cloudflare-workern från och med att Tibber-hämtningen startade.</div>`;
+  h+=`<div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Veckodag</th><th style="text-align:right">Snitt</th><th style="text-align:right">Lägst</th><th style="text-align:right">Högst</th><th style="text-align:right">Intervall</th></tr>${days.slice().reverse().map(d=>`<tr><td>${d.day}</td><td>${WDn[new Date(d.day+"T12:00:00").getDay()]}</td><td style="text-align:right"><b>${fmt((d.avg+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</b></td><td style="text-align:right">${fmt((d.min+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${fmt((d.max+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${d.n}</td></tr>`).join("")}</table></div><div class="note">Alla värden i öre/kWh. Historiken sparas i Cloudflare-workern från och med att Tibber-hämtningen startade.</div>`;
   return h;}
 async function tibberHtml(){
   if(state.prop!=="235")return {html:"",ok:true};
@@ -1536,8 +1546,7 @@ async function tibberHtml(){
   const iv=(()=>{const H=36e5,m=new Map();for(const x of ((d&&d.intervals)||[])){const st=new Date(x.s).getTime(),h=Math.floor(st/H)*H;(m.get(h)||m.set(h,[]).get(h)).push(x);}
     return [...m.entries()].sort((a,b)=>a[0]-b[0]).map(([h,a])=>{const av=k=>a.reduce((q,x)=>q+(x[k]||0),0)/a.length;return {s:new Date(h).toISOString(),st:h,e:av("e"),x:av("x"),t:av("t"),n:a.length,l:a[0].l,c:a[0].c};});})();
   if(!iv.length)return {ok:false,html:`<div class="card" style="margin:12px 0"><h2 style="margin:0 0 6px">${ic("Elpris","coin")}Elpriscentral · Tibber</h2><div class="warn">${esc((d&&d.error)||"Inga priser från Tibber ännu.")}</div><div class="note">Inga priser visas utan data från Tibber. Konfiguration i Cloudflare-workern <b>dekarson-api</b> (Settings → Variables and Secrets): secret <b>TIBBER_API_TOKEN</b> (från developer.tibber.com, lägg aldrig token i GitHub eller webbläsaren) och vid flera hem även <b>TIBBER_HOME_ID</b>. Distribuera sedan om <code>worker/worker.js</code> och <code>wrangler.toml</code>.</div></div>`};
-  const mk=Number(cfg.markup||0.448);
-  const val=x=>(x.t+mk)*100,ore=v=>v==null?"–":fmt(v,2);
+  const val=x=>(x.t+tariffMarkup(x.st))*100,ore=v=>v==null?"–":fmt(v,2);
   const dur=(x,i)=>(iv[i+1]?iv[i+1].st-x.st:36e5);
   const now=Date.now();const ci=iv.findIndex((x,i)=>x.st<=now&&now<x.st+dur(x,i));
   const cur=ci>=0?iv[ci]:null,fut=iv.filter((x,i)=>x.st+dur(x,i)>now);
@@ -1571,7 +1580,7 @@ async function tibberHtml(){
     ${tiles}
     <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Elpris per timme, idag och imorgon">${g}</svg>
     <div class="note" id="tpr" style="min-height:19px;color:var(--ink)">Håll över en stapel eller tryck för exakt pris.</div>
-    <div class="note">Öre/kWh, svensk tid, timsnitt (medelvärde av kvartspriserna), ${N} timmar. Senast hämtat från Tibber: ${esc(fa)}${tpWaiting(d)?" · väntar på morgondagens priser, kollar automatiskt varje minut":""}${d.cached?" (från cache)":""}${d.error?` · <span style="color:var(--bad)">${esc(d.error)}</span>`:""}. Visar importpris = Tibber <code>total</code> + ${fmt(mk,3)} kr/kWh (Homeys formel), <b>preliminärt</b> tills det är verifierat att energiskatten (ingår i Tibbers <code>tax</code>) inte dubbelräknas; det är inte heller hela elkostnaden inkl. elnät.${diff!=null?` Kontroll mot Homey <code>measure_price_total</code>: ${fmt(hv,4)} kr mot Tibber ${fmt(curQ.t,4)} kr (nuvarande kvart) (${diff>=0?"+":""}${fmt(diff*100,2)} öre${Math.abs(diff)>0.005?" – avvikelse, kontrollera uppdateringstid/avrundning i Tibber-appen i Homey":" – stämmer"}).`:""} Priserna sparas permanent i workerns KV (en post per startsAt, inga dubbletter). Morgondagens priser visas så snart Tibber har publicerat dem.</div></div>`};}
+    <div class="note">Öre/kWh, svensk tid, timsnitt (medelvärde av kvartspriserna), ${N} timmar. Senast hämtat från Tibber: ${esc(fa)}${tpWaiting(d)?" · väntar på morgondagens priser, kollar automatiskt varje minut":""}${d.cached?" (från cache)":""}${d.error?` · <span style="color:var(--bad)">${esc(d.error)}</span>`:""}. Visar importpris = Tibber <code>total</code> + datumstyrt nätpåslag (Homeys formel), <b>preliminärt</b> tills det är verifierat att energiskatten (ingår i Tibbers <code>tax</code>) inte dubbelräknas; det är inte heller hela elkostnaden inkl. elnät.${diff!=null?` Kontroll mot Homey <code>measure_price_total</code>: ${fmt(hv,4)} kr mot Tibber ${fmt(curQ.t,4)} kr (nuvarande kvart) (${diff>=0?"+":""}${fmt(diff*100,2)} öre${Math.abs(diff)>0.005?" – avvikelse, kontrollera uppdateringstid/avrundning i Tibber-appen i Homey":" – stämmer"}).`:""} Priserna sparas permanent i workerns KV (en post per startsAt, inga dubbletter). Morgondagens priser visas så snart Tibber har publicerat dem.</div></div>`};}
 /* ---------- Översikt för Dekarsön 236: allt på en sida ---------- */
 const FAS236=[["L1",["Varmvattenberedare","Sovrum","Bakom soffan","Element i sovrum","Micro","Köket mot WC","Hallen","Belysning bro","Uttag bro"]],
  ["L2",["Diskmaskin","Spisfläkt","Uttag och belysning köksbänk","Tak kök","Tak WC","Golvvärme WC","Vägg hall"]],
@@ -2639,8 +2648,8 @@ async function loadPriceHist(){
       h[d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(hr)]=0.5+0.4*Math.cos((hr-8)/24*2*Math.PI)+(hr>=17&&hr<=20?0.5:0)+R()*0.2;}
   }else{
     const useE=!!cfg.ids.elpris,es=await logEntries(useE?cfg.ids.elpris:cfg.ids.price,useE?"meter_price_h0":"measure_price_total","last7Days"),sm={},ct={};
-    for(const e of es){if(e.v==null)continue;const d=new Date(e.t),k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours());sm[k]=(sm[k]||0)+e.v;ct[k]=(ct[k]||0)+1;}
-    for(const k in sm)h[k]=sm[k]/ct[k]+(useE?0:Number(cfg.markup||0));
+    for(const e of es){if(e.v==null)continue;const d=new Date(e.t),k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours());sm[k]=(sm[k]||0)+e.v+(useE?0:tariffMarkup(e.t));ct[k]=(ct[k]||0)+1;}
+    for(const k in sm)h[k]=sm[k]/ct[k];
   }
   state.priceH={t:Date.now(),v:h};return h;
 }
@@ -2743,7 +2752,7 @@ function costTableHtml(S,R){
 async function renderTimpris(){
   if(state.prop!=="235"){$("#p-timpris").innerHTML=`<div class="card">Timpris visas för Dekarsön 235.</div>`;return;}
   const el=state.devices[cfg.ids.elpris],pr=capVal(state.devices[cfg.ids.price],"measure_price_total");
-  const ph0=capVal(el,"meter_price_h0"),pnow=ph0!=null?ph0:(pr!=null?pr+Number(cfg.markup||0):null),g=k=>capVal(el,k),hr=k=>g(k)!=null?" kl "+pad(g(k))+":00":"";
+  const ph0=capVal(el,"meter_price_h0"),pnow=ph0!=null?ph0:(pr!=null?pr+tariffMarkup():null),g=k=>capVal(el,k),hr=k=>g(k)!=null?" kl "+pad(g(k))+":00":"";
   let h="";
   let a=tileA('data-chart="price"',"Elpris nu",fmt(pnow,2),"kr/kWh","Nästa 8 h i snitt: "+fmt(g("meter_price_next_8h_avg"),2),"hero");
   a+=tileA('data-chart="price"',"Snitt idag",fmt(g("meter_price_this_day_avg"),2),"kr/kWh","");
@@ -3694,7 +3703,7 @@ function vpElHtml(){
   const e=liveEnergy(),hus=e.w,wOf=d=>d?(capVal(d,"measure_power")??capVal(d,"measure_watt_avg")):null;
   const vpW=vpPhasePower(),vvW=hv.length?hv.reduce((a,d)=>a+(wOf(d)||0),0):null,uppW=capVal(state.devices[cfg.ids.uppv],"measure_power");
   const pd=state.devices[cfg.ids.price],lvl=capVal(pd,"measure_price_info_level")||capVal(pd,"price_level"),LV={VERY_CHEAP:"Mycket billigt",CHEAP:"Billigt",NORMAL:"Normalt",EXPENSIVE:"Dyrt",VERY_EXPENSIVE:"Mycket dyrt"};
-  const hv0=homeyVar(cfg.ids.importVar),imp=hv0!=null?hv0:(capVal(pd,"measure_price_total")!=null?capVal(pd,"measure_price_total")+Number(cfg.markup||0.448):null);
+  const hv0=homeyVar(cfg.ids.importVar),imp=hv0!=null?hv0:(capVal(pd,"measure_price_total")!=null?capVal(pd,"measure_price_total")+tariffMarkup():null);
   const kw=w=>w==null?"–":(w>=1000?fmt(w/1000,2):fmt(w,0)),ku=w=>w!=null&&w>=1000?"kW":"W";
   const dT=nibeHeatingDelta();
   let h=`<div class="zonehead"><b>Värmepump och el</b></div><div class="rowN" style="--c:4;margin-bottom:12px">`+
@@ -3944,7 +3953,7 @@ function renderAdmin(){
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
     <label class="adm-l">Google Kalender, hemlig iCal-adress (Google Kalender → Inställningar → din kalender → Hemlig adress i iCal-format). Visas på Översikt, kräver molnläget och uppdaterad worker.<input type="text" data-cfg="calUrl" value="${esc(cfg.calUrl||"")}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
-    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><div class="note">Fast månadsavgift: ${fmt(MONTHLY_FIXED_FEE_235,0)} kr per fastighet (235 och 236), bokförs den första i månaden.</div></div>
+    <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><div class="note">Fast månadsavgift: ${fmt(fixedMonthlyFee(todayStr().slice(0,7)),2)} kr per fastighet (235 och 236), bokförs den första i månaden.</div></div>
   <div class="card"><h2>Fastigheter</h2><div class="note" style="margin:0 0 8px">Rum som hör till Dekarsön 236. Allt annat räknas som 235.</div>
     ${zones.map(z=>`<label class="stat" style="cursor:pointer"><span>${esc(z.name)}</span><input type="checkbox" data-z236="${z.id}" ${cfg.zones236.includes(z.id)?"checked":""}></label>`).join("")||`<div class="note">Rum hämtas när du är ansluten.</div>`}</div>
   <div class="card"><h2>Statusrutor</h2>${Object.keys(stNames).map(k=>`<label class="stat" style="cursor:pointer"><span>${stNames[k]}</span><input type="checkbox" data-st="${k}" ${st[k]?"checked":""}></label>`).join("")}
@@ -4312,7 +4321,7 @@ function hpoPeriodPairs(current,range,period,today,now,ph,hourMap,prices,history
   }
  }else{
   for(const r of current){if(r.key>=today)continue;const d=hpoPreviousDay(r.key,period);if(!d)continue;const t=energyDayStart(d),end=energyDayStart(addDays(d,1)),expected=(end-t)/60000;if(expected!==r.expected)continue;
-   let price=hpoPriceAverage(prices,t,end);const old=history[d];if(price==null&&old&&[expected/15,expected/60].includes(old.n))price=old.avg+Number(cfg.markup??.448);
+   let price=hpoPriceAverage(prices,t,end);const old=history[d];if(price==null&&old&&[expected/15,expected/60].includes(old.n))price=old.avg+tariffMarkup(t);
    pairs.push([r,hpoRow(ph.days?.[d],price,expected,d,true)]);
   }
  }
@@ -4562,12 +4571,12 @@ function ksBind(el,refresh=()=>renderHeatPump()){
 async function hpOptimizationHtml(){
  const now=Date.now(),today=hpoDay(now),range=hpoRange(hpoPeriod,hpoDate,today),ph=hpoRead("73c10670-23b0-4a84-a56e-aa421b770f28"),prices=hpoRead("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},history=range.mode!=="hour"?await hpoPriceHistory():{};
  const hourMap=Object.fromEntries(Object.entries(ph.hours||{}).map(([k,r])=>[new Date(k).toISOString(),r]));
- const days=[];for(let d=range.s;d<=range.e;d=addDays(d,1)){const t=energyDayStart(d),end=energyDayStart(addDays(d,1)),expected=(end-t)/60000,closed=d<today;let p=hpoPriceAverage(prices,t,end);const old=history[d];if(p==null&&closed&&old&&[expected/15,expected/60].includes(old.n))p=old.avg+Number(cfg.markup??.448);
+ const days=[];for(let d=range.s;d<=range.e;d=addDays(d,1)){const t=energyDayStart(d),end=energyDayStart(addDays(d,1)),expected=(end-t)/60000,closed=d<today;let p=hpoPriceAverage(prices,t,end);const old=history[d];if(p==null&&closed&&old&&[expected/15,expected/60].includes(old.n))p=old.avg+tariffMarkup(t);
   days.push(hpoRow(ph.days?.[d],p,expected,d,closed));}
  let rows=days;
  if(range.mode==="hour"){rows=[];for(let t=energyDayStart(range.s);t<energyDayStart(addDays(range.e,1));t+=3600000){const k=new Date(t).toISOString();rows.push(hpoRow(t+3600000<=now?hourMap[k]:null,hpoPriceAverage(prices,t,t+3600000),60,k,t+3600000<=now));}
   if(!isDemo()&&isCloud()&&rows.some(r=>r.price==null)){const dayData=await hpoCached("tibber-day:"+range.s,async()=>{const r=await fetch(base()+"/tibber?day="+range.s,{headers:{"Authorization":"Bearer "+cfg.session}});return r.ok?await r.json():null;});
-   const iv=dayData?.intervals||[],m=new Map();for(const x of iv){const t=Date.parse(x.s);if(!hpoFinite(t)||!hpoFinite(x.t))continue;const key=new Date(Math.floor(t/3600000)*3600000).toISOString(),v=m.get(key)||[];v.push(x.t+Number(cfg.markup??.448));m.set(key,v);}
+   const iv=dayData?.intervals||[],m=new Map();for(const x of iv){const t=Date.parse(x.s);if(!hpoFinite(t)||!hpoFinite(x.t))continue;const key=new Date(Math.floor(t/3600000)*3600000).toISOString(),v=m.get(key)||[];v.push(x.t+tariffMarkup(t));m.set(key,v);}
    const expected=iv.some(x=>new Date(x.s).getUTCMinutes()!==0)?4:1;for(const r of rows){const a=m.get(r.key);if(r.price==null&&a?.length===expected){r.price=a.reduce((n,x)=>n+x,0)/a.length;r.matched=false;}}
   }
  }
