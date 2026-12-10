@@ -1195,6 +1195,17 @@ function billForecastRows(start,today,days,fixed,energy,cost,live){
  rows.push({date:today,label:labelDate(today)+" nu",cost:live.forecast,energy:live.forecastEnergy,rate:live.forecastRate,missing:0,source:"Aktuell prognos"});
  return rows;
 }
+function billForecastCsv(rows,saved,prop,fixed){
+ const cell=v=>'"'+String(v??"").replace(/"/g,'""')+'"',num=v=>Number.isFinite(v)?v.toFixed(2).replace(".",","):"";
+ const header=["Datum","Prognos kr","Förändring kr","Prognos kWh","kr/kWh","Källa","Saknade dygn","Sparad tid","Fast avgift kr"];
+ const lines=rows.map((x,i)=>[x.date,num(x.cost),num(Number.isFinite(rows[i-1]?.cost)&&Number.isFinite(x.cost)?x.cost-rows[i-1].cost:null),num(x.energy),num(x.rate),x.source==="Dygnsslut"?"Återberäknad":x.source,x.missing,"",num(fixed)]);
+ for(let i=0;i<saved.length;i++){const [d,q]=saved[i],x=q.properties[prop],prev=saved[i-1]?.[1]?.properties?.[prop];lines.push([d,num(x.cost),num(Number.isFinite(prev?.cost)&&Number.isFinite(x.cost)?x.cost-prev.cost:null),num(x.energy),num(x.rate),"Sparad", "",q.at||"",num(fixed)]);}
+ lines.sort((a,b)=>a[0].localeCompare(b[0]));
+ return "\uFEFF"+[header,...lines].map(row=>row.map(cell).join(";")).join("\r\n");
+}
+function downloadBillForecast(csv,name){
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 async function billForecastModalHtml(prop){
  const today=todayStr(),start=today.slice(0,7)+"-01",p=state.prop;
  const live=monthlyBillData(),[year,month]=start.split("-").map(Number),days=new Date(Date.UTC(year,month,0)).getUTCDate();
@@ -1223,7 +1234,7 @@ async function billForecastModalHtml(prop){
  for(const [title,ser,unit] of [["Prognos · total kostnad",series("Månadsprognos","cost","#4388d4","kr",0),"kr"],["Prognos · energiförbrukning",series("Månadsprognos","energy","#269b68","kWh",1),"kWh"],["Prognos · genomsnittspris",series("Månadsprognos","rate","#e69a40","kr/kWh",2),"kr/kWh"]]){
   h+='<div class="card" style="margin-top:12px"><h3>'+title+'</h3>'+dualLine([ser],labels,[unit])+'</div>';
  }
- h+='<div class="card" style="margin-top:12px"><h3>Prognos dag för dag</h3>'+tableHtml({head:["Datum","Prognos kr","Förändring kr","Prognos kWh","kr/kWh"],body:rows.map((x,i)=>{const prev=rows[i-1]?.cost,d=Number.isFinite(prev)&&Number.isFinite(x.cost)?x.cost-prev:null;return [esc(x.label),fmt(x.cost,2),d==null?"–":(d>0?"+":"")+fmt(d,2),fmt(x.energy,2),fmt(x.rate,2)];}).reverse()})+'</div>';
+ h+='<div class="card" style="margin-top:12px"><div class="bar"><h3>Prognos dag för dag</h3><button type="button" class="btn" data-billcsv="'+esc(encodeURIComponent(billForecastCsv(rows,saved,prop,live.fixed)))+'" data-billfilename="prognos-dekarson-'+esc(prop)+'-'+esc(start.slice(0,7))+'.csv">Exportera CSV (Excel)</button></div>'+tableHtml({head:["Datum","Prognos kr","Förändring kr","Prognos kWh","kr/kWh"],body:rows.map((x,i)=>{const prev=rows[i-1]?.cost,d=Number.isFinite(prev)&&Number.isFinite(x.cost)?x.cost-prev:null;return [esc(x.label),fmt(x.cost,2),d==null?"–":(d>0?"+":"")+fmt(d,2),fmt(x.energy,2),fmt(x.rate,2)];}).reverse()})+'</div>';
  if(saved.length){
  const sl=saved.map(([d,q])=>labelDate(d)+" "+securityTime(q.at).slice(-5)),ss=(key,color,unit,dec)=>({name:"Sparad prognos",color,unit,dec,ax:0,vals:saved.map(([,q])=>q.properties[prop][key])});
  h+='<div class="card" style="margin-top:12px"><h3>Faktiskt sparade prognoser</h3><div class="note">Homey sparar en ögonblicksbild kl. 23:55 varje dag. Första sparade värdet kan vara från annan tid.</div>'+dualLine([ss("cost","#4388d4","kr",0)],sl,["kr"])+tableHtml({head:["Sparad tid","Prognos kr","Prognos kWh","kr/kWh"],body:saved.slice().reverse().map(([,q])=>[esc(securityTime(q.at)),fmt(q.properties[prop].cost,2),fmt(q.properties[prop].energy,2),fmt(q.properties[prop].rate,2)])})+'</div>';
@@ -4895,6 +4906,7 @@ document.addEventListener("click",async e=>{
   if(p){state.preset=p.dataset.p;if(state.preset==="valfri"&&!state.from){state.to=todayStr();state.from=addDays(state.to,-29);}draw();return;}
   if(e.target.closest("[data-close]")){$("#dlg").close();state.modal=null;return;}
   if(e.target.id==="dlg"){$("#dlg").close();state.modal=null;return;}
+  const billCsvButton=e.target.closest("[data-billcsv]");if(billCsvButton){downloadBillForecast(decodeURIComponent(billCsvButton.dataset.billcsv),billCsvButton.dataset.billfilename);return;}
   if(e.target.closest("[data-billforecast]")){openModal("billforecast","");return;}
   const dl=e.target.closest("[data-daily]");if(dl){openModal("daily",dl.dataset.daily);return;}
   const hm=e.target.closest("[data-husmode]");if(hm){state.husMode=hm.dataset.husmode;draw();return;}
