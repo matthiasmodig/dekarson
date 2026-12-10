@@ -1321,6 +1321,22 @@ function outdoorOutletTile(){
   const d=evDevice("zoeOutlet"),ok=!!d&&hasOnoff(d)&&d.available!==false,on=ok&&capVal(d,"onoff")===true,w=ok?capVal(d,"measure_power"):null;
   return `<div class="card tile" style="${on?"border:2px solid var(--on)":""}"><div class="l"><span class="dot ${on?"on":""}"></span> ${ic("Vägguttag")}Vägguttag ovansida</div><div class="v" style="${on?"color:var(--on)":""}">${ok?(on?"PÅ":"AV"):"Ej tillgängligt"}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="btn sm" data-act="outletmode" data-v="toggle" aria-label="Slå ${on?"av":"på"} vägguttaget" ${ok?"":"disabled"}>${on?"Slå av":"Slå på"}</button><button class="btn sm" data-act="outletmode" data-v="timer" ${ok?"":"disabled"}>På 30 min</button></div><div class="s">${w==null?"":fmt(w,0)+" W · "}Vardagar 05:30–06:30</div></div>`;
 }
+const SHOE_DRYER_ID="d8dc7c16-716e-49e6-9431-27028331fb17",SHOE_DRYER_END="4e1f6a97-69ed-4cf2-863b-8f0f8ba61aa5";
+const SHOE_DRYER_FLOWS={"3":"994fe7be-381f-41ce-946e-7bbd51abb656","6":"6365160b-1490-471d-aae5-fcac59ecc570",off:"a7cd567e-c69f-4512-b177-9d223dea34f0"};
+function shoeDryerTile(){
+ const d=state.devices[SHOE_DRYER_ID],ok=!!d&&d.available!==false&&hasOnoff(d),on=ok&&capVal(d,"onoff")===true,end=isDemo()?state.shoeDryerDemoEnd:homeyVar(SHOE_DRYER_END),remaining=Number.isFinite(end)&&end>0?Math.max(0,Math.ceil((end-Date.now())/60000)):null;
+ const pending=end>0&&remaining===0,until=remaining>0?new Date(end).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+ const status=remaining>0?"Stängs av "+until+" · "+Math.floor(remaining/60)+" h "+remaining%60+" min kvar":pending?"Avstängning inväntas":on?"Ingen aktiv timer":"Ingen aktiv timer";
+ const btn=(mode,label)=>'<button type="button" class="btn sm" data-act="shoedry" data-v="'+mode+'" '+(ok?"":"disabled")+'>'+label+'</button>';
+ return '<div class="card tile" style="'+(on?"border:2px solid var(--on)":"")+'"><div class="l"><span class="dot '+(on?"on":"")+'"></span> '+ic("Skotork")+'Skotork</div><div class="v" style="'+(on?"color:var(--on)":"")+'">'+(ok?(on?"PÅ":"AV"):"Ej tillgänglig")+'</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'+btn("3","På 3 h")+btn("6","På 6 h")+btn("off","Stäng av")+'</div><div class="s">'+esc(status)+'</div><div class="note">Status enligt Homey · ingen fysisk återkoppling från Nexa.</div></div>';
+}
+async function shoeDryerAction(mode){
+ const d=state.devices[SHOE_DRYER_ID],fid=SHOE_DRYER_FLOWS[mode];if(!fid||!d||d.available===false||!hasOnoff(d))throw Error("Skotorken är inte tillgänglig.");
+ if(isDemo()){state.shoeDryerDemoEnd=mode==="off"?0:Date.now()+Number(mode)*3600000;await setCap(d.id,"onoff",mode!=="off");await draw();return;}
+ await api("/api/manager/flow/flow/"+fid+"/trigger",{method:"POST",body:"{}"});
+ await new Promise(r=>setTimeout(r,700));state.vars=null;await refresh({force:true});
+}
+
 function heatCards(){
   if(state.prop!=="235")return "";
   const dv=id=>state.devices[id];
@@ -1345,7 +1361,7 @@ function heatCards(){
   const slot=(html,label)=>html||tile(label,"–","","Enhet eller flöde saknas");
   const floor=t(cfg.ids.floor,"Golvvärme uterum");
   const floorCard=floor&&floorStart?floor.replace(/<\/div>$/,`<div class="bar" style="margin:5px 0 0">${manualButton(floorStart,"Starta 24 h")}</div></div>`):floor||floorFlow;
-  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(adventTile,"Advent")+gp+outdoorOutletTile();
+  const all=slot(t(cfg.ids.koksfläkt,"Köksfläkt"),"Köksfläkt")+slot(t(cfg.ids.spotKok,"Spot köksbänk"),"Spot köksbänk")+slot(floorCard,"Golvvärme uterum")+slot(r1,"Entréplatta")+slot(trFlow,"Traktorstyrning")+slot(tr_(cfg.ids.trLoad,"Traktor laddning","l"),"Traktor laddning")+slot(tr_(cfg.ids.trHeat,"Traktor motorvärmare","m"),"Traktor motorvärmare")+slot(adventTile,"Advent")+shoeDryerTile()+gp+outdoorOutletTile();
   return `<section class="grp slim"><h3>Styrning och kontroll</h3>${all?`<div class="rowN" style="--c:4">${all}</div>`:""}</section>`;
 }
 const PWRON=5;
@@ -3381,6 +3397,7 @@ function airHeatPumpDeviceCard(d){
   return '<div class="card tile"><div class="l">'+ic("Värmepump")+'Luftvärmepump</div><div class="v">'+fmt(w,0)+' <small>W</small></div><div class="s">'+esc(status)+' · '+fmt(e,3)+' kWh totalt</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:12px"><button type="button" class="btn '+(on===false?'pri':'')+'" style="display:block;width:100%;min-height:44px;font-weight:700;font-size:15px;visibility:visible" data-act="tglc" data-dev="'+esc(d.id)+'" data-nm="Luftvärmepump Dekarsön 236 – strömförsörjning" '+(can?"":"disabled")+'>'+(on===true?'Stäng av luftvärmepump':on===false?'Starta luftvärmepump':'Styrning ej tillgänglig')+'</button><button type="button" class="btn sm" style="display:block;width:100%" data-onoff="'+esc(d.id)+'">Visa statistik</button></div><div class="note">Av/på styr Shelly-uttaget, inte pumpens interna driftläge.</div></div>';
 }
 function devCard(d){
+  if(d.id===SHOE_DRYER_ID)return shoeDryerTile();
   if(d.id===cfg.ids.vp236)return airHeatPumpDeviceCard(d);
   const c=d.capabilitiesObj,on=!!(c.onoff&&c.onoff.value);
   const pw=d.available!==false&&c.measure_power&&c.measure_power.value!=null?fmt(c.measure_power.value,0)+" W":"";
@@ -4904,6 +4921,7 @@ document.addEventListener("click",async e=>{
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
     else if(act==="elnu"){openModal("elnu","");return;}
     else if(act==="elnuSend"){b.disabled=true;try{await runFlow(ELNU_FLOW);state.flash.elnu=true;delete state.flash.elnuErr;}catch(e){state.flash.elnuErr=e.message;delete state.flash.elnu;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
+    else if(act==="shoedry"){b.disabled=true;try{await shoeDryerAction(b.dataset.v);}finally{b.disabled=false;}}
     else if(act==="outletmode"){const d=evDevice("zoeOutlet"),mode=b.dataset.v,fid=OUTLET_FLOWS[mode];if(!d||d.available===false||!fid)return;b.disabled=true;try{if(isDemo()){await setCap(d.id,"onoff",mode==="timer"?true:!capVal(d,"onoff"));await draw();}else{await api("/api/manager/flow/flow/"+fid+"/trigger",{method:"POST",body:"{}"});await new Promise(r=>setTimeout(r,700));await refresh({force:true});}}finally{b.disabled=false;}}
     else if(act==="flow"){if(b.dataset.confirm&&!confirm(b.dataset.confirm))return;await runFlow(id);state.flash[id]=true;draw();setTimeout(()=>{delete state.flash[id];draw();},1800);}
     else if(act==="zone"){const to=b.dataset.to==="true",z=b.dataset.zone;
