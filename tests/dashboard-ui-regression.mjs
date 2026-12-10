@@ -9,7 +9,8 @@ const fmt=(n,d=0)=>n==null?"–":Number(n).toFixed(d),esc=x=>String(x??"").repla
 run("Dashboard syntax",()=>{for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[1].trim())new Function(m[1])});
 run("Worker syntax",()=>new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")));
 const state={prop:"235",eaGroups:{"235":{1:false,2:false,3:false}},eaTemperature:true};
-const chart=new Function("state","fmt","esc","niceMax","let BCID=0;\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc,x=>Math.max(1,x));
+const axisCode=cut("function chartTickDigits(","/* Driftoptimering:");
+const chart=new Function("state","fmt","esc","let BCID=0;\n"+axisCode+"\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc);
 const data=[{label:"Dag 1",shortLabel:"1",total:40,categories:[20,10,5,5],out:-4,status:"Mätt"},{label:"Dag 2",shortLabel:"2",total:30,categories:null,oldOut:-3,status:"Äldre"}];
 const names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"],colors=["#e69a40","#4d8bd6","#269b68","#9299a3"];
 run("Heating only and no legacy category attribution",()=>{const h=chart(data,names,colors);assert(h.includes("Uppvärmning"));assert(!h.includes("Hushållsström"));assert(!h.includes("ELBIL"));assert(!h.includes("Enbart totalenergi"));assert(h.includes("Energi saknas för urvalet"));assert(h.includes("Utetemperatur"))});
@@ -54,7 +55,6 @@ run("Month-to-date aligns calendar dates without overflowing short months",()=>{
 const auth=new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")+"\nreturn {canControl,bearer,sessionIdentity};")();
 run("Default and optional control permissions",()=>{assert(auth.canControl("household",{}));assert(!auth.canControl("reader",{CONTROL_USERS:"owner"}));assert(auth.canControl("owner",{CONTROL_USERS:"owner"}));assert(auth.canControl("1",{CONTROL_USERS:"owner"}))});
 run("Token format validation",()=>{const req=t=>({headers:{get:()=>t}});assert.equal(auth.bearer(req("bad")),null);assert.equal(auth.bearer(req("Bearer "+"a".repeat(64))),"a".repeat(64))});
-console.log(checks.length+" regression checks passed: "+checks.join("; "));
 
 run("Live COP uses kW to W and rejects missing or zero power",()=>{const f=new Function(cut("function hpLiveCop(","function hpModeLabel(")+"\nreturn hpLiveCop;")();assert.equal(f(4.8,1200),4);assert.equal(f(4.8,0),null);assert.equal(f(null,1200),null);});
 
@@ -73,3 +73,20 @@ run("Canonical completed days, no double-counted conservatory and no fabricated 
  const measured={vals:[10],out:7,m:1440,om:1440};
  assert.equal(idx([{daySource:true,measuredRow:measured,vals:[99],out:7,m:1440,om:1440}],17).energy,10);
 });
+
+run("Shared numeric chart scales and exact bar geometry",()=>{
+ const f=new Function("fmt","esc","let BCID=0;\n"+axisCode+"\n"+cut("function multiLine(","let BCID=0;")+"\n"+cut("function barChart(","function delta(")+"\n"+cut("function dualLine(","async function renderCompare(")+"\nreturn {signedChartScale,chartTick,chartY,barChart,multiLine,dualLine};")(fmt,esc);
+ for(const values of [[0],[1.2,3.8],[.001,.002],[-4,-1],[-3,7],[20.1,20.2],[12500,8000]])for(const zero of [true,false]){
+  const sc=f.signedChartScale(values,zero);assert(sc.min<=Math.min(...values)+1e-9);assert(sc.max>=Math.max(...values)-1e-9);
+  assert.equal(new Set(sc.ticks.map(v=>f.chartTick(v,sc.step))).size,sc.ticks.length);
+  for(const v of sc.ticks)assert(Math.abs(f.chartY(v,sc,10,280)-(280-270*(v-sc.min)/(sc.max-sc.min)))<1e-8);
+ }
+ const vals=[-2,0,3,null],prev=[4,-1,0,1],sc=f.signedChartScale([...vals,...prev]),h=f.barChart(vals,prev,["a","b","c","d"],"kr");
+ const bars=[...h.matchAll(/<rect x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)" rx="2"/g)];
+ assert.equal(bars.length,3);for(let i=0;i<bars.length;i++){assert(Math.abs(Number(bars[i][1])-Math.min(f.chartY(vals[i],sc,24,272),f.chartY(0,sc,24,272)))<1e-8);assert(Math.abs(Number(bars[i][2])-Math.abs(f.chartY(vals[i],sc,24,272)-f.chartY(0,sc,24,272)))<1e-8);}
+ assert(!/NaN|Infinity|height="-/.test(h));
+ const dual=f.multiLine([{name:"Heat",unit:"kWh",vals:[1,3,7],color:"blue"},{name:"Temp",unit:"°C",vals:[-8,-2,1],color:"red",axis:"right"}],["a","b","c"]);
+ assert(dual.includes("höger, inverterad")&&!/NaN|Infinity/.test(dual));
+ assert(!/NaN|Infinity/.test(f.dualLine([{name:"A",vals:[.1],ax:0,color:"red",unit:"kr",dec:2}],["a"],["kr"])));
+});
+console.log("All "+checks.length+" dashboard regression checks passed.");
