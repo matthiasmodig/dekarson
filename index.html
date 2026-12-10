@@ -860,36 +860,47 @@ function calcRange(){
   return {s,e,len,ps,pe};
 }
 function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const f=v/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p;}
-function signedChartScale(values){
-  const a=values.filter(Number.isFinite),min=Math.min(0,...a),max=Math.max(0,...a),span=max-min||1,raw=span/4,p=Math.pow(10,Math.floor(Math.log10(raw))),step=([1,2,2.5,5,10].find(v=>v>=raw/p-1e-10)||10)*p;
-  const lo=Math.floor(min/step+1e-10),hi=Math.max(lo+1,Math.ceil(max/step-1e-10)),digits=Math.min(8,Math.max(0,-Math.floor(Math.log10(step))+(/2\.5/.test(String(step/p))?1:0)));
-  return {min:lo*step,max:hi*step,ticks:Array.from({length:hi-lo+1},(_,i)=>(lo+i)*step),digits};
+function chartTickDigits(step){
+ if(!Number.isFinite(step)||step===0)return 0;
+ for(let d=0;d<=12;d++){const v=Math.abs(step)*10**d;if(Math.abs(v-Math.round(v))<=1e-8*Math.max(1,v)&&Math.round(v)>0)return d;}
+ return 12;
 }
+function chartTick(value,step){const d=chartTickDigits(step);return fmt(Math.abs(value)<Math.abs(step)*1e-9?0:value,d);}
+function signedChartScale(values,zero=true){
+ const a=values.filter(Number.isFinite);let min=a.length?Math.min(...a):0,max=a.length?Math.max(...a):1;
+ if(zero){min=Math.min(0,min);max=Math.max(0,max);}
+ if(min===max){const pad=min===0?1:Math.max(Math.abs(min)*.05,1e-8);if(!zero||min<0)min-=pad;max+=pad;}
+ const raw=(max-min)/4,p=10**Math.floor(Math.log10(raw)),step=([1,2,2.5,5,10].find(v=>v>=raw/p-1e-10)||10)*p;
+ const lo=Math.floor(min/step+1e-10),hi=Math.max(lo+1,Math.ceil(max/step-1e-10));
+ return {min:lo*step,max:hi*step,step,ticks:Array.from({length:hi-lo+1},(_,i)=>(lo+i)*step),digits:chartTickDigits(step)};
+}
+function chartY(v,scale,top,bottom,invert=false){return top+(bottom-top)*(invert?(v-scale.min):(scale.max-v))/(scale.max-scale.min);}
 function multiLine(ser,labels,opts={}){
-  const secondary=ser.find(s=>s.axis==="right"),right=secondary?.vals.filter(Number.isFinite)||[],dual=right.length>0;
-  const rmin=dual?Math.floor(Math.min(...right))-1:0,rmax=dual?Math.ceil(Math.max(...right))+1:1;
-  const rid='bcr'+(++BCID),W=1000,H=300,L=58,B=28,T=dual?32:10,R=dual?64:8,n=labels.length;
-  const all=ser.filter(x=>!dual||x.axis!=="right").flatMap(x=>x.vals).filter(Number.isFinite);if(!all.length||!n)return `<div class="note">Ingen data för perioden.</div>`;
+  const secondary=ser.find(s=>s.axis==="right"),right=ser.filter(s=>s.axis==="right").flatMap(s=>s.vals).filter(Number.isFinite),dual=right.length>0;
+  const rs=signedChartScale(right,false);
+  const rid='bcr'+(++BCID),W=1000,H=300,L=58,B=28,T=32,R=dual?64:8,n=labels.length;
+  const all=ser.filter(x=>!dual||x.axis!=="right").flatMap(x=>x.vals).filter(Number.isFinite);if((!all.length&&!dual)||!n)return `<div class="note">Ingen data för perioden.</div>`;
   const sc=signedChartScale(all),min=sc.min,max=sc.max;
-  const bw=(W-L-R)/Math.max(1,n-1),y=v=>T+(H-T-B)*(max-v)/(max-min),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
+  const bw=(W-L-R)/Math.max(1,n-1),y=v=>chartY(v,sc,T,H-B),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
   for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
-  if(dual){for(let i=0;i<=4;i++){const v=rmin+(rmax-rmin)*i/4,yy=T+(H-T-B)*i/4;g+=`<text x="${W-R+7}" y="${yy+4}" style="fill:${secondary.color}" text-anchor="start">${fmt(v,1)}°</text>`;}g+=`<text x="${L}" y="14" text-anchor="start">${esc(ser[0].unit||ser[0].name)}</text><text x="${W-5}" y="14" text-anchor="end" style="fill:${secondary.color}">Ute °C ↓</text>`;}
-  for(const s of ser){const sy=dual&&s.axis==="right"?v=>T+(H-T-B)*(v-rmin)/(rmax-rmin):y;const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+sy(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
+  if(!dual)g+=`<text x="${L}" y="14">${esc(ser[0].unit||"")}</text>`;
+  if(dual){for(const v of rs.ticks){const yy=chartY(v,rs,T,H-B,true);g+=`<line x1="${W-R}" x2="${W-R+5}" y1="${yy}" y2="${yy}" stroke="${secondary.color}"/><text x="${W-R+7}" y="${yy+4}" style="fill:${secondary.color}" text-anchor="start">${chartTick(v,rs.step)}°</text>`;}g+=`<text x="${L}" y="14" text-anchor="start">${esc(ser[0].unit||ser[0].name)}</text><text x="${W-5}" y="14" text-anchor="end" style="fill:${secondary.color}">Ute °C ↓</text>`;}
+  for(const s of ser){const sy=dual&&s.axis==="right"?v=>chartY(v,rs,T,H-B,true):y;const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+sy(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
     for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4" pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
   const step=Math.max(1,Math.ceil(n/10));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
   for(let i=0;i<n;i++){const txt=labels[i]+": "+ser.map(s=>s.name+" "+(Number.isFinite(s.vals[i])?fmt(s.vals[i],Math.abs(s.vals[i])<10?1:0)+" "+s.unit:"–")).join(" · ");
     g+=`<rect x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"/>`;}
-  return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över diagrammet för att se värdena.</div>`;
+  return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}${dual?` (${s.axis==="right"?"höger, inverterad":"vänster"} · ${esc(s.unit||"")})`:""}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över diagrammet för att se värdena.</div>`;
 }
 let BCID=0;
 function barChart(cur,prev,labels,unit,plabels){
   const rid='bcr'+(++BCID);
-  const W=1000,H=300,L=52,B=28,T=10,R=8;
+  const W=1000,H=300,L=68,B=28,T=24,R=12;
   const all=[...cur,...(prev||[])].filter(Number.isFinite);
   if(!all.length||!cur.length)return `<div class="note">Ingen data för perioden.</div>`;
   const sc=signedChartScale(all),n=cur.length,bw=(W-L-R)/n,iw=Math.max(1,bw*.72);
-  const y=v=>T+(H-T-B)*(sc.max-v)/(sc.max-sc.min);let g="";
-  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
+  const y=v=>chartY(v,sc,T,H-B);let g=`<text x="${L}" y="14">${esc(unit)}</text>`;
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   cur.forEach((v,i)=>{
     const pv=prev?prev[i]:null,dd=v!=null&&pv?((v-pv)/Math.abs(pv)*100):null,dg=v!=null&&v<10?1:0;
     const txt=(labels[i]||"")+": "+(v==null?"saknar data":fmt(v,dg)+" "+unit)+(pv!=null?" · jämförelse "+(plabels&&plabels[i]?plabels[i]+": ":"")+fmt(pv,pv<10?1:0)+" "+unit+(dd!=null?" ("+(dd>0?"+":"")+fmt(dd,1)+" %)":""):"");
@@ -1620,10 +1631,10 @@ async function tpAvgModalHtml(){
   days.sort((a,b)=>a.day<b.day?-1:1);
   if(note)h+=`<div class="warn">${esc(note)}</div>`;
   if(!days.length)return h+`<div class="note">Ingen prishistorik hittades ännu. Dagarna sparas i workern från och med att Tibber-hämtningen startade.</div>`;
-  const v=x=>(x.avg+tariffMarkup(x.day+"T12:00:00+01:00"))*100,vals=days.map(v),mx=Math.max(...vals,1),W=1000,H=200,L=40,B=26,T=10,R=6,bw=(W-L-R)/days.length,max=niceMax(mx*1.05),y=q=>T+(H-T-B)*(1-q/max);
+  const v=x=>(x.avg+tariffMarkup(x.day+"T12:00:00+01:00"))*100,vals=days.map(v),mx=Math.max(...vals,1),W=1000,H=200,L=40,B=26,T=10,R=6,bw=(W-L-R)/days.length,sc=signedChartScale(vals),y=q=>chartY(q,sc,T,H-B);
   const lo=Math.min(...vals),hi=Math.max(...vals),col=q=>`hsl(${Math.round(135-135*Math.min(1,Math.max(0,(q-lo)/Math.max(hi-lo,1))))} 62% ${state.dark?58:46}%)`;
-  let g="";for(let i=0;i<=4;i++){const q=max*i/4,yy=y(q);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(q,0)}</text>`;}
-  days.forEach((d,i)=>{const q=vals[i],top=y(q);g+=`<g class="pb" data-t="${d.day} – ${fmt(q,2)} öre/kWh" onmouseover="document.getElementById('tpd').textContent=this.dataset.t" ontouchstart="document.getElementById('tpd').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent"/><rect x="${L+i*bw+bw*.07}" y="${top}" width="${bw*.86}" height="${Math.max(1,y(0)-top)}" fill="${col(q)}"/></g>`;
+  let g="";for(const q of sc.ticks){const yy=y(q);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(q,sc.step)}</text>`;}
+  days.forEach((d,i)=>{const q=vals[i],top=Math.min(y(q),y(0));g+=`<g class="pb" data-t="${d.day} – ${fmt(q,2)} öre/kWh" onmouseover="document.getElementById('tpd').textContent=this.dataset.t" ontouchstart="document.getElementById('tpd').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent"/><rect x="${L+i*bw+bw*.07}" y="${top}" width="${bw*.86}" height="${Math.abs(y(q)-y(0))}" fill="${col(q)}"/></g>`;
     if(days.length<=40||i%Math.ceil(days.length/20)===0)g+=`<text x="${L+i*bw+bw/2}" y="${H-8}" text-anchor="middle" style="font-size:11px">${d.day.slice(8)}/${d.day.slice(5,7)}</text>`;});
   const tot=vals.reduce((a,b)=>a+b,0)/vals.length;
   h+=`<div class="card"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Snittpris per dag">${g}</svg><div class="note" id="tpd" style="min-height:19px;color:var(--ink)">Håll över en stapel för att se dagens snitt. Genomsnitt för ${days.length} dagar: ${fmt(tot,2)} öre/kWh.</div></div>`;
@@ -1648,12 +1659,12 @@ async function tibberHtml(){
   const tt=t=>new Date(t).toLocaleTimeString("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit"}),dd=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"Europe/Stockholm",day:"numeric",month:"short"});
   const lab=x=>dd(x.st)+" "+tt(x.st)+"–"+tt(x.st+dur(x,iv.indexOf(x)));
   const mn=fut.length?fut.reduce((a,b)=>val(b)<val(a)?b:a):null,mx=fut.length?fut.reduce((a,b)=>val(b)>val(a)?b:a):null;
-  const W=1000,H=300,L=46,B=44,T=20,R=8,N=iv.length,bw=(W-L-R)/N,vals=iv.map(val),lo=Math.min(...vals),hi=Math.max(...vals),rng=Math.max(hi-lo,1),max=niceMax(Math.max(hi,1)*1.05),y=v=>T+(H-T-B)*(1-v/max);
+  const W=1000,H=300,L=46,B=44,T=20,R=8,N=iv.length,bw=(W-L-R)/N,vals=iv.map(val),lo=Math.min(...vals),hi=Math.max(...vals),rng=Math.max(hi-lo,1),sc=signedChartScale(vals),y=v=>chartY(v,sc,T,H-B);
   const col=v=>{const f=Math.min(1,Math.max(0,(v-lo)/rng));return `hsl(${Math.round(135-135*f)} 62% ${state.dark?58:46}%)`;};
-  let g="";for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,0)}</text>`;}
+  let g="";for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   iv.forEach((x,i)=>{const nd=i===0||dayOf(x.st)!==dayOf(iv[i-1].st);
     if(nd){if(i>0)g+=`<line x1="${L+i*bw}" x2="${L+i*bw}" y1="${T}" y2="${H-B+16}" stroke="var(--mut)" stroke-dasharray="3 4" opacity=".7"/>`;g+=`<text x="${L+i*bw+4}" y="${H-6}" style="font-weight:700;fill:var(--ink);font-size:12px">${dayOf(x.st)===td?"Idag":dayOf(x.st)===tm?"Imorgon":dd(x.st)}</text>`;}
-    const v=vals[i],past=x.st+dur(x,i)<=now,iw=Math.max(1,bw*.86),xx=L+i*bw+(bw-iw)/2,top=y(v),hg=Math.max(1,y(0)-top);
+    const v=vals[i],past=x.st+dur(x,i)<=now,iw=Math.max(1,bw*.86),xx=L+i*bw+(bw-iw)/2,top=Math.min(y(v),y(0)),hg=Math.abs(y(v)-y(0));
     g+=`<g class="pb" data-t="${esc(lab(x))} – ${fmt(v,2)} öre/kWh" onmouseover="document.getElementById('tpr').textContent=this.dataset.t" ontouchstart="document.getElementById('tpr').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent"/><rect x="${xx}" y="${top}" width="${iw}" height="${hg}" fill="${col(v)}" opacity="${past?.45:1}"${i===ci?` stroke="var(--ink)" stroke-width="2"`:""}/></g>`;
     const dt=new Date(x.st);if(+new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Stockholm",minute:"numeric"}).format(dt)===0&&(+new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Stockholm",hour:"numeric",hourCycle:"h23"}).format(dt))%(N>30?(N>60?3:2):1)===0)g+=`<text x="${L+i*bw}" y="${H-B+14}" text-anchor="middle">${tt(x.st).slice(0,2)}</text>`;});
   if(ci>=0){const cx=L+ci*bw+bw/2;g+=`<line x1="${cx}" x2="${cx}" y1="${T}" y2="${H-B}" stroke="var(--ink)" stroke-width="2"/><text x="${cx}" y="${T-6}" text-anchor="middle" style="font-weight:700;fill:var(--ink)">Nu</text>`;}
@@ -1962,19 +1973,17 @@ function cmpMeta(tok,S){ /* namn, enhet och decimaler för en vald post */
 /* Linjediagram med två Y-axlar. ser[i].ax = 0 (vänster) eller 1 (höger) */
 function dualLine(ser,labels,units){
   const rid='bcr'+(++BCID),two=units.length>1,W=1000,H=300,B=28,T=22,nl=Math.ceil(units.length/2),nr=Math.floor(units.length/2),L=56+58*(nl-1),R=nr?56+58*(nr-1):8,n=labels.length,DASH=["","7 4","2 4","11 4 2 4"];
-  if(n<2||!ser.some(x=>x.vals.some(v=>v!=null)))return `<div class="note">Ingen data för perioden.</div>`;
-  const rng=ax=>{const a=ser.filter(x=>x.ax===ax).flatMap(x=>x.vals).filter(v=>v!=null);if(!a.length)return [0,1];
-    const hi=Math.max(...a,0),lo=Math.min(...a,0);return [lo<0?-niceMax(-lo):0,hi>0?niceMax(hi):1];};
-  const rg=units.map((_,k)=>rng(k)),y=(v,ax)=>T+(H-T-B)*(1-(v-rg[ax][0])/(rg[ax][1]-rg[ax][0]||1)),bw=(W-L-R)/(n-1),x=i=>L+i*bw;let g="";
+  if(n<1||!ser.some(x=>x.vals.some(v=>v!=null)))return `<div class="note">Ingen data för perioden.</div>`;
+  const rng=ax=>signedChartScale(ser.filter(x=>x.ax===ax).flatMap(x=>x.vals));
+  const rg=units.map((_,k)=>rng(k)),y=(v,ax)=>chartY(v,rg[ax],T,H-B),bw=(W-L-R)/Math.max(1,n-1),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
   const axX=k=>k%2===0?[L-6-Math.floor(k/2)*58,"end"]:[W-R+6+Math.floor(k/2)*58,"start"];
-  for(let i=0;i<=4;i++){const yy=T+(H-T-B)*(1-i/4);
-    g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/>`;
-    units.forEach((u,k)=>{const v=rg[k][0]+(rg[k][1]-rg[k][0])*i/4,[ax,an]=axX(k),c=ser.find(q=>q.ax===k);g+=`<text x="${ax}" y="${yy+4}" text-anchor="${an}" ${units.length>2&&c?`style="fill:${c.color}"`:""}>${fmt(v,Math.abs(rg[k][1])<10?1:0)}</text>`;});}
+  for(const v of rg[0].ticks){const yy=y(v,0);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/>`;}
+  units.forEach((u,k)=>{const [ax,an]=axX(k),c=ser.find(q=>q.ax===k);for(const v of rg[k].ticks){const yy=y(v,k);g+=`<text x="${ax}" y="${yy+4}" text-anchor="${an}" ${k>0&&c?`style="fill:${c.color}"`:""}>${chartTick(v,rg[k].step)}</text>`;if(k>0)g+=`<line x1="${ax+(k%2? -5:1)}" x2="${ax+(k%2?-1:5)}" y1="${yy}" y2="${yy}" stroke="${c?.color||"var(--line)"}"/>`;}});
   units.forEach((u,k)=>{const [ax,an]=axX(k);g+=`<text x="${ax}" y="12" text-anchor="${an}" style="font-weight:700">${esc(u)}</text>`;});
-  for(const s of ser){const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(v!=null)seg.push(x(i)+","+y(v,s.ax));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
+  for(const s of ser){const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+y(v,s.ax));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
     for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4" ${DASH[s.ax]?`stroke-dasharray="${DASH[s.ax]}"`:""} pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
   const step=Math.max(1,Math.ceil(n/10));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
-  for(let i=0;i<n;i++){const txt=labels[i]+": "+ser.map(s=>s.name+" "+(s.vals[i]==null?"–":fmt(s.vals[i],s.dec)+" "+s.unit)).join(" · ");
+  for(let i=0;i<n;i++){const txt=labels[i]+": "+ser.map(s=>s.name+" "+(!Number.isFinite(s.vals[i])?"–":fmt(s.vals[i],s.dec)+" "+s.unit)).join(" · ");
     g+=`<rect x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"/>`;}
   return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}${two?` <span class="note" style="margin:0">(${["vänster","höger, streckad","vänster ytterst, prickad","höger ytterst, streck-prick"][s.ax]})</span>`:""}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över diagrammet för att se värdena.</div>`;
 }
@@ -2068,8 +2077,10 @@ async function energyCheckChart(S,days,keys,names){
  ];
  const colors=["#e69a40","#4d8bd6","#269b68","#9299a3"],W=Math.max(700,days.length*27+110),H=290,L=52,R=55,T=22,B=48,bw=(W-L-R)/days.length;
  const vals=days.map(d=>keys.map(k=>S[k]?.kwh?.[d])),ok=vals.map((v,i)=>days[i]>=ENERGY_HISTORY_START&&v.every(x=>Number.isFinite(x)&&x>=0));
- const max=Math.max(1,...vals.map((v,i)=>ok[i]?v.reduce((a,b)=>a+b,0):0)),ts=days.map(d=>temp[d]).filter(Number.isFinite),lo=Math.min(-5,...ts),hi=Math.max(5,...ts),y=v=>H-B-v/max*(H-B-T),yt=v=>H-B-(v-lo)/(hi-lo)*(H-B-T),x=i=>L+(i+.5)*bw;
- let g="";for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,0)}</text><text x="${W-R+6}" y="${yy+4}">${fmt(lo+(hi-lo)*i/4,0)}°</text>`;}
+ const es=signedChartScale(vals.map((v,i)=>ok[i]?v.reduce((a,b)=>a+b,0):null)),ts=days.map(d=>temp[d]).filter(Number.isFinite),tscale=signedChartScale(ts,false),y=v=>chartY(v,es,T,H-B),yt=v=>chartY(v,tscale,T,H-B),x=i=>L+(i+.5)*bw;
+ let g=`<text x="${L-6}" y="12" text-anchor="end">kWh</text>${ts.length?`<text x="${W-R+6}" y="12">°C</text>`:""}`;
+ for(const v of es.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,es.step)}</text>`;}
+ if(ts.length)for(const v of tscale.ticks){const yy=yt(v);g+=`<line x1="${W-R}" x2="${W-R+4}" y1="${yy}" y2="${yy}" stroke="#dc5757"/><text x="${W-R+6}" y="${yy+4}">${chartTick(v,tscale.step)}°</text>`;}
  days.forEach((d,i)=>{let a=0;if(ok[i])vals[i].forEach((v,j)=>{g+=`<rect x="${x(i)-bw*.32}" y="${y(a+v)}" width="${bw*.64}" height="${y(a)-y(a+v)}" fill="${colors[j]}"><title>${d} · ${names[j]}: ${fmt(v,2)} kWh</title></rect>`;a+=v;});else g+=`<text x="${x(i)}" y="${H-B-5}" text-anchor="middle">–</text>`;if(i%Math.max(1,Math.ceil(days.length/24))===0)g+=`<text x="${x(i)}" y="${H-B+17}" text-anchor="middle">${d.slice(5)}</text>`;});
  for(const series of tempSeries){
    let segment=[];
@@ -2179,18 +2190,14 @@ function energyAnalysisChart(periods,names,colors){
   if(!temperatureSeries.length&&!periods.some(p=>Number.isFinite(p.total)))return '<div class="note">Ingen data för perioden.</div>';
   const id="eaChart"+(++BCID),W=Math.max(720,periods.length*20+100),H=240,L=50,R=43,T=24,B=30;
   const step=(W-L-R)/periods.length,base=H-B,height=base-T;
-  const maxEnergy=niceMax(Math.max(0.1,...periods.map(p=>p.total??0)));
+  const es=signedChartScale(periods.map(p=>p.total));
   const temps=temperatureSeries.flatMap(s=>s.values.filter(Number.isFinite));
-  const minTemp=temps.length?Math.floor(Math.min(...temps)/5)*5:0;
-  const maxTemp=temps.length?Math.max(minTemp+5,Math.ceil(Math.max(...temps)/5)*5):5;
-  const x=i=>L+(i+0.5)*step,yEnergy=v=>base-v/maxEnergy*height,yTemp=v=>base-(v-minTemp)/(maxTemp-minTemp)*height;
+  const ts=signedChartScale(temps,false);
+  const x=i=>L+(i+0.5)*step,yEnergy=v=>chartY(v,es,T,base),yTemp=v=>chartY(v,ts,T,base);
   let chart=`<text x="${L-5}" y="15" text-anchor="end">kWh</text>`;
   if(temps.length)chart+=`<text x="${W-R+5}" y="15">°C</text>`;
-  for(let i=0;i<=4;i++){
-    const y=base-i*height/4;
-    chart+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-5}" y="${y+4}" text-anchor="end">${fmt(maxEnergy*i/4,maxEnergy<10?1:0)}</text>`;
-    if(temps.length)chart+=`<text x="${W-R+5}" y="${y+4}">${fmt(minTemp+(maxTemp-minTemp)*i/4,1)}</text>`;
-  }
+  for(const v of es.ticks){const y=yEnergy(v);chart+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-5}" y="${y+4}" text-anchor="end">${chartTick(v,es.step)}</text>`;}
+  if(temps.length)for(const v of ts.ticks){const y=yTemp(v);chart+=`<line x1="${W-R}" x2="${W-R+4}" y1="${y}" y2="${y}" stroke="#dc5757"/><text x="${W-R+5}" y="${y+4}">${chartTick(v,ts.step)}</text>`;}
   periods.forEach((p,i)=>{
     const columnX=x(i)-step*0.34;
     if(Number.isFinite(p.total)){
@@ -2796,18 +2803,18 @@ async function priceBlock(past=24,compact=false){
   const fut=items.filter(x=>x.t!=="past"&&x.v!=null);
   const mn=fut.reduce((a,b)=>b.v<a.v?b:a),mx=fut.reduce((a,b)=>b.v>a.v?b:a),avg=fut.reduce((a,b)=>a+b.v,0)/fut.length;
   const lo=Math.min(...vals.map(x=>x.v)),hi=Math.max(...vals.map(x=>x.v)),rng=Math.max(hi-lo,0.01);
-  const W=1000,H=compact?170:300,L=46,B=compact?30:44,T=18,R=8,N=items.length,bw=(W-L-R)/N,max=niceMax(hi*1.05),y=v=>T+(H-T-B)*(1-v/max);
+  const W=1000,H=compact?170:300,L=46,B=compact?30:44,T=18,R=8,N=items.length,bw=(W-L-R)/N,sc=signedChartScale(vals.map(x=>x.v)),y=v=>chartY(v,sc,T,H-B);
   /* färg efter relativt pris: grön (billig) -> gul -> röd (dyr) */
   const col=v=>{const f=Math.min(1,Math.max(0,(v-lo)/rng));return `hsl(${Math.round(135-135*f)} 62% ${state.dark?58:46}%)`;};
   let g=`<defs><linearGradient id="pgf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>`;
-  for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,2)}</text>`;}
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   let dayStart=0;const dayName=k=>{const d=k.slice(8,10),t=nowK.slice(8,10);const df=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);return k.slice(0,10)===nowK.slice(0,10)?"Idag":(k.slice(0,10)===df.getFullYear()+"-"+pad(df.getMonth()+1)+"-"+pad(df.getDate())?"Imorgon":k.slice(8,10)+"/"+k.slice(5,7));};
   items.forEach((x,i)=>{
     if(i===0||x.k.slice(0,10)!==items[i-1].k.slice(0,10)){
       if(i>0)g+=`<line x1="${L+i*bw}" x2="${L+i*bw}" y1="${T}" y2="${H-B+16}" stroke="var(--mut)" stroke-dasharray="3 4" opacity=".7"/>`;
       g+=`<text x="${L+i*bw+4}" y="${H-6}" style="font-weight:700;fill:var(--ink);font-size:12px">${dayName(x.k)}</text>`;}
     if(x.v==null)return;
-    const iw=Math.max(1,Math.min(bw*.8,44)),xx=L+i*bw+(bw-iw)/2,top=y(x.v),hgt=Math.max(1,y(0)-top),c=col(x.v),op=x.t==="past"?.45:1;
+    const iw=Math.max(1,Math.min(bw*.8,44)),xx=L+i*bw+(bw-iw)/2,top=Math.min(y(x.v),y(0)),hgt=Math.abs(y(x.v)-y(0)),c=col(x.v),op=x.t==="past"?.45:1;
     g+=`<g class="pb" data-t="${x.k.slice(8,10)}/${x.k.slice(5,7)} kl ${x.k.slice(11)}:00 – ${fmt(x.v,3)} kr/kWh" onmouseover="document.getElementById('pxr${past}').textContent=this.dataset.t" ontouchstart="document.getElementById('pxr${past}').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent"/>
       <rect x="${xx}" y="${top}" width="${iw}" height="${hgt}" rx="${Math.min(4,iw/2)}" fill="${c}" opacity="${op}"${x.t==="now"?` stroke="var(--ink)" stroke-width="2"`:""}/><rect x="${xx}" y="${top}" width="${iw}" height="${hgt}" rx="${Math.min(4,iw/2)}" fill="url(#pgf)" opacity="${op}"/></g>`;
   });
@@ -2863,12 +2870,11 @@ async function renderTimpris(){
 
 /* ---------- Klimat ---------- */
 function tempChart(pts,unit){
-  pts=pts.filter(p=>p[1]!=null);if(pts.length<2)return `<div class="note">Ingen historik hittades för perioden.</div>`;
+  pts=pts.filter(p=>Number.isFinite(p[1]));if(pts.length<2)return `<div class="note">Ingen historik hittades för perioden.</div>`;
   const W=1000,H=260,L=52,B=28,T=10,R=8,t0=pts[0][0],t1=pts[pts.length-1][0];
-  let mn=Math.min(...pts.map(p=>p[1])),mx=Math.max(...pts.map(p=>p[1]));if(mx-mn<2){mx+=1;mn-=1;}
-  const pad2=(mx-mn)*.1;mn-=pad2;mx+=pad2;
+  const sc=signedChartScale(pts.map(p=>p[1]),false),mn=sc.min,mx=sc.max;
   const x=t=>L+(W-L-R)*(t-t0)/Math.max(1,t1-t0),y=v=>T+(H-T-B)*(1-(v-mn)/(mx-mn));let g="";
-  for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,1)}</text>`;}
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   g+=`<polyline points="${pts.map(p=>x(p[0]).toFixed(1)+","+y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="var(--cur)" stroke-width="2.4"/>`;
   for(let i=0;i<=4;i++){const t=t0+(t1-t0)*i/4,d=new Date(t);g+=`<text x="${x(t)}" y="${H-8}" text-anchor="middle">${d.getDate()}/${d.getMonth()+1} ${pad(d.getHours())}:00</text>`;}
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
@@ -2914,13 +2920,12 @@ function sensLink(id,cap,inner,cls){return `<span class="${cls||""}" data-sens="
 function sensTile(id,cap,label,value,unit,sub,cls){return `<div class="card tile ${cls||""}" data-sens="${esc(id)}|${esc(cap)}" tabindex="0" role="button" title="Visa diagram över tid" style="cursor:pointer"><div class="l">${ic(label)}${label}</div><div class="v">${value}${unit?` <small>${unit}</small>`:""}</div><div class="s">${sub||""}</div></div>`;}
 let SENSPTS=null;
 function sensChart(pts,unit,dec,pts2,names){
-  pts=pts.filter(p=>p[1]!=null);pts2=(pts2||[]).filter(p=>p[1]!=null);if(pts.length<2&&pts2.length<2){SENSPTS=null;return `<div class="note">Ingen historik hittades för perioden.</div>`;}
+  pts=pts.filter(p=>Number.isFinite(p[1]));pts2=(pts2||[]).filter(p=>p[1]!=null);if(pts.length<2&&pts2.length<2){SENSPTS=null;return `<div class="note">Ingen historik hittades för perioden.</div>`;}
   if(pts.length<2){pts=pts2;pts2=[];}
   const W=1000,H=300,L=52,B=28,T=10,R=8,all=pts.concat(pts2),t0=Math.min(...all.map(p=>p[0])),t1=Math.max(...all.map(p=>p[0]));
-  let mn=Math.min(...all.map(p=>p[1])),mx=Math.max(...all.map(p=>p[1]));if(mx-mn<2){mx+=1;mn-=1;}
-  const pd=(mx-mn)*.1;mn-=pd;mx+=pd;
+  const sc=signedChartScale(all.map(p=>p[1]),false),mn=sc.min,mx=sc.max;
   const x=t=>L+(W-L-R)*(t-t0)/Math.max(1,t1-t0),y=v=>T+(H-T-B)*(1-(v-mn)/(mx-mn));let g="";
-  for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,dec)}</text>`;}
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   g+=`<polyline points="${pts.map(p=>x(p[0]).toFixed(1)+","+y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="var(--cur)" stroke-width="2.2"/>`;
   if(pts2.length>1)g+=`<polyline points="${pts2.map(p=>x(p[0]).toFixed(1)+","+y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="#e08a1e" stroke-width="2.2"/>`;
   const long=(t1-t0)>2*864e5;
@@ -3397,10 +3402,10 @@ function fitDiagram(){
 window.addEventListener("resize",()=>{clearTimeout(window.__fd);window.__fd=setTimeout(fitDiagram,250);});
 function fillH(){const sb=window.innerWidth>900?248:0,cw=Math.max(300,window.innerWidth-sb-34),cols=Math.max(1,Math.floor((cw+12)/432)),w=(cw-12*(cols-1))/cols-34;return Math.max(260,Math.min(620,Math.round(1000*290/w)));}
 function lineChart(vals,labels,unit,color,Hh){
-  const W=1000,H=Hh||260,L=52,B=28,T=10,R=8,n=vals.length;
+  const W=1000,H=Hh||260,L=68,B=28,T=24,R=12,n=vals.length;
   const all=vals.filter(Number.isFinite);if(!all.length)return `<div class="note">Ingen data.</div>`;
-  const sc=signedChartScale(all),bw=(W-L-R)/n,y=v=>T+(H-T-B)*(sc.max-v)/(sc.max-sc.min);let g="";
-  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${fmt(v,sc.digits)}</text>`;}
+  const sc=signedChartScale(all),bw=(W-L-R)/n,y=v=>chartY(v,sc,T,H-B);let g=`<text x="${L}" y="14">${esc(unit)}</text>`;
+  for(const v of sc.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,sc.step)}</text>`;}
   vals.forEach((v,i)=>{if(!Number.isFinite(v))return;const iw=Math.max(1,bw*.7);g+=`<rect x="${L+i*bw+(bw-iw)/2}" y="${Math.min(y(v),y(0))}" width="${iw}" height="${Math.abs(y(0)-y(v))}" rx="2" fill="${color||"var(--cur)"}"><title>${labels[i]}: ${fmt(v,2)} ${unit}</title></rect>`;});
   const step=Math.max(1,Math.ceil(n/12));
   for(let i=0;i<n;i+=step)g+=`<text x="${L+i*bw+bw/2}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
@@ -4510,15 +4515,15 @@ function hpoChart(rows,series,opts={}){
  let chosen=series.filter(s=>s.vals.some(hpoFinite));if(chosen.length&&chosen.every(s=>s.axis==="right")){chosen=chosen.map(s=>({...s,axis:"left"}));opts={...opts,leftTemp:opts.rightTemp,invert:false};}if(!chosen.length||!rows.length)return '<div class="note">Historik saknas för valda parametrar.</div>';
  const W=1000,H=270,L=65,R=72,T=30,B=35,n=rows.length,bw=(W-L-R)/n,x=i=>L+(i+.5)*bw;
  const left=chosen.filter(s=>s.axis!=="right"),right=chosen.filter(s=>s.axis==="right");
- const stack=left.filter(s=>s.bar),lv=[...left.filter(s=>!s.bar).flatMap(s=>s.vals),...(stack.length?rows.map((r,i)=>stack.reduce((a,s)=>a+(s.vals[i]??0),0)):[])].filter(hpoFinite),rv=right.flatMap(s=>s.vals).filter(hpoFinite);
- const axis=(v,temp)=>{if(!temp)return signedChartScale(v);if(!v.length)return {min:0,max:1,ticks:[0,1],digits:1};const lo=Math.floor(Math.min(...v)-.5),hi=Math.max(lo+1,Math.ceil(Math.max(...v)+.5));return {min:lo,max:hi,ticks:Array.from({length:5},(_,i)=>lo+(hi-lo)*i/4),digits:1};};
- const ls=axis(lv,opts.leftTemp),rs=axis(rv,opts.rightTemp),y=(v,a,inv=false)=>T+(H-T-B)*(inv?(v-a.min):(a.max-v))/(a.max-a.min);
+ const stack=left.filter(s=>s.bar),lv=[...left.filter(s=>!s.bar).flatMap(s=>s.vals),...(stack.length?rows.flatMap((r,i)=>[stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.max(0,s.vals[i]):0),0),stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.min(0,s.vals[i]):0),0)]):[])].filter(hpoFinite),rv=right.flatMap(s=>s.vals).filter(hpoFinite);
+ const axis=(v,temp)=>signedChartScale(v,!temp);
+ const ls=axis(lv,opts.leftTemp&&!stack.length),rs=axis(rv,opts.rightTemp),y=(v,a,inv=false)=>chartY(v,a,T,H-B,inv);
  let g="",rid="hpoTip"+(++BCID);
- for(const v of ls.ticks){const yy=y(v,ls);g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end">'+fmt(v,ls.digits)+'</text>';}
- if(right.length)for(const v of rs.ticks){const yy=y(v,rs,opts.invert);g+='<text x="'+(W-R+8)+'" y="'+(yy+4)+'" fill="'+right[0].color+'">'+fmt(v,rs.digits)+'</text>';}
+ for(const v of ls.ticks){const yy=y(v,ls);g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end">'+chartTick(v,ls.step)+'</text>';}
+ if(right.length)for(const v of rs.ticks){const yy=y(v,rs,opts.invert);g+='<line x1="'+(W-R)+'" x2="'+(W-R+5)+'" y1="'+yy+'" y2="'+yy+'" stroke="'+right[0].color+'"/><text x="'+(W-R+8)+'" y="'+(yy+4)+'" fill="'+right[0].color+'">'+chartTick(v,rs.step)+'</text>';}
  g+='<text x="'+L+'" y="16">'+esc(left[0]?.unit||"")+'</text><text x="'+(W-5)+'" y="16" text-anchor="end" fill="'+(right[0]?.color||"currentColor")+'">'+esc((right[0]?.unit||"")+(opts.invert?" ↓":""))+'</text>';
  if(opts.shower)rows.forEach((r,i)=>{const hh=Number(energyLocalTime.formatToParts(Date.parse(r.key)).find(p=>p.type==="hour")?.value);if(hh>=20&&hh<23)g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="#269b68" opacity=".10"/>';});
- rows.forEach((r,i)=>{let b=0;for(const ser of stack){const v=ser.vals[i];if(!hpoFinite(v)||v<0)continue;const yy=y(b+v,ls),baseY=y(b,ls);g+='<rect x="'+(x(i)-bw*.34)+'" y="'+yy+'" width="'+(bw*.68)+'" height="'+Math.max(0,baseY-yy)+'" fill="'+ser.color+'" rx="1"/>';b+=v;}});
+ rows.forEach((r,i)=>{let pos=0,neg=0;for(const ser of stack){const v=ser.vals[i];if(!hpoFinite(v))continue;const b=v>=0?pos:neg,yy=y(b+v,ls),baseY=y(b,ls);g+='<rect x="'+(x(i)-bw*.34)+'" y="'+Math.min(yy,baseY)+'" width="'+(bw*.68)+'" height="'+Math.abs(baseY-yy)+'" fill="'+ser.color+'" rx="1"/>';if(v>=0)pos+=v;else neg+=v;}});
  for(const ser of chosen.filter(s=>!s.bar)){const aa=ser.axis==="right"?rs:ls,inv=ser.axis==="right"&&opts.invert;let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+ser.color+'" stroke-width="'+(ser.dash?3.2:2.5)+'" '+(ser.dash?'stroke-dasharray="'+ser.dash+'"':"")+'/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+ser.color+'"/>';seg=[];};ser.vals.forEach((v,i)=>{if(hpoFinite(v))seg.push(x(i)+","+y(v,aa,inv));else flush();});flush();}
  const step=Math.max(1,Math.ceil(n/12));rows.forEach((r,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-10)+'" text-anchor="middle">'+esc(r.label||r.key)+'</text>';
  const info=hpoHoverDetails(r,chosen,i,opts);
