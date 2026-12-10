@@ -2027,8 +2027,10 @@ async function energyCheckChart(S,days,keys,names){
  ];
  const colors=["#e69a40","#4d8bd6","#269b68","#9299a3"],W=Math.max(700,days.length*27+110),H=290,L=52,R=55,T=22,B=48,bw=(W-L-R)/days.length;
  const vals=days.map(d=>keys.map(k=>S[k]?.kwh?.[d])),ok=vals.map((v,i)=>days[i]>=ENERGY_HISTORY_START&&v.every(x=>Number.isFinite(x)&&x>=0));
- const max=Math.max(1,...vals.map((v,i)=>ok[i]?v.reduce((a,b)=>a+b,0):0)),ts=days.map(d=>temp[d]).filter(Number.isFinite),lo=Math.min(-5,...ts),hi=Math.max(5,...ts),y=v=>H-B-v/max*(H-B-T),yt=v=>H-B-(v-lo)/(hi-lo)*(H-B-T),x=i=>L+(i+.5)*bw;
- let g="";for(let i=0;i<=4;i++){const v=max*i/4,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,max/4)}</text><text x="${W-R+6}" y="${yy+4}">${chartTick(lo+(hi-lo)*i/4,(hi-lo)/4)}°</text>`;}
+ const es=signedChartScale(vals.map((v,i)=>ok[i]?v.reduce((a,b)=>a+b,0):null)),ts=days.map(d=>temp[d]).filter(Number.isFinite),tscale=signedChartScale(ts,false),y=v=>chartY(v,es,T,H-B),yt=v=>chartY(v,tscale,T,H-B),x=i=>L+(i+.5)*bw;
+ let g=`<text x="${L-6}" y="12" text-anchor="end">kWh</text>${ts.length?`<text x="${W-R+6}" y="12">°C</text>`:""}`;
+ for(const v of es.ticks){const yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(v,es.step)}</text>`;}
+ if(ts.length)for(const v of tscale.ticks){const yy=yt(v);g+=`<line x1="${W-R}" x2="${W-R+4}" y1="${yy}" y2="${yy}" stroke="#dc5757"/><text x="${W-R+6}" y="${yy+4}">${chartTick(v,tscale.step)}°</text>`;}
  days.forEach((d,i)=>{let a=0;if(ok[i])vals[i].forEach((v,j)=>{g+=`<rect x="${x(i)-bw*.32}" y="${y(a+v)}" width="${bw*.64}" height="${y(a)-y(a+v)}" fill="${colors[j]}"><title>${d} · ${names[j]}: ${fmt(v,2)} kWh</title></rect>`;a+=v;});else g+=`<text x="${x(i)}" y="${H-B-5}" text-anchor="middle">–</text>`;if(i%Math.max(1,Math.ceil(days.length/24))===0)g+=`<text x="${x(i)}" y="${H-B+17}" text-anchor="middle">${d.slice(5)}</text>`;});
  for(const series of tempSeries){
    let segment=[];
@@ -2138,18 +2140,14 @@ function energyAnalysisChart(periods,names,colors){
   if(!temperatureSeries.length&&!periods.some(p=>Number.isFinite(p.total)))return '<div class="note">Ingen data för perioden.</div>';
   const id="eaChart"+(++BCID),W=Math.max(720,periods.length*20+100),H=240,L=50,R=43,T=24,B=30;
   const step=(W-L-R)/periods.length,base=H-B,height=base-T;
-  const maxEnergy=niceMax(Math.max(0.1,...periods.map(p=>p.total??0)));
+  const es=signedChartScale(periods.map(p=>p.total));
   const temps=temperatureSeries.flatMap(s=>s.values.filter(Number.isFinite));
-  const minTemp=temps.length?Math.floor(Math.min(...temps)/5)*5:0;
-  const maxTemp=temps.length?Math.max(minTemp+5,Math.ceil(Math.max(...temps)/5)*5):5;
-  const x=i=>L+(i+0.5)*step,yEnergy=v=>base-v/maxEnergy*height,yTemp=v=>base-(v-minTemp)/(maxTemp-minTemp)*height;
+  const ts=signedChartScale(temps,false);
+  const x=i=>L+(i+0.5)*step,yEnergy=v=>chartY(v,es,T,base),yTemp=v=>chartY(v,ts,T,base);
   let chart=`<text x="${L-5}" y="15" text-anchor="end">kWh</text>`;
   if(temps.length)chart+=`<text x="${W-R+5}" y="15">°C</text>`;
-  for(let i=0;i<=4;i++){
-    const y=base-i*height/4;
-    chart+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-5}" y="${y+4}" text-anchor="end">${chartTick(maxEnergy*i/4,maxEnergy/4)}</text>`;
-    if(temps.length)chart+=`<text x="${W-R+5}" y="${y+4}">${chartTick(minTemp+(maxTemp-minTemp)*i/4,(maxTemp-minTemp)/4)}</text>`;
-  }
+  for(const v of es.ticks){const y=yEnergy(v);chart+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-5}" y="${y+4}" text-anchor="end">${chartTick(v,es.step)}</text>`;}
+  if(temps.length)for(const v of ts.ticks){const y=yTemp(v);chart+=`<line x1="${W-R}" x2="${W-R+4}" y1="${y}" y2="${y}" stroke="#dc5757"/><text x="${W-R+5}" y="${y+4}">${chartTick(v,ts.step)}</text>`;}
   periods.forEach((p,i)=>{
     const columnX=x(i)-step*0.34;
     if(Number.isFinite(p.total)){
