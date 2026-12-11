@@ -92,6 +92,63 @@ h3{font-size:14px;margin:18px 0 8px;font-weight:700;color:var(--mut);text-transf
 .btn:hover{border-color:var(--accent)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.sm{padding:5px 10px;min-height:32px;font-size:13px}
+.btn.security-launch{background:#c53838;border-color:#c53838;color:#fff;white-space:nowrap}
+.calendar-header,.calendar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.calendar-header{margin-bottom:16px}
+.calendar-header h1{margin:0;font-size:clamp(23px,3vw,30px);letter-spacing:-.03em}
+.calendar-header a{text-decoration:none}
+.calendar-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:14px;align-items:start}
+.calendar-month{min-width:0;padding:0;overflow:hidden}
+.calendar-toolbar{padding:15px 16px}
+.calendar-toolbar h2{margin:0;font-size:20px;text-transform:capitalize}
+.calendar-controls{display:flex;align-items:center;gap:6px}
+.calendar-controls .btn{min-width:36px;min-height:36px}
+.calendar-controls .calendar-arrow{font-size:23px;line-height:1;padding:3px 8px}
+.calendar-grid{width:100%;border-spacing:0;table-layout:fixed;font-size:13px}
+.calendar-grid th{font-weight:650;color:var(--mut);background:var(--soft)}
+.calendar-grid thead th{padding:8px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.calendar-grid .calendar-week{width:32px;text-align:center;font-size:11px}
+.calendar-grid tbody th{vertical-align:top;padding-top:12px;font-variant-numeric:tabular-nums}
+.calendar-grid td{padding:0;vertical-align:top;border-left:1px solid var(--line)}
+.calendar-grid tbody tr+tr>*{border-top:1px solid var(--line)}
+.calendar-day{position:relative;display:flex;flex-direction:column;gap:4px;width:100%;min-height:106px;padding:7px;border:0;text-align:left;background:var(--card);border-radius:0}
+.calendar-day.weekend,.calendar-day.outside{background:var(--soft)}
+.calendar-day.outside .calendar-number{color:var(--mut)}
+.calendar-day:hover,.calendar-day[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.calendar-day[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.calendar-day:focus-visible,.calendar-controls .btn:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.calendar-number{display:grid;place-items:center;width:25px;height:25px;font-weight:650;font-variant-numeric:tabular-nums}
+.calendar-day[aria-current=date] .calendar-number{background:var(--accent);color:var(--accent-ink);border-radius:50%}
+.calendar-chip{display:block;width:100%;padding:2px 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:4px;background:color-mix(in srgb,var(--accent) 13%,var(--card));font-size:11px;line-height:1.35}
+.calendar-chip.all-day{background:color-mix(in srgb,var(--good) 15%,var(--card));font-weight:650}
+.calendar-more{font-size:11px;color:var(--mut);padding:0 3px}
+.calendar-dots{display:none}
+.calendar-agenda{display:grid;gap:12px;min-width:0}
+.calendar-agenda .card{padding:15px 16px}
+.calendar-agenda h2{margin:0 0 8px;font-size:16px}
+.calendar-agenda h2::first-letter{text-transform:uppercase}
+.calendar-agenda .note{margin:0}
+.calendar-agenda ul{list-style:none;padding:0;margin:0}
+.calendar-agenda li{padding:8px 0;overflow-wrap:anywhere}
+.calendar-agenda li+li{border-top:1px solid var(--line)}
+.calendar-agenda time{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;margin:0 0 2px}
+.calendar-agenda strong{font-size:14px}
+.calendar-agenda .calendar-location{display:block;color:var(--mut);font-size:13px}
+.calendar-info{padding:14px 16px}
+.calendar-info .btn{margin-top:8px}
+@media(max-width:1050px){.calendar-layout{grid-template-columns:minmax(0,1fr)}.calendar-agenda{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+  .calendar-header{margin-bottom:10px}.calendar-header a{min-height:32px}
+  .calendar-toolbar{padding:10px}.calendar-toolbar h2{font-size:17px}
+  .calendar-controls{gap:4px}.calendar-controls .btn{min-width:32px;min-height:32px;padding:4px 7px}
+  .calendar-grid .calendar-week{width:23px}.calendar-grid thead th{font-size:11px}
+  .calendar-day{min-height:53px;padding:4px 1px;align-items:center;gap:2px}
+  .calendar-chip,.calendar-more{display:none}
+  .calendar-dots{display:flex;justify-content:center;gap:3px;margin:2px 0}
+  .calendar-dots i{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+  .calendar-dots i.all-day{background:var(--good)}
+  .calendar-agenda{grid-template-columns:minmax(0,1fr)}
+}
 .chip{border:1px solid var(--line);background:var(--card);padding:9px 16px;border-radius:999px;font-weight:600;min-height:40px}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-bottom:12px}
@@ -264,6 +321,7 @@ body.panel .drift-global{top:0}
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
     <div class="sp"></div>
+    <button data-tab="kalender" aria-selected="false">Kalender</button>
     <button data-tab="status" aria-selected="false">Status</button>
     <button data-tab="admin" aria-selected="false">Admin</button>
   </nav>
@@ -294,6 +352,7 @@ body.panel .drift-global{top:0}
   <section id="p-kameror" class="hide"></section>
   <section id="p-idrott" class="hide"></section>
   <section id="p-styr" class="hide"></section>
+  <section id="p-kalender" class="hide" aria-labelledby="calendar-title"></section>
   <section id="p-status" class="hide"></section>
   <section id="p-admin" class="hide"></section>
 </main>
@@ -1081,30 +1140,6 @@ function tempBar(){
   const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
   const rest=[lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp,state.prop==="235"?climateTopStatus():""].filter(Boolean);
   return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:6px 10px;font-size:13px;flex-wrap:nowrap;overflow-x:auto">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
-function calModalHtml(){
-  const c=state.cal,now=Date.now();
-  let h=`<h2 style="margin:0 0 10px">${ic("Kalender","clock")}Kalender</h2>`;
-  if(!c||c.err==="none")return h+`<div class="note">Ingen kalenderadress är inlagd (Admin).</div>`;
-  if(c.err)return h+`<div class="warn">${esc(c.err)}</div>`;
-  const list=c.ev.filter(e=>e.end>now),td=new Date();td.setHours(0,0,0,0);
-  const dl=t=>{const d=new Date(Math.max(t,td.getTime())),df=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-td)/864e5);return df===0?"Idag":df===1?"Imorgon":d.toLocaleDateString("sv-SE",{weekday:"long",day:"numeric",month:"long"});};
-  const tm=e=>e.allDay?"Heldag":new Date(e.start).toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit"})+"–"+new Date(e.end).toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit"});
-  if(!list.length)h+=`<div class="note">Inga kommande händelser de närmaste 30 dagarna.</div>`;
-  let last="";h+=`<div class="card">`;
-  for(const e of list){const d=dl(e.start);if(d!==last){h+=`<div class="note" style="margin:10px 0 2px;font-weight:700;text-transform:capitalize">${esc(d)}</div>`;last=d;}
-    h+=`<div class="stat"><span><b style="display:inline-block;min-width:96px">${tm(e)}</b> ${esc(e.title)}${e.loc?` <span class="pill">${esc(e.loc)}</span>`:""}</span></div>`;}
-  return h+`</div><div style="margin-top:10px"><a class="btn" href="https://calendar.google.com/calendar/u/0/r" target="_blank" rel="noopener">Öppna Google Kalender</a></div><div class="note">Visar de närmaste 30 dagarna.</div>`;}
-function calBrick(){
-  const c=state.cal;if(!c||c.err==="none")return "";
-  const now=Date.now();
-  const inner=(body)=>`<section class="grp"><div class="rowN" style="--c:3"><div class="card tile" data-calmodal="1" tabindex="0" role="button" title="Visa kalendern" aria-label="Visa kommande händelser" style="cursor:pointer"><div class="l">${ic("Kalender","clock")}Kalender</div>${body}</div></div></section>`.replace('</div></div></section>','</div></div></section>');
-  if(c.err)return inner(`<div class="s">${esc(c.err)}</div>`);
-  const list=c.ev.filter(e=>e.end>now).slice(0,5);
-  const td=new Date();td.setHours(0,0,0,0);
-  const dl=t=>{const d=new Date(Math.max(t,td.getTime())),df=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-td)/864e5);return df===0?"idag":df===1?"imorgon":d.toLocaleDateString("sv-SE",{weekday:"short",day:"numeric",month:"short"});};
-  const tm=e=>e.allDay?"heldag":new Date(e.start).toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit"});
-  if(!list.length)return inner(`<div class="s">Inga kommande händelser</div>`);
-  return inner(list.map(e=>`<div style="font-size:13.5px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:var(--mut)">${esc(dl(e.start))} ${tm(e)}</span> ${esc(e.title)}</div>`).join(""));}
 /* ---- Sök enhet (Översikt, Just nu) ---- */
 /* Sökindex: enheter + alla mätvärden/egenskaper (framledning, returledning, BT-givare, effekt, temperatur …) + Homey-variabler */
 const CAPNAME={measure_temperature:"Temperatur",measure_humidity:"Luftfuktighet",measure_battery:"Batteri",measure_power:"Effekt",meter_power:"Energi totalt",measure_voltage:"Spänning",measure_current:"Ström",measure_luminance:"Ljusnivå",measure_co2:"CO₂",measure_pressure:"Lufttryck",target_temperature:"Måltemperatur",measure_soc_level:"Batterinivå",measure_soc_range_estimated:"Räckvidd",measure_charge_limit_soc:"Laddgräns",measure_charge_energy_added:"Tillförd energi",meter_car_odo:"Vägmätare",measure_climate_temperature_out:"Temperatur ute",measure_climate_temperature_in:"Temperatur inne",measure_charge_power:"Laddeffekt",alarm_contact:"Öppen/stängd",alarm_motion:"Rörelse",alarm_battery:"Svagt batteri",alarm_water:"Vattenläckage",alarm_smoke:"Rök",locked:"Låst",onoff:"På/av",dim:"Ljusstyrka"};
@@ -1317,7 +1352,7 @@ const SECURITY_HISTORY_ID="cf84905b-e497-4549-9253-e7ab01525b8f",SECURITY_AUDIT_
 function securityTime(s){const t=Date.parse(s);return Number.isFinite(t)?new Date(t).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm",dateStyle:"short",timeStyle:"short"}):"–";}
 function securityMode(mode){return ({check:"Systemkontroll",normal:"Säkerhetsomstart",extended:"Utökad omstart",shelly:"Enbart Shelly"})[mode]||mode||"–";}
 function securityRunning(x){return x.status==="Pågår"&&Date.now()-Date.parse(x.started)<15*60000;}
-function safeRestartBtn(){const x=securityJson(SECURITY_STATUS_ID,{}),running=securityRunning(x),label=running?"Pågår":x.status==="Klar"?"OK":x.status==="Fel kvarstår"?"Fel":x.status&&x.status!=="Ej körd"?"Avvikelse":"";return '<button class="btn sm" data-act="securityopen" style="background:#c53838;border-color:#c53838;color:#fff;font-weight:600">Säkerhetscentral'+(label?' · '+esc(label):'')+'</button>';}
+function safeRestartBtn(){return '<button class="btn sm security-launch" data-act="securityopen">Säkerhetscentral</button>';}
 async function securityModalHtml(){
  if(!isDemo()){state.vars=null;await loadVars();}
  const x=isDemo()?{}:securityJson(SECURITY_STATUS_ID,{}),hist=isDemo()?[]:securityJson(SECURITY_HISTORY_ID,[]),audit=isDemo()?{}:securityJson(SECURITY_AUDIT_ID,{}),exportData=isDemo()?{}:securityJson("39637bcf-4c3f-483f-a33e-1ce635ed7ea7",{});
@@ -1509,61 +1544,282 @@ function teslaCmds(){
 }
 
 /* ---------- Kalender (Google Kalender via hemlig iCal-adress) ---------- */
-function tzOff(ts,tz){const p={};new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"}).formatToParts(new Date(ts)).forEach(x=>p[x.type]=+x.value);return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-Math.floor(ts/1000)*1000;}
-function tzUtc(y,mo,d,h,mi,tz){const g=Date.UTC(y,mo,d,h,mi);let t=g-tzOff(g,tz);t=g-tzOff(t,tz);return t;}
-function icsDt(val,par){const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(val);if(!m)return null;const [y,mo,d,h,mi]=[+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)];
-  if(!m[4])return {t:new Date(y,mo,d).getTime(),allDay:true,y,mo,d,h:0,mi:0};
-  if(m[7])return {t:Date.UTC(y,mo,d,h,mi),y,mo,d,h,mi,tz:null,utc:true};
-  const tz=par.TZID||null;return {t:tz?tzUtc(y,mo,d,h,mi,tz):new Date(y,mo,d,h,mi).getTime(),y,mo,d,h,mi,tz};}
-function parseIcs(txt,from,to){
-  const lines=txt.replace(/\r?\n[ \t]/g,"").split(/\r?\n/),evs=[];let cur=null;
-  for(const ln of lines){if(ln==="BEGIN:VEVENT"){cur={ex:[]};continue;}if(ln==="END:VEVENT"){if(cur&&cur.start)evs.push(cur);cur=null;continue;}if(!cur)continue;
-    const i=ln.indexOf(":");if(i<0)continue;const [name,...ps]=ln.slice(0,i).split(";"),par={};ps.forEach(x=>{const k=x.split("=");par[k[0]]=k[1];});const v=ln.slice(i+1);
-    if(name==="DTSTART")cur.start=icsDt(v,par);else if(name==="DTEND")cur.end=icsDt(v,par);else if(name==="SUMMARY")cur.title=v.replace(/\\,/g,",").replace(/\\n/g," ").replace(/\;/g,";");else if(name==="LOCATION")cur.loc=v.replace(/\\,/g,",");else if(name==="UID")cur.uid=v;
-    else if(name==="RRULE"){cur.rr={};v.split(";").forEach(x=>{const k=x.split("=");cur.rr[k[0]]=k[1];});}
-    else if(name==="EXDATE")v.split(",").forEach(x=>{const e=icsDt(x,par);if(e)cur.ex.push(e.t);});
-    else if(name==="RECURRENCE-ID")cur.rid=icsDt(v,par);else if(name==="STATUS")cur.status=v;}
-  const out=[],ov={};evs.forEach(e=>{if(e.rid)ov[e.uid+"|"+e.rid.t]=e;});
-  const WD=["SU","MO","TU","WE","TH","FR","SA"];
-  const push=(e,st,en)=>{if(e.status==="CANCELLED")return;if(en>from&&st<to)out.push({start:st,end:en,allDay:!!e.start.allDay,title:e.title||"(utan titel)",loc:e.loc||""});};
-  for(const e of evs){if(e.rid){push(e,e.start.t,e.end?e.end.t:e.start.t);continue;}
-    const st=e.start,dur=(e.end?e.end.t:st.t)-st.t;
-    if(!e.rr){push(e,st.t,st.t+dur);continue;}
-    const r=e.rr,iv=+(r.INTERVAL||1),until=r.UNTIL?icsDt(r.UNTIL.length===8?r.UNTIL:r.UNTIL,{}):null,maxC=r.COUNT?+r.COUNT:Infinity,by=(r.BYDAY||"").split(",").filter(Boolean),bmd=(r.BYMONTHDAY||"").split(",").filter(Boolean).map(Number);
-    const d0=new Date(st.y,st.mo,st.d),stW=Math.floor((d0.getTime()-((d0.getDay()+6)%7)*864e5)/864e5/7);let n=0;
-    for(let d=new Date(d0);d.getTime()<to+864e5&&n<maxC;d.setDate(d.getDate()+1)){
-      const dd=Math.round((d.getTime()-d0.getTime())/864e5);let ok=false;
-      if(r.FREQ==="DAILY")ok=dd%iv===0;
-      else if(r.FREQ==="WEEKLY"){const wk=Math.floor((d.getTime()-((d.getDay()+6)%7)*864e5)/864e5/7);ok=(wk-stW)%iv===0&&(by.length?by.some(b=>b.slice(-2)===WD[d.getDay()]):d.getDay()===d0.getDay());}
-      else if(r.FREQ==="MONTHLY"){const mm=(d.getFullYear()-st.y)*12+d.getMonth()-st.mo;if(mm%iv===0){if(bmd.length)ok=bmd.includes(d.getDate());else if(by.length)ok=by.some(b=>{const nth=parseInt(b),wd=b.slice(-2);if(wd!==WD[d.getDay()])return false;if(isNaN(nth))return true;if(nth>0)return Math.ceil(d.getDate()/7)===nth;const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return Math.ceil((last-d.getDate()+1)/7)===-nth;});else ok=d.getDate()===st.d;}}
-      else if(r.FREQ==="YEARLY")ok=(d.getFullYear()-st.y)%iv===0&&d.getMonth()===st.mo&&d.getDate()===st.d;
-      if(!ok)continue;
-      const t=st.allDay?new Date(d).getTime():(st.tz?tzUtc(d.getFullYear(),d.getMonth(),d.getDate(),st.h,st.mi,st.tz):new Date(d.getFullYear(),d.getMonth(),d.getDate(),st.h,st.mi).getTime());
-      if(until&&t>until.t)break;n++;if(e.ex.includes(t))continue;const o=ov[e.uid+"|"+t];if(o)continue;push(e,t,t+dur);}}
-  return out.sort((a,b)=>a.start-b.start);}
-async function loadCal(){
-  const now=Date.now();if(state.cal&&now-state.cal.at<300000&&state.cal.u===(cfg.calUrl||"")+cfg.demo)return state.cal;
-  const from=new Date();from.setHours(0,0,0,0);const f=from.getTime(),to=f+30*864e5;let ev=[],err=null;
-  if(isDemo()){const D=(dd,h,m,t)=>{const s=new Date(from);s.setDate(s.getDate()+dd);s.setHours(h,m,0,0);return {start:s.getTime(),end:s.getTime()+36e5,allDay:false,title:t,loc:""};};ev=[D(0,17,30,"Hämta paket"),D(1,8,0,"Rörmokare Dekarsön"),D(2,19,0,"Middag hos Klara"),D(4,10,0,"Besiktning bil"),{...D(5,0,0,"Familjehelg"),allDay:true}];}
-  else if(!cfg.calUrl)err="none";
-  else if(!isCloud())err="Kalendern kräver molnläget (adressen hämtas via din Cloudflare-worker).";
-  else{try{const r=await fetch(base()+"/cal",{method:"POST",headers:{"Authorization":"Bearer "+cfg.session,"Content-Type":"application/json"},body:JSON.stringify({url:cfg.calUrl.trim()})});
-    if(!r.ok)throw new Error(r.status===404||r.status===405?"Workern behöver uppdateras (worker/worker.js) för att läsa kalendern.":"Kalendern kunde inte läsas ("+r.status+")");
-    ev=parseIcs(await r.text(),f,to);}catch(e){err=e.message;}}
-  return state.cal={at:now,u:(cfg.calUrl||"")+cfg.demo,ev,err};}
-async function calHtml(){
-  let c;try{c=await loadCal();}catch(e){return "";}
-  if(c.err==="none")return "";
-  const dayLbl=t=>{const d=new Date(t),td=new Date();td.setHours(0,0,0,0);const df=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-td)/864e5);return df===0?"Idag":df===1?"Imorgon":d.toLocaleDateString("sv-SE",{weekday:"short",day:"numeric",month:"short"});};
-  const open=`href="https://calendar.google.com/calendar/u/0/r" target="_blank" rel="noopener"`;
-  let h=`<section class="grp" style="margin-top:14px"><h3>${ic("Kalender","clock")}Kalender</h3>`;
-  if(c.err)return h+`<a class="card" ${open} style="display:block;color:inherit;text-decoration:none"><div class="note" style="margin:0">${esc(c.err)}</div></a></section>`;
-  const now=Date.now(),list=c.ev.filter(e=>e.end>now).slice(0,5);
-  h+=`<a class="card" ${open} aria-label="Öppna Google Kalender" title="Öppna Google Kalender" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0 0 6px;font-size:16px">Kommande ${list.length||""} ${list.length===1?"händelse":"händelser"}</h2>`;
-  if(!list.length)h+=`<div class="note" style="margin:0">Inga kommande händelser de närmaste 30 dagarna.</div>`;
-  for(const e of list){const tm=e.allDay?"Heldag":new Date(e.start).toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit"});
-    h+=`<div class="stat"><span><b style="display:inline-block;min-width:92px;text-transform:capitalize">${esc(dayLbl(Math.max(e.start,new Date().setHours(0,0,0,0))))}</b><span style="display:inline-block;min-width:54px;color:var(--mut)">${tm}</span> ${esc(e.title)}${e.loc?` <span class="pill">${esc(e.loc)}</span>`:""}</span></div>`;}
-  return h+`<div class="note" style="margin:8px 0 0">Tryck för att öppna Google Kalender</div></a></section>`;}
+const CALENDAR_ZONE="Europe/Stockholm", CALENDAR_DAY=86400000;
+const calendarZones=new Map();
+const calendarMonthLabel=new Intl.DateTimeFormat("sv-SE",{timeZone:"UTC",month:"long",year:"numeric"});
+const calendarDayLabel=new Intl.DateTimeFormat("sv-SE",{timeZone:"UTC",weekday:"long",day:"numeric",month:"long"});
+const calendarClock=new Intl.DateTimeFormat("sv-SE",{timeZone:CALENDAR_ZONE,hour:"2-digit",minute:"2-digit"});
+
+function calendarTimestamp(y,m,d,h,mi,s,zone){
+  const utc=Date.UTC(y,m,d,h,mi,s);
+  if(zone==="UTC")return utc;
+  if(!calendarZones.has(zone)){
+    calendarZones.set(zone,new Intl.DateTimeFormat("en-US",{timeZone:zone,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"}));
+  }
+  const format=calendarZones.get(zone);
+  const offset=t=>{
+    const p=Object.fromEntries(format.formatToParts(t).map(part=>[part.type,Number(part.value)]));
+    return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-t;
+  };
+  return utc-offset(utc-offset(utc));
+}
+function calendarMidnight(day){
+  const [y,m,d]=day.split("-").map(Number);
+  return calendarTimestamp(y,m-1,d,0,0,0,CALENDAR_ZONE);
+}
+function icsDate(value,zone=CALENDAR_ZONE){
+  const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(value);
+  if(!m)return null;
+  const [y,mo,d,h,mi,s]=[+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0),+(m[6]||0)];
+  const allDay=!m[4], tz=allDay?CALENDAR_ZONE:m[7]?"UTC":zone;
+  try{return {t:calendarTimestamp(y,mo,d,h,mi,s,tz),allDay,y,mo,d,h,mi,s,tz};}
+  catch{return null;}
+}
+function readCalendarFeed(text){
+  if(!/^BEGIN:VCALENDAR(?:\r?\n|$)/i.test(text.trimStart()))throw new Error("Kalendern svarade med ogiltigt iCal-innehåll.");
+  const lines=text.replace(/\r?\n[ \t]/g,"").split(/\r?\n/);
+  const pairs=text=>Object.fromEntries(text.split(";").map(part=>part.split("=")));
+  const unescape=value=>value.replace(/\\([nN,;\\])/g,(_match,c)=>/[nN]/.test(c)?" ":c);
+  const events=[];
+  let event=null;
+  for(const line of lines){
+    if(line==="BEGIN:VEVENT"){event={exceptions:[]};continue;}
+    if(line==="END:VEVENT"){
+      if(event&&(event.start||event.recurrenceId))events.push(event);
+      event=null;
+      continue;
+    }
+    const colon=line.indexOf(":");
+    if(!event||colon<0)continue;
+    const field=line.slice(0,colon).split(";")[0], value=line.slice(colon+1);
+    const zone=/;TZID=(?:"([^"]+)"|([^;]+))/.exec(line.slice(0,colon));
+    const date=v=>icsDate(v,zone?.[1]||zone?.[2]);
+    if(field==="DTSTART")event.start=date(value);
+    else if(field==="DTEND")event.end=date(value);
+    else if(field==="RECURRENCE-ID")event.recurrenceId=date(value);
+    else if(field==="EXDATE")event.exceptions.push(...value.split(",").map(date).filter(Boolean).map(d=>d.t));
+    else if(field==="RRULE")event.rule=pairs(value);
+    else if(field==="SUMMARY")event.title=unescape(value);
+    else if(field==="LOCATION")event.location=unescape(value);
+    else if(field==="UID")event.uid=value;
+    else if(field==="STATUS")event.status=value;
+  }
+  return events;
+}
+function calendarOccurrences(events,from,to){
+  const overrides=new Set(events.filter(e=>e.uid&&e.recurrenceId).map(e=>e.uid+"|"+e.recurrenceId.t));
+  const result=[], weekdays=["SU","MO","TU","WE","TH","FR","SA"];
+  for(const event of events){
+    const start=event.start;
+    if(!start||event.status==="CANCELLED")continue;
+    const duration=Math.max(0,(event.end?.t??start.t)-start.t);
+    const days=start.allDay?Math.max(1,Math.round(duration/CALENDAR_DAY)):0;
+    const push=(time,date)=>{
+      const end=days?calendarTimestamp(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()+days,0,0,0,CALENDAR_ZONE):time+duration;
+      if(Math.max(time+1,end)>from&&time<to){
+        result.push({start:time,end,allDay:start.allDay,title:event.title||"(utan titel)",location:event.location||""});
+      }
+    };
+    const first=new Date(Date.UTC(start.y,start.mo,start.d));
+    if(!event.rule||event.recurrenceId){push(start.t,first);continue;}
+    const r=event.rule;
+    if(!["DAILY","WEEKLY","MONTHLY","YEARLY"].includes(r.FREQ)){push(start.t,first);continue;}
+    const interval=Math.max(1,Number(r.INTERVAL)||1), limit=Number(r.COUNT)||Infinity;
+    const until=r.UNTIL?icsDate(r.UNTIL,start.tz):null;
+    const byDay=(r.BYDAY||"").split(",").filter(Boolean);
+    const byDate=(r.BYMONTHDAY||"").split(",").filter(Boolean).map(Number);
+    const firstMonday=first.getTime()-((first.getUTCDay()+6)%7)*CALENDAR_DAY;
+    const startAt=limit===Infinity?Math.max(0,Math.floor((from-duration-first)/CALENDAR_DAY)-2):0;
+    let count=0;
+    for(let d=new Date(first.getTime()+startAt*CALENDAR_DAY);d<to+CALENDAR_DAY&&count<limit;d.setUTCDate(d.getUTCDate()+1)){
+      const y=d.getUTCFullYear(), m=d.getUTCMonth(), day=d.getUTCDate(), weekday=d.getUTCDay();
+      const elapsed=(d-first)/CALENDAR_DAY, week=Math.floor((d-firstMonday)/CALENDAR_DAY/7);
+      const month=(y-start.y)*12+m-start.mo, last=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+      let matches=false;
+      if(r.FREQ==="DAILY")matches=elapsed%interval===0&&(!byDay.length||byDay.includes(weekdays[weekday]));
+      else if(r.FREQ==="WEEKLY")matches=week%interval===0&&(byDay.length?byDay.includes(weekdays[weekday]):weekday===first.getUTCDay());
+      else if(r.FREQ==="YEARLY")matches=(y-start.y)%interval===0&&m===start.mo&&day===start.d;
+      else if(month%interval===0){
+        if(byDate.length)matches=byDate.some(n=>day===(n>0?n:last+1+n));
+        else if(byDay.length)matches=byDay.some(code=>{
+          if(code.slice(-2)!==weekdays[weekday])return false;
+          const n=parseInt(code,10);
+          return Number.isNaN(n)||n===Math.ceil(day/7)||n===-Math.ceil((last-day+1)/7);
+        });
+        else matches=day===start.d;
+      }
+      if(!matches)continue;
+      const time=calendarTimestamp(y,m,day,start.h,start.mi,start.s,start.tz);
+      if(until&&time>until.t)break;
+      count++;
+      if(!event.exceptions.includes(time)&&!overrides.has(event.uid+"|"+time))push(time,d);
+    }
+  }
+  return result.sort((a,b)=>a.start-b.start);
+}
+
+function demoCalendarFeed(){
+  const today=todayStr();
+  return [
+    [0,17,30,"Hämta paket","Ombudet",false],[1,8,0,"Rörmokare","Dekarsön",false],
+    [2,19,0,"Middag","",false],[4,10,0,"Bilbesiktning","",false],[5,0,0,"Familjehelg","",true]
+  ].map(([offset,h,m,title,location,allDay])=>{
+    const date=addDays(today,offset).replaceAll("-","");
+    const start=icsDate(allDay?date:date+"T"+pad(h)+pad(m)+"00");
+    return {start,end:allDay?null:{t:start.t+3600000},title,location,exceptions:[]};
+  });
+}
+async function loadCalendar(force){
+  if(isDemo())return {events:demoCalendarFeed()};
+  const url=(cfg.calUrl||"").trim();
+  if(!url)return {note:"Lägg till din iCal-adress under Admin för att visa Google Kalender här."};
+  if(!isCloud())return {note:"Google Kalender är tillgänglig i molnläget."};
+  const apiUrl=base()+"/cal", session=cfg.session, key=JSON.stringify([apiUrl,session,url]);
+  const previous=state.cal;
+  if(previous?.key===key){
+    if(previous.pending)return previous.pending;
+    if(!force&&Date.now()-previous.at<(previous.error?30000:300000))return previous;
+  }
+  const source=state.cal={key};
+  source.pending=(async()=>{
+    try{
+      const response=await fetch(apiUrl,{method:"POST",headers:{Authorization:"Bearer "+session,"Content-Type":"application/json"},body:JSON.stringify({url}),signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw new Error("Kalendern kunde inte hämtas ("+response.status+").");
+      source.events=readCalendarFeed(await response.text());
+    }catch(error){source.error=error.message||"Kalendern kunde inte hämtas.";}
+    source.at=Date.now();
+    source.pending=null;
+    return source;
+  })();
+  return source.pending;
+}
+
+function calendarMonthStart(day,step=0){
+  const date=new Date(day);
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth()+step);
+  return date.toISOString().slice(0,10);
+}
+function calendarDayEvents(events,day){
+  const from=calendarMidnight(day), to=calendarMidnight(addDays(day,1));
+  return events.filter(e=>e.start<to&&Math.max(e.start+1,e.end)>from);
+}
+function calendarEventTime(e,day){
+  if(e.allDay)return "Heldag";
+  const from=calendarMidnight(day), to=calendarMidnight(addDays(day,1));
+  const start=calendarClock.format(e.start), end=calendarClock.format(e.end);
+  if(e.start<from)return e.end>=to?"Pågår hela dagen":"Till "+end;
+  if(e.end>=to)return "Från "+start;
+  return e.end>e.start?start+"–"+end:start;
+}
+function calendarEventList(events,day){
+  return `<ul>${events.map(e=>{
+    const eventDay=day||stockholmDay(new Date(e.start));
+    const date=day?"":labelDate(eventDay)+" · ";
+    return `<li><time datetime="${new Date(e.start).toISOString()}">${date}${calendarEventTime(e,eventDay)}</time><strong>${esc(e.title)}</strong>${e.location?`<span class="calendar-location">${esc(e.location)}</span>`:""}</li>`;
+  }).join("")}</ul>`;
+}
+function calendarDayCell(day,selected,today,month,events,available,weekend){
+  const items=calendarDayEvents(events,day), active=day===selected;
+  const count=available?", "+items.length+(items.length===1?" händelse":" händelser"):"";
+  const types=items.slice(0,3).map(e=>`<i${e.allDay?' class="all-day"':""}></i>`).join("");
+  const chips=items.slice(0,2).map(e=>{
+    const time=!e.allDay&&e.start>=calendarMidnight(day)?calendarClock.format(e.start)+" ":"";
+    return `<span class="calendar-chip${e.allDay?" all-day":""}" title="${esc(time+e.title)}">${esc(time+e.title)}</span>`;
+  }).join("");
+  const classes=["calendar-day",weekend?"weekend":"",day.slice(0,7)!==month.slice(0,7)?"outside":""].filter(Boolean).join(" ");
+  return `<td><button type="button" class="${classes}" data-calendar-day="${day}" tabindex="${active?0:-1}" aria-pressed="${active}"${day===today?' aria-current="date"':""} aria-label="${esc(calendarDayLabel.format(Date.parse(day))+count)}">
+    <span class="calendar-number">${Number(day.slice(8))}</span>
+    ${items.length?`<span aria-hidden="true" class="calendar-dots">${types}</span>${chips}${items.length>2?`<span class="calendar-more">+${items.length-2} till</span>`:""}`:""}
+  </button></td>`;
+}
+function calendarView(source,selected,today){
+  const month=calendarMonthStart(selected), next=calendarMonthStart(month,1);
+  const start=addDays(month,-((new Date(month).getUTCDay()+6)%7));
+  const weeks=Math.ceil(diffDays(start,next)/7), end=addDays(start,weeks*7);
+  const upcomingEnd=addDays(selected,31);
+  const events=calendarOccurrences(source.events||[],calendarMidnight(start),calendarMidnight(end>upcomingEnd?end:upcomingEnd));
+  const selectedEvents=calendarDayEvents(events,selected);
+  const afterSelected=calendarMidnight(addDays(selected,1)), horizon=calendarMidnight(upcomingEnd);
+  const upcoming=events.filter(e=>e.start>=afterSelected&&e.start<horizon).slice(0,5);
+  const available=!source.error&&!source.note;
+  let rows="";
+  for(let week=0;week<weeks;week++){
+    const monday=addDays(start,week*7), thursday=addDays(monday,3);
+    const number=Math.ceil((diffDays(thursday.slice(0,4)+"-01-01",thursday)+1)/7);
+    const cells=Array.from({length:7},(_,i)=>calendarDayCell(addDays(monday,i),selected,today,month,events,available,i>=5)).join("");
+    rows+=`<tr><th scope="row" aria-label="Vecka ${number}">${number}</th>${cells}</tr>`;
+  }
+  const agenda=available?`
+    <section class="card" aria-live="polite">
+      <h2>${calendarDayLabel.format(Date.parse(selected))}</h2>
+      ${selectedEvents.length?calendarEventList(selectedEvents,selected):'<p class="note">Inga händelser den här dagen.</p>'}
+    </section>
+    ${upcoming.length?`<section class="card"><h2>${selected<today?"Efter vald dag":"Kommande"}</h2>${calendarEventList(upcoming)}</section>`:""}
+  `:`<div class="card calendar-info" role="${source.error?"alert":"status"}">
+    <p class="note">${esc(source.error||source.note)}</p>
+    ${source.error?'<button class="btn sm" type="button" data-calendar-action="retry">Försök igen</button>':""}
+  </div>`;
+  return `<div class="calendar-header">
+    <h1 id="calendar-title">Kalender</h1>
+    <a class="btn sm" href="https://calendar.google.com/calendar/u/0/r" target="_blank" rel="noopener noreferrer">Öppna Google Kalender</a>
+  </div>
+  <div class="calendar-layout">
+    <section class="card calendar-month" aria-labelledby="calendar-month">
+      <div class="calendar-toolbar">
+        <h2 id="calendar-month" aria-live="polite">${calendarMonthLabel.format(Date.parse(month))}</h2>
+        <div class="calendar-controls">
+          <button class="btn sm" type="button" data-calendar-action="today">Idag</button>
+          <button class="btn sm calendar-arrow" type="button" data-calendar-action="previous" aria-label="Föregående månad">‹</button>
+          <button class="btn sm calendar-arrow" type="button" data-calendar-action="next" aria-label="Nästa månad">›</button>
+        </div>
+      </div>
+      <table class="calendar-grid" aria-labelledby="calendar-month">
+        <thead><tr><th class="calendar-week" scope="col" aria-label="Vecka">V.</th>${["Mån","Tis","Ons","Tor","Fre","Lör","Sön"].map(d=>`<th scope="col">${d}</th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </section>
+    <aside class="calendar-agenda" aria-label="Kalenderhändelser">${agenda}</aside>
+  </div>`;
+}
+
+let calendarRender=0;
+async function renderCalendar({force=false,focusDay=false}={}){
+  const root=$("#p-kalender"), version=++calendarRender;
+  if(!root.firstElementChild)root.innerHTML='<div class="calendar-header"><h1 id="calendar-title">Kalender</h1></div><p class="note" role="status">Hämtar kalendern…</p>';
+  const source=await loadCalendar(force);
+  if(version!==calendarRender||state.tab!=="kalender")return;
+  const today=todayStr(), selected=state.calendarDay||today;
+  const active=document.activeElement, action=active?.dataset?.calendarAction;
+  const restoreDay=focusDay||active?.matches("#p-kalender [data-calendar-day]");
+  root.innerHTML=calendarView(source,selected,today);
+  const focus=restoreDay?root.querySelector('[data-calendar-day][aria-pressed="true"]'):action?root.querySelector('[data-calendar-action="'+action+'"]'):null;
+  focus?.focus({preventScroll:true});
+}
+
+$("#p-kalender").addEventListener("click",event=>{
+  const day=event.target.closest("[data-calendar-day]")?.dataset.calendarDay;
+  const action=event.target.closest("[data-calendar-action]")?.dataset.calendarAction;
+  if(day){
+    state.calendarDay=day;
+    renderCalendar({focusDay:true});
+  }else if(action==="retry")renderCalendar({force:true});
+  else if(action){
+    const today=todayStr();
+    const month=action==="today"?today:calendarMonthStart(state.calendarDay||today,action==="previous"?-1:1);
+    state.calendarDay=month.slice(0,7)===today.slice(0,7)?today:month;
+    renderCalendar();
+  }
+});
+$("#p-kalender").addEventListener("keydown",event=>{
+  const day=event.target.dataset.calendarDay;
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[event.key];
+  if(!day||step==null)return;
+  event.preventDefault();
+  state.calendarDay=addDays(day,step);
+  renderCalendar({focusDay:true});
+});
+
 
 /* ---------- Planera elförbrukning (billigaste fönstret) ---------- */
 function planSlots(){
@@ -1827,7 +2083,7 @@ async function render236(){
 async function renderOversikt(){
   if(state.prop==="236"){await render236();return;}
   const e=liveEnergy();
-  await Promise.all([loadCal().catch(()=>{}),loadVars()]);
+  await loadVars();
   const sb=statusBar();let h=sb;
   if(state.prop==="235"){
     const tb=state.devices[cfg.ids.tibber],now=new Date(),frac=Math.max(now.getMinutes()+now.getSeconds()/60,1)/60;
@@ -1839,7 +2095,7 @@ async function renderOversikt(){
     g1+=tileA('data-chart="hours"',"Pågående timmes medeleffekt",md&&md.hour?fmt(md.hour.v,2):"–","kW",md&&md.hour?"Ofullständig timme · "+fmt(md.hour.kwh,2)+" kWh på "+fmt(md.hour.min,0)+" min":"Inväntar mätvärde"+(md&&md.hourWhy?" · "+md.hourWhy:""));
     g1+=tileA('data-tpavg="1"',"Elpris nu",pnow!=null?fmt(pnow,2):"–","kr/kWh",ph0!=null?"Nästa 8 h i snitt: "+fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2):"Tibber + påslag");
     g1+=dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText(rd,rdp,"kr")},{v:kd,un:"kWh",dec:1,sub:dayPaceText(kd,kdp,"kWh")});
-    h+=catPowerHtml(g1)+await monthlyBillOverviewHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards()+calBrick();
+    h+=catPowerHtml(g1)+await monthlyBillOverviewHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards();
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
@@ -3208,7 +3464,6 @@ async function renderModal(){
   if(m.t==="dev"){body.innerHTML=await devModalHtml(m.k);return;}
   if(m.t==="drift"){body.innerHTML=driftPopupHtml();return;}
   if(m.t==="status"){body.innerHTML=statusModalHtml(m.k);return;}
-  if(m.t==="cal"){body.innerHTML=calModalHtml();return;}
   if(m.t==="room"){body.innerHTML=roomModalHtml(m.k);return;}
   if(m.t==="security"){const h=await securityModalHtml();if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="accounts"){const v=await accountModalHtml();if(state.modal===m)body.innerHTML=v;return;}
@@ -3970,7 +4225,7 @@ function renderAdmin(){
     <label class="adm-l">Dekarsön 236 · timeffekt-ark, CSV-länk (kalkylarket "Timmedeleffekt Dekarsön 236" → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv236" value="${esc(cfg.sheetCsv236||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1300079826&output=csv"></label>
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
-    <label class="adm-l">Google Kalender, hemlig iCal-adress (Google Kalender → Inställningar → din kalender → Hemlig adress i iCal-format). Visas på Översikt, kräver molnläget och uppdaterad worker.<input type="text" data-cfg="calUrl" value="${esc(cfg.calUrl||"")}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
+    <label class="adm-l">Google Kalender, hemlig iCal-adress (Google Kalender → Inställningar → din kalender → Hemlig adress i iCal-format). Visas under Kalender i molnläget.<input type="text" data-cfg="calUrl" value="${esc(cfg.calUrl||"")}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
     <label class="adm-l">Påslag (kr/kWh)<input type="text" data-cfg="markup" value="${esc(cfg.markup)}"></label><div class="note">Fast månadsavgift: ${fmt(MONTHLY_FIXED_FEE_235,0)} kr per fastighet (235 och 236), bokförs den första i månaden.</div></div>
   <div class="card"><h2>Fastigheter</h2><div class="note" style="margin:0 0 8px">Rum som hör till Dekarsön 236. Allt annat räknas som 235.</div>
     ${zones.map(z=>`<label class="stat" style="cursor:pointer"><span>${esc(z.name)}</span><input type="checkbox" data-z236="${z.id}" ${cfg.zones236.includes(z.id)?"checked":""}></label>`).join("")||`<div class="note">Rum hämtas när du är ansluten.</div>`}</div>
@@ -4890,6 +5145,7 @@ async function draw(){
   else if(state.tab==="kameror")renderKameror();
   else if(state.tab==="idrott")await renderIdrott();
   else if(state.tab==="styr")await renderStyr();
+  else if(state.tab==="kalender")await renderCalendar();
   else if(state.tab==="status")renderStatus();
   else renderAdmin();
   if(state.modal&&$("#dlg").open&&!["roomTempSettings","accounts","climateSettings"].includes(state.modal.t))await renderModal();
@@ -4973,7 +5229,7 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",status:"pulse",admin:"cog"};
+const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",kalender:"calendar",status:"pulse",admin:"cog"};
 function navIcons(){const menu=$("#mobileNav");if(menu)menu.innerHTML=[...document.querySelectorAll("#nav button:not([hidden])")].map(b=>`<option value="${esc(b.dataset.tab)}">${esc(b.textContent.trim())}</option>`).join("");document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="klimat")t="varmepump";
@@ -4984,8 +5240,9 @@ function showTab(t){
   state.tab=t;state.prop=(["oversikt","energi","energianalys","varmepump","status"].includes(t)||t==="styr"&&!["hus","flows","sonos"].includes(state.styrView))?(state.ovProp||"235"):"235";drawProp();state.search="";if(t!=="oversikt"&&document.body.classList.contains("panel"))setPanel(false);
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===(t==="styr"&&state.styrView==="hus"?"plan":t)));
   if($("#mobileNav"))$("#mobileNav").value=t==="styr"&&state.styrView==="hus"?"plan":t;
-  for(const k of ["oversikt","energi","energianalys","varmepump","kameror","idrott","styr","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
-  const stale=t!=="idrott"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
+  for(const k of ["oversikt","energi","energianalys","varmepump","kameror","idrott","styr","kalender","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
+  $("#refreshBtn").title=t==="kalender"?"Hämta kalendern på nytt":"Hämta ny data från Homey nu";
+  const stale=t!=="idrott"&&t!=="kalender"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
 }
 
@@ -5045,7 +5302,6 @@ document.addEventListener("click",async e=>{
   {const h2=e.target.closest("[data-h236]");if(h2){openModal("h236","");return;}}
   const nw=e.target.closest("[data-nowmodal]");if(nw){openModal("now","");return;}
   const tpa=e.target.closest("[data-tpavg]");if(tpa){openModal("tpavg","");return;}
-  const cmo=e.target.closest("[data-calmodal]");if(cmo){openModal("cal","");return;}
   const sb=e.target.closest("[data-status]");if(sb){openModal("status",sb.dataset.status);return;}
   const hp=e.target.closest("[data-hphistory]");if(hp){state.hpDetailPeriod="week";openModal("hphistory",hp.dataset.hphistory);return;}
   const hpp=e.target.closest("[data-hpdetailperiod]");if(hpp){state.hpDetailPeriod=hpp.dataset.hpdetailperiod;renderModal();return;}
@@ -5173,7 +5429,11 @@ $("#gateForm").addEventListener("submit",async e=>{e.preventDefault();const m=$(
   catch(err){m.textContent=err.message==="Failed to fetch"?"Kunde inte nå servern.":err.message;}finally{btn.disabled=false;}});
 if(!gateUpdate())refresh({force:true,flows:true});
 setInterval(()=>{if(!document.hidden&&state.tab!=="admin")refresh({quiet:true});},REFRESH_MS);
-$("#refreshBtn").addEventListener("click",async()=>{const b=$("#refreshBtn");b.disabled=true;state.dagbok=null;state.vars=null;state.tp=null;state.zonesAt=0;CAMLIST=null;state.flowsAt=0;try{await refresh({force:true,flows:true});if(state.tab==="kameror")camHydrate(true);}finally{b.disabled=false;}});
+$("#refreshBtn").addEventListener("click",async()=>{const b=$("#refreshBtn");b.disabled=true;try{
+  if(state.tab==="kalender"){await renderCalendar({force:true});return;}
+  state.dagbok=null;state.vars=null;state.tp=null;state.zonesAt=0;CAMLIST=null;state.flowsAt=0;
+  await refresh({force:true,flows:true});if(state.tab==="kameror")camHydrate(true);
+}finally{b.disabled=false;}});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state.tab!=="admin"&&Date.now()-(state.lastRefresh||0)>REFRESH_MS)refresh({quiet:true});});
 </script>
 </body>

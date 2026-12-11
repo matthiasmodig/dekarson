@@ -17,6 +17,7 @@ const common={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Ref
 function json(res,status,body){res.writeHead(status,{...common,"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));}
 async function body(req){let s="",n=0;for await(const chunk of req){n+=chunk.length;if(n>8192)throw Error("too large");s+=chunk;}return JSON.parse(s);}
 export function readAllowed(method,path){
+ if(method==="POST")return path==="/cal";
  return method==="GET"&&!/%2f|%5c|%2e|\\|\.\./i.test(path)&&[/^\/api\/manager\/devices\/device\/?$/, /^\/api\/manager\/zones\/zone\/?$/, /^\/api\/manager\/logic\/variable\/?$/, /^\/api\/manager\/flow\/(flow|advancedflow)\/?$/, /^\/api\/manager\/insights\/log(?:\/[A-Za-z0-9_%:./-]*)?\/?$/, /^\/api\/manager\/images\/image\/?$/, /^\/api\/image\/[a-zA-Z0-9-]{8,64}$/, /^\/tibber$/, /^\/me$/].some(re=>re.test(path));
 }
 const server=http.createServer(async(req,res)=>{
@@ -52,7 +53,14 @@ const server=http.createServer(async(req,res)=>{
   }
   if(path==="/account"&&method==="POST")return json(res,403,{error:"Testmiljön tillåter inga verkliga kontoändringar."});
   if(!readAllowed(method,path))return json(res,403,{error:"Testmiljön tillåter endast läsning. Inget kommando skickades."});
-  const r=await fetch(upstream+path+url.search,{method:"GET",headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(25000)});
+  const options={method,headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(25000)};
+  if(method==="POST"){
+   const input=await body(req);
+   if(typeof input?.url!=="string")return json(res,400,{error:"Ogiltig kalenderadress"});
+   options.headers["Content-Type"]="application/json";
+   options.body=JSON.stringify({url:input.url});
+  }
+  const r=await fetch(upstream+path+url.search,options);
   if(r.status===401)sessions.delete(token);
   if(!r.ok)return json(res,r.status,{error:"Datakällan svarade "+r.status});
   res.writeHead(r.status,{...common,"Content-Type":r.headers.get("content-type")||"application/json"});res.end(Buffer.from(await r.arrayBuffer()));
