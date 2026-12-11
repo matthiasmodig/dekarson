@@ -4331,6 +4331,49 @@ function ksMergeArchive(old,fresh,end,keys){
  return [...m.values()].sort((a,b)=>a.t-b.t);
 }
 let ksSpan="24",ksLocal=(()=>{try{const v=JSON.parse(localStorage.getItem("klimat-sim-v2")||"null");return v&&Array.isArray(v.thresholds)&&v.thresholds.length===5&&v.thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&(i===0||x>v.thresholds[i-1]))&&Number.isInteger(v.maxDown)&&v.maxDown>=0&&v.maxDown<=5&&Number.isInteger(v.maxUp)&&v.maxUp>=0&&v.maxUp<=2?{...KS_DEFAULT,...v,margins:KS_DEFAULT.margins}:KS_DEFAULT;}catch{return KS_DEFAULT;}})();
+function ksCurrentReplay(frames,cfg){let old={};const p=cfg.regulation,rooms=Object.entries(cfg.rooms),total=rooms.reduce((s,[k,r])=>s+r.weight,0),round=x=>Math.round(x*1000)/1000;return frames.map(f=>{const now=f.t,slot=f.t,v=f.v,missing=rooms.filter(([k])=>!Number.isFinite(v[k])).map(([k])=>k);const valid=rooms.filter(([k])=>Number.isFinite(v[k])),weight=valid.reduce((s,[k,r])=>s+r.weight,0),coverage=round(weight/total*100),weighted=fn=>weight?round(valid.reduce((s,[k,r])=>s+fn(k,r)*r.weight,0)/weight):null;
+const actual=weighted(k=>v[k]),target=weighted((k,r)=>r.target),comfort=weighted((k,r)=>r.min),deviation=weight?round(actual-target):null;
+const key=String([...JSON.stringify([cfg.rooms,p,cfg.minCoverage])].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261));
+const samples=(old.samples||[]).filter(s=>s.t>=slot-7*86400000&&s.t<slot).slice(-671);
+const same=old.settings===key&&old.latest?.coverage>=cfg.minCoverage&&old.latest?.t===slot-900000&&JSON.stringify(old.latest?.missing||[])===JSON.stringify(missing);
+const prev=same?old.correction||0:0, since=same?{...old.timers}:{},ok=coverage>=cfg.minCoverage&&cfg.mode==="simulation";
+const rules=[...p.downThresholds.map((d,i)=>({step:-i-1,delta:d,min:p.downMinutes[i]})),...p.upThresholds.map((d,i)=>({step:i+1,delta:-d,min:p.upMinutes[i]}))];
+const timers=rules.map(r=>{const met=ok&&(r.step<0?deviation>=r.delta:deviation<=r.delta);if(met)since[r.step]=since[r.step]??slot;else delete since[r.step];const elapsed=met?(slot-since[r.step])/60000:0;return {...r,met,elapsed,remaining:Math.max(0,r.min-elapsed),ready:met&&elapsed>=r.min};});
+let desired=0,eligible=0;for(const r of timers){if(r.met)desired=r.step;if(r.ready)eligible=r.step;}
+const historical=samples.find(s=>s.t===slot-p.trendMinutes*60000&&s.settings===key);
+const details=valid.map(([k,r])=>{const history=historical&&Number.isFinite(historical.v?.[k])?historical.v[k]:null,trend=history===null?null:round((v[k]-history)*60/p.trendMinutes),forecast=trend===null?null:round(v[k]+Math.min(0,trend)*p.forecastMinutes/60);return {room:k,temp:v[k],target:r.target,min:r.min,margin:round(v[k]-r.min),trend,forecast};});
+const acute=details.filter(r=>r.margin<=0||r.forecast!==null&&r.forecast<=r.min);
+const caution=details.filter(r=>r.trend!==null&&r.trend<0&&r.forecast<=r.min+.2);
+const unknown=details.some(r=>r.trend===null);
+let correction=prev,reason="Behåller simulerat steg",returnSince=same?old.returnSince:null,recoveryUntil=same?old.recoveryUntil||0:0;
+const capDown=missing.length?Math.min(3,p.maxDown):p.maxDown;
+eligible=Math.max(-capDown,Math.min(p.maxUp,eligible));
+if(!ok){correction=0;reason=cfg.mode==="off"?"Simulering av":"Otillräcklig datatäckning";returnSince=null;}
+else if(acute.length){correction=Math.max(0,prev);recoveryUntil=slot+p.recoveryMinutes*60000;returnSince=null;reason="Akut komfortskydd: "+acute.map(r=>r.room).join(", ");}
+else if(caution.length&&prev<0){correction=prev+1;recoveryUntil=slot+p.recoveryMinutes*60000;returnSince=null;reason="Förebyggande komfortskydd: "+caution.map(r=>r.room).join(", ");}
+else {
+const toward=prev<0&&desired>prev||prev>0&&desired<prev;
+if(toward){returnSince=returnSince??slot;const delay=prev<0?p.returnNegativeMinutes:p.returnPositiveMinutes;if(slot-returnSince>=delay*60000){correction=prev+(prev<0?1:-1);returnSince=slot;reason="Normal återgång";}else reason="Väntar på normal återgång";}
+else {returnSince=null;if(prev<=0&&eligible<prev&&!unknown&&slot>=recoveryUntil&&!caution.length){correction=prev-1;reason="Viktat värmeöverskott";}else if(prev>=0&&eligible>prev){correction=prev+1;reason="Viktat värmeunderskott";}else if(unknown)reason="Samlar trendunderlag";else if(slot<recoveryUntil)reason="Komfortspärr";else if(desired!==prev)reason="Väntar på temperaturvillkor";}}
+const latest={t:slot,v,coverage,deviation,avg:deviation,ready:ok&&!unknown,cold:acute.map(r=>r.room),warm:valid.filter(([k,r])=>v[k]>r.max).map(([k])=>k),missing,desired,eligible,correction,reason,mode:cfg.mode,at:new Date(now).toISOString(),actual,target,comfort,details,timers,returnSince,recoveryUntil,capDown};
+samples.push({t:slot,v,coverage,deviation,settings:key,correction,avg:deviation,reason,actual,target,comfort,desired,missing});
+
+old={settings:key,latest,correction,lastChange:correction!==prev?now:old.lastChange,timers:since,returnSince,recoveryUntil,samples};return latest;});}
+let ksCustom=null;
+function ksCustomValid(p){return p&&[p.downThresholds,p.upThresholds].every(a=>Array.isArray(a)&&a.every((v,i)=>Number.isFinite(v)&&v>0&&v<=10&&(!i||v>a[i-1])))&&[p.downMinutes,p.upMinutes].every(a=>Array.isArray(a)&&a.every((v,i)=>Number.isInteger(v)&&v>=15&&v<=1440&&v%15===0&&(!i||v>=a[i-1])))&&p.downMinutes.length===5&&p.downThresholds.length===5&&p.upMinutes.length===2&&p.upThresholds.length===2&&Number.isInteger(p.maxDown)&&p.maxDown>=0&&p.maxDown<=5&&Number.isInteger(p.maxUp)&&p.maxUp>=0&&p.maxUp<=2&&["returnNegativeMinutes","returnPositiveMinutes","trendMinutes","forecastMinutes","recoveryMinutes"].every(k=>Number.isInteger(p[k])&&p[k]>=15&&p[k]<=720&&p[k]%15===0);}
+function ksAdaptiveHtml(frames,cfg,labels){
+ const p=cfg.regulation;if(!ksCustomValid(p))return '<div class="warn">Aktuell regleringsmodell saknas.</div>';
+ const trial=cfg.activeTrial||{},current={...p,maxDown:Number.isInteger(trial.maxDown)?trial.maxDown:p.maxDown,maxUp:Number.isInteger(trial.maxUp)?trial.maxUp:p.maxUp},test=ksCustomValid(ksCustom)?ksCustom:current;
+ const actual=ksCurrentReplay(frames,{...cfg,mode:"simulation",regulation:current}),alt=ksCurrentReplay(frames,{...cfg,mode:"simulation",regulation:test});
+ const d=hpoRead("588c6147-ecba-4333-8b56-2e262791c221"),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810");
+ const points=new Map();for(const e of d.events||[]){if(["adjusted","restored","started"].includes(e.type)&&Number.isInteger(e.verified)&&Number.isFinite(Date.parse(e.at)))points.set(Math.floor(Date.parse(e.at)/900000)*900000,e.verified);}
+ if(m.status==="ok"&&Number.isInteger(m.actual)&&Number.isFinite(Date.parse(m.at)))points.set(Math.floor(Date.parse(m.at)/900000)*900000,m.actual);
+ const series=[{name:"Verklig NIBE (verifierade punkter)",unit:"steg",color:"#687384",vals:frames.map(f=>points.get(f.t)??null)},{name:"Aktuell regleringsmodell",unit:"steg",color:"#269b68",vals:actual.map(r=>r.coverage>=cfg.minCoverage?r.correction:null)},{name:"Testmodell",unit:"steg",color:"#4388d4",dash:"8 4",vals:alt.map(r=>r.coverage>=cfg.minCoverage?r.correction:null)}];
+ const inp=(k,v,min,max,step=1)=>'<input type="number" data-ks-custom="'+k+'" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'" required style="width:82px">';
+ const rows=[...test.downMinutes.map((v,i)=>["−"+(i+1),inp("downThresholds."+i,test.downThresholds[i],.1,10,.1),current.downMinutes[i],inp("downMinutes."+i,v,15,1440,15)]),...test.upMinutes.map((v,i)=>["+"+(i+1),inp("upThresholds."+i,test.upThresholds[i],.1,10,.1),current.upMinutes[i],inp("upMinutes."+i,v,15,1440,15)])];
+ const params=[["returnNegativeMinutes","Återgång negativa"],["returnPositiveMinutes","Återgång positiva"],["trendMinutes","Trendanalys"],["forecastMinutes","Prognoshorisont"],["recoveryMinutes","Komfortspärr"]];
+ return '<div class="card"><h3>Aktuell modell D och egen testmodell E</h3><div class="note">Samma beslutsalgoritm som i Homey, uppspelad från historiska mätningar. Start på 0; ingen simulerad temperaturrespons. Verklig NIBE visas endast där verifierade registerpunkter finns, inte interpolerade värden.</div><div class="hp-table-scroll"><table><thead><tr><th>Steg</th><th>Testgräns °C (absolut)</th><th>Aktuell tid min</th><th>Testtid min</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+params.map(([k,label])=>'<div class="bar"><span class="grow">'+label+' (min)</span>'+inp(k,test[k],15,720,15)+'</div>').join("")+'<div class="bar"><label>Max sänkning '+inp("maxDown",test.maxDown,0,5)+'</label><label>Max höjning '+inp("maxUp",test.maxUp,0,2)+'</label><button class="btn pri" id="ksCustomApply">Kör testsimulering</button><button class="btn" id="ksCustomReset">Återställ från Homey</button></div><div id="ksCustomError" class="note"></div><h4>Kurvförskjutning – jämförelse</h4>'+ksLegend(series)+hpoChart(labels,series)+'<div class="note">Aktuell modell använder testperiodens −2/+1 om dessa är konfigurerade. Alternativa inställningar ändrar aldrig Homey. Diagrammet visar styrbeslut, inte beräknad alternativ rumstemperatur.</div></div>';
+}
 async function ksHtml(){
  const cfg=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),rooms=cfg.rooms||{},keys=Object.keys(rooms);
  if(!keys.length||keys.some(k=>!Number.isFinite(rooms[k].target)||!Number.isFinite(rooms[k].min)||!Number.isFinite(rooms[k].weight)||rooms[k].weight<0)||keys.reduce((n,k)=>n+rooms[k].weight,0)<=0)return '<div class="warn">Rumskonfiguration saknas eller är ogiltig. Inga styrbeslut.</div>';
@@ -4367,6 +4410,7 @@ async function ksHtml(){
  h+='<div class="note">Lokalt arkiv: '+archive.length+' kvartspunkter över '+fmt(archiveDays,1)+' dygn. '+(saved?'Sparat i denna webbläsare.':'Kunde inte spara lokalt.')+' Längre perioder kan innehålla luckor. Nuvarande givarbortfall används inte som underlag för verklig styrning.</div>';
  if(errors.length)h+='<div class="warn">Historik saknas för '+esc(errors.join(", "))+'</div>';
  h+=await monthlyBillOverviewHtml();
+ h+=ksAdaptiveHtml(frames,cfg,labels);
  h+='<div class="rowN" style="--c:3">'+results.map((a,i)=>{const x=a.at(-1);return tile(KS_MODELS[i].name,fmt(x?.level,0),"steg",esc(x?.reason||"saknas"));}).join("")+'</div>';
  h+='<h4>Kurvförskjutning – simulerade styrbeslut</h4><div class="note"><strong>Ingen verklig styrning sker.</strong> 0 = ordinarie värmekurva, −1 till −5 = tänkt sänkning, +1 till +2 = tänkt höjning. Luckor = otillräckliga givardata. Linjer kan överlappa; håll över diagrammet för samtliga modellvärden.</div>'+ksLegend(series)+hpoChart(labels,series);
  h+='<h4>Viktad avvikelse och minsta komfortmarginal</h4>'+ksLegend(tempSeries)+hpoChart(labels,tempSeries,{leftTemp:true})+'<div class="note">Uppmätta temperaturer under befintlig drift – inte temperaturer som orsakats av simuleringen.</div>';
@@ -4380,6 +4424,8 @@ async function ksHtml(){
 }
 function ksBind(el){
  const refresh=()=>renderHeatPump();
+ const apply=el.querySelector("#ksCustomApply");if(apply)apply.onclick=()=>{try{const cfg=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),p=JSON.parse(JSON.stringify(cfg.regulation));for(const e of el.querySelectorAll("[data-ks-custom]")){if(!e.checkValidity()||e.value==="")throw Error("Ogiltigt testvärde");const [k,i]=e.dataset.ksCustom.split(".");if(i===undefined)p[k]=Number(e.value);else p[k][Number(i)]=Number(e.value);}if(!ksCustomValid(p))throw Error("Kontrollera stigande gränser och tider.");ksCustom=p;refresh();}catch(e){el.querySelector("#ksCustomError").textContent=e.message;}};
+ const resetCustom=el.querySelector("#ksCustomReset");if(resetCustom)resetCustom.onclick=()=>{ksCustom=null;refresh();};
  const span=el.querySelector("#ksSpan");if(span)span.onchange=()=>{ksSpan=span.value;refresh();};
  const b=el.querySelector("#ksRefresh");if(b)b.onclick=()=>{for(const k of hpoCache.keys())if(k.startsWith("ks24:"))hpoCache.delete(k);refresh();};
  const reset=el.querySelector("#ksReset");if(reset)reset.onclick=()=>{ksLocal=KS_DEFAULT;localStorage.removeItem("klimat-sim-v2");refresh();};
