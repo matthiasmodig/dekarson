@@ -3097,6 +3097,27 @@ function climateDailyHtml(ctx,R,compact=false){
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Matchade dygn":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><div class="note">'+note+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>';
 }
+function heatingDegreeChart(R,b,ctx,energy,temp,labels){
+ const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
+ const gd=energy.map((_,i)=>{let e=0,g=0,n=0;for(let j=i*b;j<Math.min(R.len,(i+1)*b);j++){const r=ctx?.rows?.[addDays(R.s,j)];if(!r||!Number.isFinite(r.e)||!Number.isFinite(r.out)||!(r.m>0))continue;e+=r.e;g+=Math.max(0,base-r.out)*r.m/1440;n++;}return n&&g>0?e/g:null;});
+ const sum=ctx?climateDailyCompare(ctx,R,base).c:null;
+ const series=[{name:"Uppvärmning",unit:"kWh",color:"#4388d4",bar:true,vals:energy,axis:"left"},{name:"Utetemperatur",unit:"°C",color:"#dc5757",vals:temp,axis:"right"},{name:"Energi per graddag",unit:"kWh/GD",color:"#269b68",vals:gd,axis:"degree"}];
+ const id="heatgd"+(++BCID),W=1000,H=300,L=65,B=36,T=30,n=labels.length;
+ // Each unit has its own scale; toggles hide the plotted series without changing the others.
+ const right=128,x=i=>L+(i+.5)*(W-L-right)/Math.max(1,n),bw=(W-L-right)/Math.max(1,n);
+ const scales=series.map((q,i)=>signedChartScale(q.vals.filter(Number.isFinite),i!==1));
+ let g="";
+ for(let j=0;j<3;j++){const q=series[j],sc=scales[j],xx=j===0?L:j===1?W-right:W-55,yy=v=>chartY(v,sc,T,H-B,j===1);
+ let a='<g data-heat-axis="'+j+'"><text x="'+(j===0?L:xx+4)+'" y="16" fill="'+q.color+'">'+q.unit+(j===1?" ↓":"")+'</text>';
+ if(q.vals.some(Number.isFinite))for(const v of sc.ticks){const y=yy(v);a+='<line x1="'+(j===0?L:xx)+'" x2="'+(j===0?W-right:xx+4)+'" y1="'+y+'" y2="'+y+'" stroke="'+(j===0?"var(--line)":q.color)+'"/><text x="'+(j===0?L-6:xx+7)+'" y="'+(y+4)+'" text-anchor="'+(j===0?"end":"start")+'" fill="'+q.color+'">'+chartTick(v,sc.step)+'</text>';}
+ g+=a+'</g><g data-heat-series="'+j+'">';
+ if(q.bar){q.vals.forEach((v,i)=>{if(Number.isFinite(v))g+='<rect x="'+(x(i)-bw*.32)+'" y="'+Math.min(yy(v),yy(0))+'" width="'+bw*.64+'" height="'+Math.abs(yy(v)-yy(0))+'" rx="1" fill="'+q.color+'"/>';});}
+ else{let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+q.color+'" stroke-width="2.7"/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+q.color+'"/>';seg=[];};q.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+yy(v));else flush();});flush();}
+ g+='</g>';}
+ const step=Math.max(1,Math.ceil(n/10));labels.forEach((label,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-9)+'" text-anchor="middle">'+esc(label)+'</text>';const txt=label+" · "+series.map(q=>q.name+": "+(Number.isFinite(q.vals[i])?fmt(q.vals[i],2)+" "+q.unit:"–")).join(" · ");g+='<rect x="'+(x(i)-bw/2)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="transparent" tabindex="0" data-t="'+esc(txt)+'" onmouseover="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" onfocus="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" ontouchstart="document.getElementById(\''+id+'tip\').textContent=this.dataset.t"/>';});
+ const legend=series.map((q,j)=>'<label style="white-space:nowrap"><input type="checkbox" checked onchange="this.closest(\'[data-heat-chart]\').querySelectorAll(\'[data-heat-series=&quot;'+j+'&quot;],[data-heat-axis=&quot;'+j+'&quot;]\').forEach(e=>e.style.display=this.checked?\'\':\'none\')"> <span style="color:'+q.color+'">■</span> '+q.name+'</label>').join("");
+ return '<div class="card" style="margin:14px 0" data-heat-chart><h2>Uppvärmning, utetemperatur och kWh/GD</h2><div class="grid">'+tile("Periodens energi per graddag",fmt(sum?.ratio,2),"kWh/GD","Summa matchad värmeenergi / summa graddagar")+tile("Graddagar",fmt(sum?.degrees,2),"GD","Bas "+fmt(base,1)+" °C · "+(sum?.count||0)+" avslutade dygn")+'</div><div class="bar" style="margin:12px 0">'+legend+'</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Uppvärmning, utetemperatur och energi per graddag med separata skalor">'+g+'</svg><div class="note" id="'+id+'tip">Håll över diagrammet för värden.</div><div class="note">Blå staplar: uppvärmning (vänster kWh). Röd linje: utetemperatur (inverterad °C-skala). Grön linje: kWh/GD (egen skala längst till höger). Lägre kWh/GD betyder mindre värmeenergi per graddag, inte automatiskt bättre komfort eller verkningsgrad. Kvoten bygger på matchade avslutade dygn; saknade värden och noll graddagar ger luckor. Vid veckor/månader används summakvot, inte medel av dygnskvoter. Temperatur och energi kan ha annan täckning än kvoten. Avmarkera valfri serie i legenden.</div></div>';
+}
 function energyCardTempData(R,ctx=null){
   let archive={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")["235"]||{}}catch{}
   const days=Array.from({length:R.len},(_,i)=>addDays(R.s,i));
@@ -3292,7 +3313,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   if(k==="uppv"){
     if(climate)h+=climateDailyHtml(climate,R);
     const b=R.len<=45?1:R.len<=200?7:30, energy=bucketize(dayArray(T,"kwh",R.s,R.len),b),temp=tempBucket(energyCardTempData(R,climate),b),labels=energy.map((_,i)=>labelDate(addDays(R.s,i*b)));
-    h+='<div class="card" style="margin:14px 0"><h2>Uppvärmning och utetemperatur</h2>'+multiLine([{name:"Uppvärmning",unit:"kWh",color:"var(--cur)",vals:energy},{name:"Utetemperatur",unit:"°C",color:"#dc5757",axis:"right",vals:temp}],labels)+'<div class="note">Inverterad temperaturskala. Temperatur från myUplink, före 5 december från äldre utegivare där den finns. Saknade värden visas inte som noll.</div></div>';
+    h+=heatingDegreeChart(R,b,climate,energy,temp,labels);
   }
   for(const u of ["kwh","kr"]){if(u==="kr"&&!Object.keys(T.kr||{}).length){h+='<div class="note">Kostnadshistorik saknas.</div>';continue;}const ch=chartBlock(name,T,R,u);h+=ch.html||ch;}
   h+='</section><section class="grp"><h3>4 · Högsta och lägsta dygn</h3><div class="grid">'+detailExtremes(T,R)+'</div><div class="note">Registrerade avslutade kalenderdygn inom vald period. Dagens ofullständiga värde är undantaget.</div></section>';
@@ -4414,7 +4435,7 @@ function hpoPeriodSummary(rows,range,total){
  const cell=x=>'<td>'+esc(x)+'</td>';
  const items=[["VP totalt","total",total.e,total.c],["Uppvärmning","heat",total.heat,total.hc],["Varmvatten","water",total.water,total.wc]];
  const trs=items.map(([name,mode,e,c])=>{const x=hpoModeComparison(rows,mode);return '<tr><th scope="row">'+esc(name)+'</th>'+[v(e,"kWh"),v(c,"kr"),v(x.energy,"kWh"),v(x.cost,"kr"),v(x.ref,"kr/kWh",3),v(x.weighted,"kr/kWh",3),signed(x.weighted!=null&&x.ref!=null?x.weighted-x.ref:null,"kr/kWh",3),v(x.base,"kr"),signed(x.benefit,"kr"),signed(x.pct,"%",1),v(x.mins/60,"h",1)].map(cell).join("")+'</tr>';}).join("");
- return '<section class="grp"><h3>Hela valda perioden · '+esc(range.s)+(range.e===range.s?"":" – "+esc(range.e))+'</h3><div class="card hp-table-scroll"><table><thead><tr><th rowspan="2">Drift</th><th colspan="2">All registrerad data</th><th colspan="9">Jämförbara intervall</th></tr><tr><th>Energi</th><th>Kostnad</th><th>Energi</th><th>Kostnad</th><th>Periodsnitt</th><th>Viktat pris</th><th>Prisskillnad</th><th>Kostnad vid snittpris</th><th>Prisfördel kr</th><th>Prisfördel %</th><th>Tid</th></tr></thead><tbody>'+trs+'</tbody></table><div class="note">Positiv prisfördel betyder lägre kostnad än jämnt fördelad el under samma registrerade tidsintervall. Negativ prisskillnad betyder billigare el. Klassificeringen är beräknad; VP totalt inkluderar även ej klassificerad energi. Periodvärden står kvar när en timme markeras.</div></div></section>';
+ return '<section class="grp"><h3>Hela valda perioden · '+esc(range.s)+(range.e===range.s?"":" – "+esc(range.e))+'</h3><div class="card hp-table-scroll"><table><thead><tr><th rowspan="2">Drift</th><th colspan="2">All registrerad data</th><th colspan="9">Jämförbara intervall</th></tr><tr><th>Energi</th><th>Kostnad</th><th>Energi</th><th>Kostnad</th><th>Periodsnitt</th><th>Viktat pris</th><th>Prisskillnad</th><th>Kostnad vid snittpris</th><th>Prisfördel kr</th><th>Prisfördel %</th><th>Tid</th></tr></thead><tbody>'+trs+'</tbody></table><div class="note">Prisskillnad: minus = billigare, plus = dyrare, noll = samma pris. Kostnadsfördel: plus = lägre kostnad, minus = merkostnad, noll = oförändrat jämfört med samma energi till periodens snittpris. Klassificeringen är beräknad; VP totalt inkluderar även ej klassificerad energi. Periodvärden står kvar när en timme markeras.</div></div></section>';
 }
 function hpoHeatAssessment(rows,range,roomSeries=[]){
  const a=hpoModeComparison(rows,"heat"),v=(x,d=1)=>hpoFinite(x)?fmt(x,d):"–";
@@ -4536,7 +4557,7 @@ function hpoHoverDetails(row,chosen,i,opts={}){
  const compare=(v,ref,unit="kr/kWh",d=3)=>{
    if(!hpoFinite(v)||!hpoFinite(ref))return "–";
    const diff=v-ref,pct=ref>0?100*diff/ref:null;
-   return sign(diff,d)+" "+unit+(pct==null?"":" ("+sign(pct,1)+" %)");
+   return sign(diff,d)+" "+unit+(pct==null?"":" ("+sign(pct,1)+" %)")+(opts.economy?(diff<0?" · Billigare":diff>0?" · Dyrare":" · Samma pris"):"");
  };
  const line=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:3px 0"><span>'+esc(label)+'</span><b style="text-align:right;font-variant-numeric:tabular-nums">'+esc(value)+'</b></div>';
  const grid=(title,body)=>'<div style="min-width:0"><b>'+esc(title)+'</b>'+body+'</div>';
@@ -4549,12 +4570,12 @@ function hpoHoverDetails(row,chosen,i,opts={}){
    const pct=costRef>0?100*benefit/costRef:null;
    body=grid("Energi och kostnad",line("Uppvärmning",val(row.heat,"kWh")+" · "+val(row.hc,"kr"))+line("Varmvatten",val(row.water,"kWh")+" · "+val(row.wc,"kr"))+line("VP totalt",val(row.e,"kWh")+" · "+val(row.c,"kr")))+
    grid("Priser",line(row.key.includes("T")?"Timpris":"Intervallpris",val(row.price,"kr/kWh",3))+line("VP:s faktiska pris",val(actual,"kr/kWh",3))+line("Periodens snittpris",val(ref,"kr/kWh",3))+line("VP:s viktade periodpris",val(wp,"kr/kWh",3)))+
-   grid("Skillnad mot periodens snitt",line("Intervallpris − periodsnitt",compare(row.price,ref))+line("VP:s intervallpris − periodsnitt",compare(actual,ref))+line("VP:s periodpris − periodsnitt",compare(wp,ref))+line("Kostnad vid periodsnitt",val(costRef,"kr"))+line("Prisfördel i intervallet",benefit==null?"–":sign(benefit)+" kr"+(pct==null?"":" ("+sign(pct,1)+" %)")));
+   grid("Skillnad mot periodens snitt",line("Intervallpris − periodsnitt",compare(row.price,ref))+line("VP:s intervallpris − periodsnitt",compare(actual,ref))+line("VP:s periodpris − periodsnitt",compare(wp,ref))+line("Kostnad vid periodsnitt",val(costRef,"kr"))+line("Kostnadsfördel i intervallet",benefit==null?"–":sign(benefit)+" kr"+(pct==null?"":" ("+sign(pct,1)+" %)")+(benefit>0?" · Lägre kostnad":benefit<0?" · Merkostnad":" · Oförändrat")));
  }else{
    body=grid("Valda mätvärden",chosen.map(x=>line(x.name,val(x.vals[i],x.unit,x.unit==="kr/kWh"?3:2))).join(""));
    if(opts.degree){const k=opts.degree.key,unit=opts.degree.unit,baseline=opts.degree.ref;body+=grid("Jämförelse med vald period",line("Periodens "+opts.degree.name,val(baseline,unit))+line("Avvikelse",compare(row[k],baseline,unit,2)));}
  }
- return '<div style="font-size:13px"><b>'+esc(header)+'</b>'+(row.key.includes("T")&&Date.parse(row.key)+3600000>Date.now()?' · ännu inte avslutad timme':'')+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px 24px;margin-top:8px">'+body+'</div>'+(opts.economy?'<div class="note" style="margin-top:5px">Negativ prisskillnad = billigare. Positiv prisfördel i kr = lägre kostnad än vid periodsnitt. Beloppsjämförelse kräver matchat underlag; totalen inkluderar ej klassificerad VP-energi.</div>':'')+'</div>';
+ return '<div style="font-size:13px"><b>'+esc(header)+'</b>'+(row.key.includes("T")&&Date.parse(row.key)+3600000>Date.now()?' · ännu inte avslutad timme':'')+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px 24px;margin-top:8px">'+body+'</div>'+(opts.economy?'<div class="note" style="margin-top:5px"><b>Prisskillnad (kr/kWh och %):</b> minus = billigare än periodens snitt, plus = dyrare, noll = samma pris.<br><b>Kostnadsfördel (kr och %):</b> plus = lägre kostnad än referensen, minus = merkostnad, noll = samma kostnad. Referensen är samma energimängd till periodens snittpris, inte en uppmätt besparing. Streck = underlag saknas. VP totalt inkluderar även ej klassificerad energi.</div>':'')+'</div>';
 }
 
 function hpoChart(rows,series,opts={}){
