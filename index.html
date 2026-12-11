@@ -1078,7 +1078,7 @@ function tempBar(){
   const sw=(id,n)=>{const d=dv(id);if(!d||!hasOnoff(d))return "";const on=!!capVal(d,"onoff");return `<span data-onoff="${esc(id)}" data-nm="${n}" tabindex="0" role="button" title="Visa och styr" style="cursor:pointer;white-space:nowrap"><span class="dot ${on?"on":""}"></span> ${n} <b>${on?"På":"Av"}</b></span>`;};
   const lkp=lk?(()=>{const ok=!!capVal(lk,"locked");return `<span data-status="locks" tabindex="0" role="button" title="Lås eller lås upp" style="cursor:pointer;white-space:nowrap"><span class="dot ${ok?"ok":"bad"}"></span> Ytterdörr <b style="color:var(--${ok?"good":"bad"})">${ok?"Låst":"OLÅST"}</b></span>`;})():"";
   const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
-  const rest=[lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp].filter(Boolean);
+  const rest=[lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp,state.prop==="235"?climateTopStatus():""].filter(Boolean);
   return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:18px;font-size:14px">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
 function calModalHtml(){
   const c=state.cal,now=Date.now();
@@ -3192,6 +3192,7 @@ function unifiedEnergyModal(k,T,R,name,S){
 
 async function renderModal(){
   const m=state.modal,body=$("#dlgBody");let h="";
+  if(m.t==="climateControl"){body.innerHTML=modalHead("Klimatstyrning")+climateControlHtml();return;}
   if(m.t==="cam"){body.innerHTML=camModalHtml(m.k);camHydrate(true);return;}
   if(m.t==="gport"){body.innerHTML=await gportModalHtml(m.k);return;}
   if(m.t==="fashist"){body.innerHTML=await fasHistHtml();return;}
@@ -4443,6 +4444,17 @@ function hpoBind(el){
  const reset=el.querySelector("#hpoReset");if(reset)reset.onclick=()=>{hpoSelection=JSON.parse(JSON.stringify(HPO_DEFAULTS));try{localStorage.removeItem("hpo-series-v1");}catch{}refresh();};
 }
 
+function climateTopStatus(){
+ const h=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=h.latest||{},age=Date.now()-Date.parse(q.at),fresh=h.version===2&&Number.isFinite(age)&&age>=-60000&&age<35*60000;
+ const label=fresh?(q.mode==="off"?"Av":q.mode==="simulation"?"Sim "+(Number.isFinite(q.correction)?(q.correction>0?"+":"")+q.correction:"–"):"Okänt läge"):"Data saknas";
+ return '<button type="button" class="btn" data-climate-control="1" style="white-space:nowrap" title="Klimatstatus – öppna kontrollpanel">Klimat <b>'+esc(label)+'</b></button>';
+}
+function climateExport(){
+ const hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
+ const keys=["allrum","kok","sov2","sov3","hall","sovrum","matplats"];
+ const data=[["Tid ISO","Tid Sverige","Viktad temperatur","Önskad temperatur","Komfortgräns","Avvikelse","Datatäckning %","Önskat steg","Simulerat steg","Orsak","Saknade rum",...keys.map(k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k)],...rows.map(r=>[new Date(r.t).toISOString(),energyLocalTime.format(r.t),num(r.actual),num(r.target),num(r.comfort),num(r.deviation),num(r.coverage),num(r.desired),num(r.correction),r.reason,(r.missing||[]).join(", "),...keys.map(k=>num(r.v?.[k]))])];
+ downloadBillForecast("\ufeff"+data.map(r=>r.map(csv).join(";")).join("\r\n"),"klimat-dekarson-235-"+todayStr()+".csv");
+}
 function climateControlHtml(){
  const c=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=hist.latest||{},p=c.regulation||{},fresh=hist.version===2&&Number.isFinite(Date.parse(q.at))&&Date.now()-Date.parse(q.at)<35*60000&&Date.now()-Date.parse(q.at)>=-60000;
  const n=v=>Number.isFinite(v)?fmt(v,2):"–",step=v=>Number.isFinite(v)?(v>0?"+":"")+v:"–",name=k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k;
@@ -4457,7 +4469,7 @@ function climateControlHtml(){
  const rows=(hist.samples||[]).filter(r=>Number.isFinite(r.actual)&&Number.isFinite(r.t)).slice(-96).map(r=>({...r,key:new Date(r.t).toISOString(),label:energyLocalTime.format(r.t).slice(-5)}));
  const series=[hpoSeries(rows,"actual","Viktad temperatur","°C","#4388d4"),hpoSeries(rows,"target","Önskad temperatur","°C","#269b68"),hpoSeries(rows,"comfort","Komfortgräns","°C","#dc5757"),hpoSeries(rows,"correction","Simulerat steg","steg","#9064c6",{axis:"right"})];
  h+='<div class="card" style="margin-top:12px"><h3>Historik – senaste 24 timmar</h3>'+ksLegend(series)+hpoChart(rows,series,{leftTemp:true})+'<div class="note">Endast nya regleringsmotorns sparade temperaturvärden. Kurvstegen är simulerade, inte utförda.</div></div>';
- h+='<div class="card" style="margin-top:12px"><h3>Beslutslogg</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Avvikelse</th><th>Önskat</th><th>Simulerat</th><th>Orsak</th></tr></thead><tbody>'+rows.slice().reverse().map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></div></section>';return h;
+ h+='<div class="card" style="margin-top:12px"><div class="bar"><h3>Beslutslogg</h3><button class="btn" type="button" data-climate-csv="1">Exportera CSV (Excel)</button></div><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Avvikelse</th><th>Önskat</th><th>Simulerat</th><th>Orsak</th></tr></thead><tbody>'+rows.slice().reverse().map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></div></section>';return h;
 }
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
@@ -4923,6 +4935,8 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("[data-close]")){$("#dlg").close();state.modal=null;return;}
   if(e.target.id==="dlg"){$("#dlg").close();state.modal=null;return;}
   const billCsvButton=e.target.closest("[data-billcsv]");if(billCsvButton){downloadBillForecast(decodeURIComponent(billCsvButton.dataset.billcsv),billCsvButton.dataset.billfilename);return;}
+  if(e.target.closest("[data-climate-control]")){openModal("climateControl","");return;}
+  if(e.target.closest("[data-climate-csv]")){climateExport();return;}
   if(e.target.closest("[data-billforecast]")){openModal("billforecast","");return;}
   const dl=e.target.closest("[data-daily]");if(dl){openModal("daily",dl.dataset.daily);return;}
   const hm=e.target.closest("[data-husmode]");if(hm){state.husMode=hm.dataset.husmode;draw();return;}
