@@ -244,6 +244,7 @@ body.panel .drift-global{top:0}
 .ea-period th,.ea-period td{padding:5px 8px;line-height:1.25;white-space:nowrap}
 .ea-period td:not(:first-child):not(:nth-child(2)),.ea-period th:not(:first-child):not(:nth-child(2)){text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:600px){#p-styr .grid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr))}}
+.bar:has(>[data-climate-switch]) > *, .bar:has(>[data-climate-control]) > *{flex-shrink:0;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -1130,7 +1131,7 @@ function tempBar(){
   const lkp=lk?(()=>{const ok=!!capVal(lk,"locked");return `<span data-status="locks" tabindex="0" role="button" title="Lås eller lås upp" style="cursor:pointer;white-space:nowrap"><span class="dot ${ok?"ok":"bad"}"></span> Ytterdörr <b style="color:var(--${ok?"good":"bad"})">${ok?"Låst":"OLÅST"}</b></span>`;})():"";
   const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
   const rest=[lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp,state.prop==="235"?climateTopStatus():""].filter(Boolean);
-  return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:18px;font-size:14px">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
+  return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:6px 10px;font-size:13px;flex-wrap:nowrap;overflow-x:auto">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
 function calModalHtml(){
   const c=state.cal,now=Date.now();
   let h=`<h2 style="margin:0 0 10px">${ic("Kalender","clock")}Kalender</h2>`;
@@ -1328,11 +1329,7 @@ async function monthlyBillOverviewHtml(){
 }
 function climateSwitchBtn(){
  if(state.prop!=="235")return "";
- const d=hpoRead("588c6147-ecba-4333-8b56-2e262791c221"),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810");
- const age=Date.now()-Date.parse(m.at),fresh=m.status==="ok"&&Number.isInteger(m.actual)&&age>=-60000&&age<720000;
- const pending=d.restorePending===true||d.phase==="restoring",label=pending?"Återställer":d.command==="start"?"Start begärd":d.command==="stop"?"Stopp begärt":!fresh?"Okänd":d.armed===true?"På":d.armed===false?"Av":"Okänd";
- const color=pending?"#c53838":label==="På"?"#16844a":label==="Av"?"#52647a":"#a66a19";
- return '<button class="btn sm" data-climate-control="1" style="background:'+color+';border-color:'+color+';color:#fff;font-weight:600;white-space:nowrap" title="Öppna klimatstyrning">Klimat · '+esc(label)+'</button>';
+ return '<button class="btn sm" data-climate-switch="1" style="background:#52647a;border-color:#52647a;color:#fff;font-weight:600;white-space:nowrap;flex-shrink:0" title="Starta eller stäng klimatstyrning">Klimat Start/Stopp</button>';
 }
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
@@ -1372,7 +1369,7 @@ async function securityRun(mode){const id=SECURITY_FLOWS[mode];if(!id||isDemo())
 function statusBar(){
   const L=statusLists(),unl=L.locks.filter(x=>!x.ok).length,al=L.alarms.length+L.open.length;
   const chip=(k,dot,txt)=>`<button class="chip" data-status="${k}"><span class="dot ${dot}"></span>${txt}</button>`;
-  return `<div class="card" style="margin-bottom:14px"><div class="bar" style="margin:0"><b>Just nu</b>
+  return `<div class="card" style="margin-bottom:14px"><div class="bar" style="margin:0;gap:5px 7px;flex-wrap:nowrap;overflow-x:auto"><b style="white-space:nowrap">Just nu</b>
     ${chip("lights",L.lights.length?"on":"",`Lampor: ${L.lights.length} tända`)}
     ${chip("sockets",L.sockets.length?"on":"",`Uttag: ${L.sockets.length} på`)}
     ${chip("locks",!L.locks.length?"":(unl?"bad":"ok"),L.locks.length?(unl?`Lås: ${unl} olåst`:"Lås: alla låsta"):"Lås: –")}
@@ -3326,6 +3323,7 @@ async function renderModal(){
   if(m.t==="accounts"){const v=await accountModalHtml();if(state.modal===m)body.innerHTML=v;return;}
   if(m.t==="roomTempSettings"){body.innerHTML=roomTempSettingsHtml();return;}
   if(m.t==="climateSettings"){body.innerHTML=climateSettingsHtml();return;}
+  if(m.t==="climateSwitch"){body.innerHTML=modalHead("Klimat · Start/Stopp")+'<div class="bar" style="margin:12px 0"><button class="btn pri" disabled title="Start spärrad inför driftsättning">Starta klimat</button><button class="btn" data-act="climateStop" style="background:#c53838;border-color:#c53838;color:#fff;font-weight:600">Stäng klimat</button></div>';return;}
   if(m.t==="climateControl"){body.innerHTML=modalHead("Klimatstyrning")+climateControlHtml();return;}
   if(m.t==="dagbok"){body.innerHTML=`<div class="mhead"><h2>Dagbok</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`+await dagbokHtml(true);return;}
   if(m.t==="billforecast"){const h=await billForecastModalHtml(state.prop);if(state.modal===m)body.innerHTML=h;return;}
@@ -4798,9 +4796,9 @@ function climateDraft(){
  }catch(e){if(err)err.textContent=e.message;}
 }
 function climateTopStatus(){
- const h=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=h.latest||{},age=Date.now()-Date.parse(q.at),fresh=h.version===2&&Number.isFinite(age)&&age>=-60000&&age<35*60000;
- const label=fresh?(q.mode==="off"?"Av":q.mode==="simulation"?"Sim "+(Number.isFinite(q.correction)?(q.correction>0?"+":"")+q.correction:"–"):"Okänt läge"):"Data saknas";
- return '<button type="button" class="btn" data-climate-control="1" style="white-space:nowrap" title="Klimatstatus – öppna kontrollpanel">Klimat <b>'+esc(label)+'</b></button>';
+ const h=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=h.latest||{},a=hpoRead("588c6147-ecba-4333-8b56-2e262791c221"),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),age=Date.now()-Date.parse(q.at),fresh=h.version===2&&age>=-60000&&age<2100000,ma=Date.now()-Date.parse(m.at),mf=m.status==="ok"&&ma>=-60000&&ma<720000;
+ const step=v=>Number.isFinite(v)?(v>0?"+":"")+v:"–",status=a.restorePending?"Återställer":a.command==="start"?"Start begärd":a.command==="stop"?"Stopp begärt":a.armed===true?"På":a.armed===false?"Av":"Okänd";
+ return '<button type="button" class="btn sm" data-climate-control="1" style="white-space:nowrap;flex-shrink:0" title="Klimatdata och historik">Klimat <b>'+esc(status)+'</b> · NIBE '+step(mf?m.actual:null)+' · Sim '+step(fresh?q.correction:null)+'</button>';
 }
 function climateExport(){
  const hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
@@ -4812,7 +4810,7 @@ function climateActuatorHtml(){
  const d=hpoRead("588c6147-ecba-4333-8b56-2e262791c221"),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),age=Date.now()-Date.parse(m.at),fresh=m.status==="ok"&&Number.isInteger(m.actual)&&Number.isFinite(age)&&age>=-60000&&age<12*60000;
  const n=v=>Number.isInteger(v)?(v>0?"+":"")+v:"–";
  const phase={off:"Av",active:"Aktiv",writing:"Skrivning pågår",restoring:"Återställer",restore_pending:"Återställning väntar"}[d.phase]||"Okänd";
- return '<div class="card" style="margin-top:12px"><h3>Verklig styrkedja · driftsättning</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Styrflow för begränsad testdrift")+tile("Grundkurva",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",fresh?n(m.actual):"–","steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><div class="bar"><button class="btn pri" disabled title="Start spärrad tills driftsättning är verifierad">Starta klimat</button><button class="btn" data-act="climateStop" title="Begär stopp och återställning" style="background:#c53838;border-color:#c53838;color:#fff;font-weight:600">Stäng klimat</button></div><div class="note">Start spärrad inför driftsättning. Stopp kan begäras här.</div><h4>Styrhändelser</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt</th><th>Verifierat</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(e.at||"")+'</td><td>'+esc(e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
+ return '<div class="card" style="margin-top:12px"><h3>Verklig styrkedja · driftsättning</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Styrflow för begränsad testdrift")+tile("Grundkurva",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",fresh?n(m.actual):"–","steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><h4>Styrhändelser</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt</th><th>Verifierat</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(e.at||"")+'</td><td>'+esc(e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
 }
 function climateTrialHtml(){
  const c=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),v=hpoRead("5eef9987-1d27-40f1-af26-7d83cd4a68f0"),p=c.activeTrial||{},age=Date.now()-Date.parse(v.checkedAt),fresh=Number.isFinite(age)&&age>=-60000&&age<12*60000;
@@ -5369,6 +5367,7 @@ document.addEventListener("click",async e=>{
   if(e.target.id==="dlg"){$("#dlg").close();state.modal=null;return;}
   if(e.target.closest("[data-climate-draft]")){climateDraft();return;}
   if(e.target.closest("[data-climate-reset]")){renderModal();return;}
+  if(e.target.closest("[data-climate-switch]")){openModal("climateSwitch","");return;}
   if(e.target.closest("[data-climate-control]")){openModal("climateControl","");return;}
   if(e.target.closest("[data-climate-csv]")){climateExport();return;}
   if(e.target.closest("[data-billforecast]")){openModal("billforecast","");return;}
