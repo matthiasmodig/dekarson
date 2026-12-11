@@ -4443,6 +4443,22 @@ function hpoBind(el){
  const reset=el.querySelector("#hpoReset");if(reset)reset.onclick=()=>{hpoSelection=JSON.parse(JSON.stringify(HPO_DEFAULTS));try{localStorage.removeItem("hpo-series-v1");}catch{}refresh();};
 }
 
+function climateControlHtml(){
+ const c=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=hist.latest||{},p=c.regulation||{},fresh=hist.version===2&&Number.isFinite(Date.parse(q.at))&&Date.now()-Date.parse(q.at)<35*60000&&Date.now()-Date.parse(q.at)>=-60000;
+ const n=v=>Number.isFinite(v)?fmt(v,2):"–",step=v=>Number.isFinite(v)?(v>0?"+":"")+v:"–",name=k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k;
+ let h='<section class="grp"><h3>Klimatstyrning – kontrollpanel</h3><div class="card"><strong>SIMULERING · Inga kommandon till NIBE</strong><div class="note">Homeys regleringsmotor är datakällan. Senaste beräkning: '+esc(q.at||"saknas")+'</div>';
+ if(!fresh)h+='<div class="warn">Aktuell beräkning från regleringsmotor 2 saknas eller är inaktuell. Inga simulerade steg presenteras som aktuella.</div>';
+ h+='<div class="rowN" style="--c:3">'+tile("Viktad temperatur",n(fresh?q.actual:null),"°C","Tillgängliga givare")+tile("Önskad temperatur",n(fresh?q.target:null),"°C","Samma viktbas")+tile("Komfortgräns",n(fresh?q.comfort:null),"°C","Viktad minimitemperatur")+tile("Önskat steg",step(fresh?q.desired:null),"","Temperaturvillkor")+tile("Simulerat steg",step(fresh?q.correction:null),"","Inte NIBEs faktiska kurva")+tile("Datatäckning",n(q.coverage),"%",esc((q.missing||[]).map(name).join(", ")||"Inga rapporterade bortfall"))+'</div><div class="note">'+esc(fresh?q.reason||"": "Inväntar verifierat underlag")+'</div></div>';
+ h+='<div class="card" style="margin-top:12px"><h3>Regleringsvillkor och väntetider</h3><div class="hp-table-scroll"><table><thead><tr><th>Steg</th><th>Avvikelse °C</th><th>Gräns °C</th><th>Varaktighet</th><th>Uppfyllt</th><th>Återstår</th></tr></thead><tbody>';
+ const rules=[...(p.downThresholds||[]).map((d,i)=>({step:-i-1,delta:d,min:p.downMinutes?.[i]})),...(p.upThresholds||[]).map((d,i)=>({step:i+1,delta:-d,min:p.upMinutes?.[i]}))];
+ for(const r of rules){const t=fresh?q.timers?.find(x=>x.step===r.step):null;h+='<tr><td>'+step(r.step)+'</td><td>'+n(r.delta)+'</td><td>'+n(fresh&&Number.isFinite(q.target)?q.target+r.delta:null)+'</td><td>'+n(r.min)+' min</td><td>'+(t?(t.met?n(t.elapsed)+' min':"Nej"):"–")+'</td><td>'+(t?.met?n(t.remaining)+' min':"–")+'</td></tr>';}
+ h+='</tbody></table></div><div class="note">Normal återgång: negativa steg '+n(p.returnNegativeMinutes)+' min/steg, positiva steg '+n(p.returnPositiveMinutes)+' min/steg. Komfortspärr '+n(p.recoveryMinutes)+' min. Inställningar lästa från Homey.</div></div>';
+ h+='<div class="card" style="margin-top:12px"><h3>Individuellt komfortskydd</h3><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Aktuell</th><th>Mål</th><th>Min</th><th>Marginal</th><th>Trend °C/h</th><th>Prognos</th></tr></thead><tbody>'+Object.entries(c.rooms||{}).map(([k,r])=>{const d=fresh?q.details?.find(x=>x.room===k):null;return '<tr><td>'+esc(name(k))+'</td><td>'+n(d?.temp)+'</td><td>'+n(r.target)+'</td><td>'+n(r.min)+'</td><td>'+n(d?.margin)+'</td><td>'+n(d?.trend)+'</td><td>'+n(d?.forecast)+'</td></tr>';}).join("")+'</tbody></table></div></div>';
+ const rows=(hist.samples||[]).filter(r=>Number.isFinite(r.actual)&&Number.isFinite(r.t)).slice(-96).map(r=>({...r,key:new Date(r.t).toISOString(),label:energyLocalTime.format(r.t).slice(-5)}));
+ const series=[hpoSeries(rows,"actual","Viktad temperatur","°C","#4388d4"),hpoSeries(rows,"target","Önskad temperatur","°C","#269b68"),hpoSeries(rows,"comfort","Komfortgräns","°C","#dc5757"),hpoSeries(rows,"correction","Simulerat steg","steg","#9064c6",{axis:"right"})];
+ h+='<div class="card" style="margin-top:12px"><h3>Historik – senaste 24 timmar</h3>'+ksLegend(series)+hpoChart(rows,series,{leftTemp:true})+'<div class="note">Endast nya regleringsmotorns sparade temperaturvärden. Kurvstegen är simulerade, inte utförda.</div></div>';
+ h+='<div class="card" style="margin-top:12px"><h3>Beslutslogg</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Avvikelse</th><th>Önskat</th><th>Simulerat</th><th>Orsak</th></tr></thead><tbody>'+rows.slice().reverse().map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></div></section>';return h;
+}
 async function renderHeatPump(){
  const el=$("#p-varmepump");await loadVars();
  if(state.prop==="236"){
@@ -4463,12 +4479,12 @@ async function renderHeatPump(){
  const hpItem=(id,label,unit)=>{const p=point(id),un=unit||p?.unit||"";if(id==="56150")return tileA(hpHistoryAttrs(id,label,un),esc(label),esc(hpModeLabel(p,fresh)),"","myUplink · kod visas om betydelsen saknas");return fresh&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,un),esc(label),esc(p.display),"","myUplink"):card(label,val(id),un,"myUplink",id);};
  if(hpTab==="Driftoptimering"){
    const run=++hpoRun, selected=hpoSubTab;
-   const nav='<div class="seg" style="flex-wrap:wrap;margin-bottom:12px">'+[["analysis","Driftanalys"],["climate","Klimatsimulering"]].map(([k,label])=>'<button data-hpo-subtab="'+k+'" aria-pressed="'+(selected===k)+'">'+label+'</button>').join("")+'</div>';
+   const nav='<div class="seg" style="flex-wrap:wrap;margin-bottom:12px">'+[["analysis","Driftanalys"],["climate","Klimatsimulering"],["control","Klimatstyrning"]].map(([k,label])=>'<button data-hpo-subtab="'+k+'" aria-pressed="'+(selected===k)+'">'+label+'</button>').join("")+'</div>';
    const bindNav=()=>{el.querySelectorAll("[data-hptab]").forEach(b=>b.onclick=()=>{hpTab=b.dataset.hptab;renderHeatPump();});el.querySelectorAll("[data-hpo-subtab]").forEach(b=>b.onclick=()=>{hpoSubTab=b.dataset.hpoSubtab;renderHeatPump();});};
    el.innerHTML=h+nav+'<div class="note">Läser in '+(selected==="climate"?"klimatsimulering":"driftoptimering")+'…</div>';bindNav();
-   const analysis=await (selected==="climate"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Analysen kunde inte läsas: '+esc(e.message)+'</div>');
+   const analysis=await (selected==="control"?Promise.resolve(climateControlHtml()):selected==="climate"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Analysen kunde inte läsas: '+esc(e.message)+'</div>');
    if(run!==hpoRun||hpTab!=="Driftoptimering"||hpoSubTab!==selected||state.prop!=="235")return;
-   el.innerHTML=h+nav+analysis;bindNav();if(selected==="climate")ksBind(el);else hpoBind(el);return;
+   el.innerHTML=h+nav+analysis;bindNav();if(selected==="climate")ksBind(el);else if(selected==="analysis")hpoBind(el);return;
  }
  if(hpTab==="Översikt"){
    h+=hpSchematic(point,fresh);h+=hpCards("Aktuell driftstatus",tile("Driftstatus",esc(hpOperatingStatus(point,fresh)),"","Kompressor · prioritet · eltillsats"));
