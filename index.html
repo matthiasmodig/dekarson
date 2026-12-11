@@ -1326,6 +1326,12 @@ async function monthlyBillOverviewHtml(){
  const prev=y&&Number.isFinite(y.total)?'<div class="v" style="font-size:clamp(20px,3vw,30px);white-space:normal">'+fmt(y.total,0)+' <small>kr</small></div><div class="s">'+fmt(y.energy,1)+' kWh · '+fmt(y.energy>0?y.total/y.energy:null,2)+' kr/kWh</div><div style="display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin-top:8px;font-size:13px"><span>Tibber</span><strong>'+fmt(y.tibber,2)+' kr</strong><span>Övik Energi</span><strong>'+fmt(y.network,2)+' kr</strong></div><div class="note" style="margin-top:5px">'+esc(y.source||"")+' · fast avgift enligt historisk modell '+fmt(y.fixed,2)+' kr.</div>':'<div class="note">Komplett fakturaunderlag saknas'+(Number.isFinite(y?.missing)?" · minst "+y.missing+" dygn saknas":"")+'.</div>';
  return '<section class="grp"><div class="card" style="padding:14px"><h3 style="margin:0 0 4px">Elfaktura · '+esc(x.month)+'</h3><div class="note" style="margin:0 0 10px">Dekarsön '+esc(prop)+' · inklusive fast månadsavgift</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:16px"><div><div class="note" style="margin:0;font-weight:600">Innevarande månad hittills</div>'+summary(x.total,x.energy,x.rate)+'</div><button type="button" class="btn" data-billforecast="1" style="border:0;border-left:1px solid var(--line);border-radius:0;text-align:left;background:transparent;padding:0 0 0 12px;color:inherit;display:block;min-width:0"><div class="note" style="margin:0;font-weight:600">Prognos hela månaden</div>'+summary(x.forecast,x.forecastEnergy,x.forecastRate)+'<div class="note" style="margin:4px 0 0;text-decoration:underline">Visa prognoshistorik ›</div></button><div style="border-left:1px solid var(--line);padding-left:12px"><div class="note" style="margin:0;font-weight:600">Föregående månad · '+esc(y?.month||"")+'</div><div class="note" style="margin:0">Totalt</div>'+prev+'</div></div><div class="note" style="margin:8px 0 0">Beräknade fakturaunderlag, inte utfärdade fakturor. Prognos baserad på hittillsvarande dygnssnitt; fast avgift ingår en gång. Fördelning föregående månad: Tibber = elhandel + 49 kr; Övik Energi = nätpåslag inkl. energiskatt enligt historisk prismodell + resterande fast avgift.</div></div></section>';
 }
+function climateSwitchBtn(){
+ if(state.prop!=="235")return "";
+ const d=hpoRead("588c6147-ecba-4333-8b56-2e262791c221"),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),p=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb").activeTrial||{},fresh=m.status==="ok"&&Number.isInteger(m.actual)&&Date.now()-Date.parse(m.at)<720000&&Date.now()-Date.parse(m.at)>=-60000;
+ const active=d.armed===true||d.restorePending===true||p.enabled===true, label=d.restorePending?"Återställning väntar":active?"På":"Av", offset=fresh?" · "+(m.actual>0?"+":"")+m.actual:"";
+ return '<span class="bar" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-climate-control="1" title="Öppna klimatkontroll">Klimat: <b>'+esc(label+offset)+'</b></button><button class="btn sm" disabled title="Start spärrad tills driftsättning är verifierad">På</button><button class="btn sm" data-act="climateStop" title="Blockera klimatstyrning och begär återställning" style="font-weight:600">Av</button></span>';
+}
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
 function elNuHtml(){
   const g=id=>state.devices[id],v=(d,k)=>d&&d.available!==false&&d.capabilitiesObj&&d.capabilitiesObj[k]?d.capabilitiesObj[k].value:null;
@@ -1370,7 +1376,7 @@ function statusBar(){
     ${chip("locks",!L.locks.length?"":(unl?"bad":"ok"),L.locks.length?(unl?`Lås: ${unl} olåst`:"Lås: alla låsta"):"Lås: –")}
     ${chip("alarms",al?"bad":"ok",`Larm/öppet: ${al}`)}
     ${chip("motion",L.motion.length?"on":"",`Rörelse: ${L.motion.length}`)}
-    <span class="grow"></span>${elNuBtn()} ${safeRestartBtn()}</div>${tempBar()}
+    <span class="grow"></span>${climateSwitchBtn()} ${elNuBtn()} ${safeRestartBtn()}</div>${tempBar()}
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px"><div class="note" style="margin:0">Klicka på en ruta för detaljer och för att ändra.</div>${devSearchHtml()}</div></div>`;
 }
 
@@ -5421,6 +5427,7 @@ document.addEventListener("click",async e=>{
     else if(act==="statusBatteryOpen"){state.statusBatteryOpen=!state.statusBatteryOpen;if(state.statusBatteryOpen)cfg.ui.status.batAll=false;draw();return;}
     else if(act==="batall"){cfg.ui.status.batAll=!cfg.ui.status.batAll;persist();draw();return;}
     else if(act==="battoggle"){cfg.ui.status.batHide=!cfg.ui.status.batHide;persist();draw();return;}
+    else if(act==="climateStop"){if(isDemo()||state.prop!=="235")return;b.disabled=true;try{await api("/api/manager/flow/advancedflow/229bd39a-39d4-47cd-8d25-dd457a74445a/trigger",{method:"POST",body:"{}"});alert("Stopp begärt. Kontrollera återställningsstatus i Klimat.");}catch(e){alert("Stopp kunde inte skickas: "+e.message);}finally{b.disabled=false;refresh();}return;}
     else if(act==="elnu"){openModal("elnu","");return;}
     else if(act==="elnuSend"){b.disabled=true;try{await runFlow(ELNU_FLOW);state.flash.elnu=true;delete state.flash.elnuErr;}catch(e){state.flash.elnuErr=e.message;delete state.flash.elnu;}if(state.modal&&state.modal.t==="elnu")$("#dlgBody").innerHTML=elNuHtml();draw();setTimeout(()=>{delete state.flash.elnu;delete state.flash.elnuErr;draw();},4000);}
     else if(act==="shoedry"){b.disabled=true;try{await shoeDryerAction(b.dataset.v);}finally{b.disabled=false;}}
