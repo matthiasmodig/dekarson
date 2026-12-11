@@ -102,6 +102,8 @@ h3{font-size:14px;margin:18px 0 8px;font-weight:700;color:var(--mut);text-transf
 .hpo-value-row b{text-align:right;font-variant-numeric:tabular-nums}
 .hpo-more{margin-top:8px}
 .hpo-more summary{cursor:pointer;font-weight:600}
+.hpo-period-summary{padding:10px 12px;margin:8px 0;background:var(--soft);border-radius:11px}
+.hpo-period-summary h4{margin:0 0 6px}
 .hpo-key{display:inline-block;width:12px;height:9px;margin:0 3px;border-radius:2px;background:currentColor}
 .hpo-key.line{width:17px;height:0;border-top:2px solid currentColor;border-radius:0;vertical-align:middle;background:transparent}
 .hpo-key.dashed{border-top-style:dashed}.hpo-key.dotted{border-top-style:dotted}
@@ -3618,7 +3620,7 @@ async function renderModal(){
     if(state.modal===m)body.innerHTML=climateSwitchHtml();
     return;
   }
-  if(m.t==="climateControl"){body.innerHTML=modalHead("Klimatstyrning")+climateControlHtml();return;}
+  if(m.t==="climateControl"){body.innerHTML=modalHead("Klimatstyrning")+climateControlHtml();climateBind(body);return;}
   if(m.t==="dagbok"){body.innerHTML=`<div class="mhead"><h2>Dagbok</h2><span class="grow"></span><button class="btn" data-close="1">Stäng</button></div>`+await dagbokHtml(true);return;}
   if(m.t==="billforecast"){const h=await billForecastModalHtml(state.prop);if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="elnu"){body.innerHTML=elNuHtml();return;}
@@ -4702,16 +4704,19 @@ function hpoModeComparison(rows,mode){
  const share=a=>energy>0?100*a.reduce((n,r)=>n+r[ek],0)/energy:null;
  return {energy,cost,ref,weighted,base,benefit,pct,mins,measured,coverage:measured>0?100*rr.reduce((n,r)=>n+r.minutes,0)/measured:null,lowShare:share(low),highShare:share(high),lowTime:mins>0?100*low.reduce((n,r)=>n+r.expected,0)/mins:null,highEnergy:high.length?hpoSum(high,ek):rr.length?0:null,highCost:high.length?hpoSum(high,ck):rr.length?0:null,rows:rr};
 }
-function hpoPeriodSummary(rows,range,total){
+function hpoPeriodSummary(rows,range,total,today){
  const cell=x=>'<td>'+esc(x)+'</td>';
  const items=[["Hela värmepumpen","total",total.e,total.c],["Uppvärmning","heat",total.heat,total.hc],["Varmvatten","water",total.water,total.wc]].map(([name,mode,energy,cost])=>({name,energy,cost,comparison:hpoModeComparison(rows,mode)}));
- const trs=items.map(({name,energy,cost,comparison:x})=>'<tr><th scope="row">'+esc(name)+'</th>'+[hpoValue(energy,"kWh"),hpoValue(cost,"kr"),hpoChangeText(hpoFinite(x.benefit)?-x.benefit:null,"kr")].map(cell).join("")+'</tr>').join("");
+ const summaryRows=items.map(({name,energy,cost,comparison:x})=>'<tr><th scope="row">'+esc(name)+'</th>'+[hpoValue(energy,"kWh"),hpoValue(cost,"kr"),hpoChangeText(hpoFinite(x.benefit)?-x.benefit:null,"kr")].map(cell).join("")+'</tr>').join("");
  const detailed=items.map(({name,comparison:x})=>{
   const priceDiff=hpoFinite(x.weighted)&&hpoFinite(x.ref)?x.weighted-x.ref:null;
   return '<tr><th scope="row">'+esc(name)+'</th>'+[hpoValue(x.energy,"kWh"),hpoValue(x.cost,"kr"),hpoValue(x.ref,"kr/kWh",3),hpoValue(x.weighted,"kr/kWh",3),hpoChangeText(priceDiff,"kr/kWh",3),hpoValue(x.base,"kr"),hpoChangeText(hpoFinite(x.pct)?-x.pct:null,"%",1),hpoValue(x.mins/60,"h",1)].map(cell).join("")+'</tr>';
  }).join("");
  const dates=hpoTimeWords(range.s)+(range.e===range.s?"":" – "+hpoTimeWords(range.e));
- return '<section class="grp"><h3>Elanvändning och kostnad för hela perioden</h3><div class="card"><p class="note">'+esc(dates)+'</p><div class="hp-table-scroll"><table><thead><tr><th>Användning</th><th>Mätt el</th><th>Elkostnad</th><th>Kostnad jämfört med genomsnittspriset</th></tr></thead><tbody>'+trs+'</tbody></table></div><p class="note">Vi räknar vad samma mängd el hade kostat till ett genomsnittspris. Jämförelsen använder tiderna med både elpris och tillräckligt med mätvärden.</p><details class="hpo-more"><summary>Visa priserna och tiden som jämförs</summary><div class="hp-table-scroll"><table><thead><tr><th>Användning</th><th>El som jämförs</th><th>Elkostnad</th><th>Genomsnittligt elpris</th><th>Värmepumpens genomsnittliga elpris</th><th>Skillnad i elpris</th><th>Samma el till genomsnittspriset</th><th>Skillnad i kostnad</th><th>Tid som jämförs</th></tr></thead><tbody>'+detailed+'</tbody></table></div></details></div></section>';
+ const title=range.mode==="hour"?(range.s===today?"Dagen hittills":"Hela dagen"):"Hela valda perioden";
+ const coverage=total.minutes>0?"Mätvärden för "+hpoValue(total.minutes/60,"timmar",1)+".":"Mätvärden saknas.";
+ const partial=hpoFinite(total.pe)&&hpoFinite(total.e)&&total.pe<total.e-.005?" Elkostnaden täcker "+hpoValue(total.pe,"kWh")+" med känt pris.":"";
+ return '<section class="hpo-period-summary hpo-reading"><h4>'+title+' · '+esc(dates)+'</h4><div class="hp-table-scroll"><table><thead><tr><th>Användning</th><th>Elanvändning</th><th>Elkostnad</th><th>Skillnad mot genomsnittspriset</th></tr></thead><tbody>'+summaryRows+'</tbody></table></div><p class="note">'+esc(coverage+partial)+' Prisjämförelsen använder de tider som har både elpris och tillräckligt med mätvärden.</p><details class="hpo-more"><summary>Visa priserna och tiden som jämförs</summary><div class="hp-table-scroll"><table><thead><tr><th>Användning</th><th>El som jämförs</th><th>Elkostnad</th><th>Genomsnittligt elpris</th><th>Värmepumpens genomsnittliga elpris</th><th>Skillnad i elpris</th><th>Samma el till genomsnittspriset</th><th>Skillnad i kostnad</th><th>Tid som jämförs</th></tr></thead><tbody>'+detailed+'</tbody></table></div></details></section>';
 }
 function hpoHeatAssessment(rows,range,roomSeries=[]){
  const a=hpoModeComparison(rows,"heat"),v=(x,d=1)=>hpoFinite(x)?fmt(x,d):"–";
@@ -4848,6 +4853,7 @@ function hpoTimeWords(key){
 }
 const hpoValueRow=(label,value)=>'<div class="hpo-value-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>';
 const hpoReadingBox=(title,body)=>'<section><h4>'+esc(title)+'</h4>'+body+'</section>';
+const HPO_PRICE_MORE_KEY="hpo-price-more-open";
 function hpoEconomyDetails(row,economy){
  const ref=economy.ref,wp=economy.vp,actual=row.hpPrice;
  const comparable=row.matched&&hpoFinite(row.e)&&hpoFinite(row.c)&&hpoFinite(ref);
@@ -4855,7 +4861,7 @@ function hpoEconomyDetails(row,economy){
  const tone=delta>1e-8?" more":delta<-1e-8?" less":"";
  const hourly=row.key.includes("T"),future=hourly&&Date.parse(row.key)+3600000>Date.now();
  const result=comparable?'<strong class="hpo-result'+tone+'">'+esc(hpoChangeText(delta,"kr"))+'</strong>'+hpoValueRow("Elkostnad",hpoValue(row.c,"kr"))+hpoValueRow("Samma el till genomsnittspriset",hpoValue(atAverage,"kr")):
-   '<p class="note">'+(future?'Elanvändningen visas efter timmens slut.':row.key.length===7?'Se jämförelsen för hela valda perioden längre ned.':'Jämförelsen behöver tillräckligt med mätvärden och elpriser.')+'</p>';
+   '<p class="note">'+(future?'Elanvändningen visas efter timmens slut.':row.key.length===7?'Se jämförelsen för hela valda perioden ovanför.':'Jämförelsen behöver tillräckligt med mätvärden och elpriser.')+'</p>';
  const energy=(kwh,kr)=>hpoFinite(kwh)?hpoValue(kwh,"kWh")+(hpoFinite(kr)?" · "+hpoValue(kr,"kr"):""):"–";
  const remainder=[row.c,row.hc,row.wc].every(hpoFinite)?row.c-row.hc-row.wc:null;
  const usage=hpoValueRow("Hela värmepumpen",energy(row.e,row.c))+hpoValueRow("El till uppvärmning",energy(row.heat,row.hc))+hpoValueRow("El till varmvatten",energy(row.water,row.wc))+(row.unknown>=.005?hpoValueRow("El utan uppdelning",energy(row.unknown,remainder)):"");
@@ -4865,15 +4871,16 @@ function hpoEconomyDetails(row,economy){
   return hpoValueRow(label,hpoChangeText(difference,"kr/kWh",3)+percent);
  };
  const prices=hpoValueRow(hourly?"Elpris den här timmen":"Genomsnittligt elpris här",hpoValue(row.price,"kr/kWh",3))+hpoValueRow("Genomsnittligt elpris i vald period",hpoValue(ref,"kr/kWh",3));
- const more='<details class="hpo-more"><summary>Visa fler prisuppgifter</summary><div class="hpo-reading-grid">'+
+ const more='<div class="hpo-reading-grid">'+
    hpoReadingBox("Vad en kWh kostade värmepumpen",hpoValueRow("För den markerade tiden",hpoValue(actual,"kr/kWh",3))+hpoValueRow("I genomsnitt i vald period",hpoValue(wp,"kr/kWh",3))+'<div class="note">Vi delar elkostnaden med antalet kWh värmepumpen använde.</div>')+
-   hpoReadingBox("Skillnad mot periodens genomsnittliga elpris",comparison("Elpriset för den markerade tiden",row.price)+comparison("Värmepumpens pris för den markerade tiden",actual)+comparison("Värmepumpens genomsnittliga pris",wp)+(comparable&&atAverage>0&&Math.abs(delta)>=1e-8?hpoValueRow("Skillnad i elkostnad",hpoChangeText(100*delta/atAverage,"%",1)):""))+'</div></details>';
- return '<div class="hpo-reading"><b>'+esc(hpoTimeWords(row.key))+'</b><div class="hpo-reading-grid">'+hpoReadingBox("Elkostnad jämfört med genomsnittet",result)+hpoReadingBox("Så mycket el användes",usage)+hpoReadingBox("Elpris per kWh",prices)+'</div>'+more+'</div>';
+   hpoReadingBox("Skillnad mot periodens genomsnittliga elpris",comparison("Elpriset för den markerade tiden",row.price)+comparison("Värmepumpens pris för den markerade tiden",actual)+comparison("Värmepumpens genomsnittliga pris",wp)+(comparable&&atAverage>0&&Math.abs(delta)>=1e-8?hpoValueRow("Skillnad i elkostnad",hpoChangeText(100*delta/atAverage,"%",1)):""))+'</div>';
+ const marked=hourly?"Markerad timme":row.key.length===7?"Markerad månad":"Markerad dag";
+ const main='<div class="hpo-reading"><b>'+marked+' · '+esc(hpoTimeWords(row.key))+'</b><div class="hpo-reading-grid">'+hpoReadingBox("Elkostnad jämfört med genomsnittet",result)+hpoReadingBox("Så mycket el användes",usage)+hpoReadingBox("Elpris per kWh",prices)+'</div></div>';
+ return {main,more};
 }
 function hpoHoverDetails(row,chosen,i,opts={}){
- if(opts.economy)return hpoEconomyDetails(row,opts.economy);
  const header=row.key.includes("T")?energyLocalTime.format(Date.parse(row.key)):hpoTimeWords(row.key);
- let body=hpoReadingBox("Värden för den markerade tiden",chosen.map(x=>hpoValueRow(x.name,hpoValue(x.vals[i],x.unit,x.unit==="kr/kWh"?3:2))).join(""));
+ let body=hpoReadingBox("Värden för den markerade tiden",chosen.map(x=>hpoValueRow(x.name,hpoValue(x.vals[i],x.unit,x.unit==="kr/kWh"?3:x.unit==="steg"?0:2))).join(""));
  if(opts.degree){
   const {key,unit,ref}=opts.degree;
   const diff=hpoFinite(row[key])&&hpoFinite(ref)?row[key]-ref:null;
@@ -4883,29 +4890,58 @@ function hpoHoverDetails(row,chosen,i,opts={}){
 }
 
 function hpoChart(rows,series,opts={}){
- let chosen=series.filter(s=>s.vals.some(hpoFinite));if(chosen.length&&chosen.every(s=>s.axis==="right")){chosen=chosen.map(s=>({...s,axis:"left"}));opts={...opts,leftTemp:opts.rightTemp,invert:false};}if(!chosen.length||!rows.length)return '<div class="note">Det finns inga värden att visa för dina val.</div>';
+ const summary=opts.summary||"";
+ let chosen=series.filter(s=>s.intervals?.length||s.vals.some(hpoFinite));if(chosen.length&&chosen.every(s=>s.axis==="right")){chosen=chosen.map(s=>({...s,axis:"left"}));opts={...opts,leftTemp:opts.rightTemp,invert:false};}if(!chosen.length||!rows.length)return '<div class="note">Det finns inga värden att visa för dina val.</div>'+summary;
  const W=1000,H=270,L=65,R=72,T=30,B=35,n=rows.length,bw=(W-L-R)/n,x=i=>L+(i+.5)*bw;
  const left=chosen.filter(s=>s.axis!=="right"),right=chosen.filter(s=>s.axis==="right");
  const points=rows.map((r,i)=>({r,i}));
  const lastValue=points.findLast(({r,i})=>hpoFinite(r.e)||chosen.some(z=>hpoFinite(z.vals[i])));
  const initial=(opts.economy&&points.findLast(({r})=>hpoFinite(r.e)))||lastValue;
- const stack=left.filter(s=>s.bar),lv=[...left.filter(s=>!s.bar).flatMap(s=>s.vals),...(stack.length?rows.flatMap((r,i)=>[stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.max(0,s.vals[i]):0),0),stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.min(0,s.vals[i]):0),0)]):[])].filter(hpoFinite),rv=right.flatMap(s=>s.vals).filter(hpoFinite);
+ const values=s=>s.intervals?s.intervals.map(r=>r.step):s.vals;
+ const stack=left.filter(s=>s.bar),lv=[...left.filter(s=>!s.bar).flatMap(values),...(stack.length?rows.flatMap((r,i)=>[stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.max(0,s.vals[i]):0),0),stack.reduce((a,s)=>a+(hpoFinite(s.vals[i])?Math.min(0,s.vals[i]):0),0)]):[])].filter(hpoFinite),rv=right.flatMap(values).filter(hpoFinite);
  const axis=(v,temp)=>signedChartScale(v,!temp);
  const ls=axis(lv,opts.leftTemp&&!stack.length),rs=axis(rv,opts.rightTemp),y=(v,a,inv=false)=>chartY(v,a,T,H-B,inv);
  let g="",rid="hpoTip"+(++BCID);
  for(const v of ls.ticks){const yy=y(v,ls);g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end">'+chartTick(v,ls.step)+'</text>';}
- if(right.length)for(const v of rs.ticks){const yy=y(v,rs,opts.invert);g+='<line x1="'+(W-R)+'" x2="'+(W-R+5)+'" y1="'+yy+'" y2="'+yy+'" stroke="'+right[0].color+'"/><text x="'+(W-R+8)+'" y="'+(yy+4)+'" fill="'+right[0].color+'">'+chartTick(v,rs.step)+'</text>';}
+ if(right.length)for(const v of rs.ticks.filter(v=>right[0].unit!=="steg"||Number.isInteger(v))){const yy=y(v,rs,opts.invert);g+='<line x1="'+(W-R)+'" x2="'+(W-R+5)+'" y1="'+yy+'" y2="'+yy+'" stroke="'+right[0].color+'"/><text x="'+(W-R+8)+'" y="'+(yy+4)+'" fill="'+right[0].color+'">'+chartTick(v,right[0].unit==="steg"?1:rs.step)+'</text>';}
  const axisLabel=unit=>opts.economy&&unit==="kWh"?"Elanvändning (kWh)":opts.economy&&unit==="kr/kWh"?"Elpris (kr/kWh)":unit||"";
  g+='<text x="'+L+'" y="16">'+esc(axisLabel(left[0]?.unit))+'</text><text x="'+(W-5)+'" y="16" text-anchor="end" fill="'+(right[0]?.color||"currentColor")+'">'+esc(axisLabel(right[0]?.unit)+(opts.invert?" ↓":""))+'</text>';
  if(opts.shower)rows.forEach((r,i)=>{const hh=Number(energyLocalTime.formatToParts(Date.parse(r.key)).find(p=>p.type==="hour")?.value);if(hh>=20&&hh<23)g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="#269b68" opacity=".10"/>';});
  rows.forEach((r,i)=>{let pos=0,neg=0;for(const ser of stack){const v=ser.vals[i];if(!hpoFinite(v))continue;const b=v>=0?pos:neg,yy=y(b+v,ls),baseY=y(b,ls);g+='<rect x="'+(x(i)-bw*.34)+'" y="'+Math.min(yy,baseY)+'" width="'+(bw*.68)+'" height="'+Math.abs(baseY-yy)+'" fill="'+ser.color+'" rx="1"/>';if(v>=0)pos+=v;else neg+=v;}});
- for(const ser of chosen.filter(s=>!s.bar)){const aa=ser.axis==="right"?rs:ls,inv=ser.axis==="right"&&opts.invert;let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+ser.color+'" stroke-width="'+(ser.dash?3.2:2.5)+'" '+(ser.dash?'stroke-dasharray="'+ser.dash+'"':"")+'/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+ser.color+'"/>';seg=[];};ser.vals.forEach((v,i)=>{if(hpoFinite(v))seg.push(x(i)+","+y(v,aa,inv));else flush();});flush();}
+ for(const ser of chosen.filter(s=>!s.bar)){
+  const aa=ser.axis==="right"?rs:ls,inv=ser.axis==="right"&&opts.invert;
+  if(ser.intervals){
+   const first=Date.parse(rows[0].key),last=Date.parse(rows.at(-1).key);
+   const at=t=>x(last>first?(n-1)*(t-first)/(last-first):0);
+   let previous=null;
+   for(const r of ser.intervals){
+    const from=Math.max(r.from,first),to=Math.min(r.to,last),yy=y(r.step,aa,inv);
+    if(to<from)continue;
+    const start=at(from),end=at(to);
+    if(previous?.to===from&&previous.step!==r.step)g+='<line x1="'+start+'" x2="'+start+'" y1="'+y(previous.step,aa,inv)+'" y2="'+yy+'" stroke="'+ser.color+'" stroke-width="2.5"/>';
+    if(end>start)g+='<line x1="'+start+'" x2="'+end+'" y1="'+yy+'" y2="'+yy+'" stroke="'+ser.color+'" stroke-width="2.5"/>';
+    if(r.from===from||start===end)g+='<circle cx="'+start+'" cy="'+yy+'" r="3" fill="'+ser.color+'"/>';
+    previous=r;
+   }
+   continue;
+  }
+  let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+ser.color+'" stroke-width="'+(ser.dash?3.2:2.5)+'" '+(ser.dash?'stroke-dasharray="'+ser.dash+'"':"")+'/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+ser.color+'"/>';seg=[];};
+  ser.vals.forEach((v,i)=>{if(hpoFinite(v))seg.push(x(i)+","+y(v,aa,inv));else flush();});flush();
+ }
+ const details=(r,i)=>opts.economy?hpoEconomyDetails(r,opts.economy):{main:hpoHoverDetails(r,chosen,i,opts)};
+ const initialDetails=initial?details(initial.r,initial.i):{main:'<div class="note">Välj en tid i diagrammet.</div>'};
+ const updateMore=opts.economy?"document.getElementById('"+rid+"More').innerHTML=this.dataset.more;":"";
  const step=Math.max(1,Math.ceil(n/12));rows.forEach((r,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-10)+'" text-anchor="middle">'+esc(r.label||r.key)+'</text>';
- const info=hpoHoverDetails(r,chosen,i,opts);
- const event="document.getElementById('"+rid+"').innerHTML=this.dataset.t;this.parentNode.querySelectorAll('[data-hpo-point]').forEach(x=>x.setAttribute('fill-opacity','0'));this.setAttribute('fill-opacity','.08')";
+ const info=details(r,i);
+ const event="document.getElementById('"+rid+"').innerHTML=this.dataset.t;"+updateMore+"this.parentNode.querySelectorAll('[data-hpo-point]').forEach(x=>x.setAttribute('fill-opacity','0'));this.setAttribute('fill-opacity','.08')";
  const label=opts.economy?hpoTimeWords(r.key):r.label||r.key;
- g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="currentColor" fill-opacity="'+(opts.economy&&initial?.i===i?".08":"0")+'" data-hpo-point="1" tabindex="0" role="button" aria-label="'+esc(label)+'" data-t="'+esc(info)+'" onmouseover="'+esc(event)+'" ontouchstart="'+esc(event)+'" onclick="'+esc(event)+'" onfocus="'+esc(event)+'"/>';});
- return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="'+(opts.economy?"Elanvändning och elpris":"Mätvärden över tid")+'">'+g+'</svg><div id="'+rid+'" style="border-top:1px solid var(--line);margin-top:8px;padding:10px 4px;min-height:80px">'+(initial?hpoHoverDetails(initial.r,chosen,initial.i,opts):'<div class="note">Välj en tid i diagrammet.</div>')+'</div>';
+ g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="currentColor" fill-opacity="'+(opts.economy&&initial?.i===i?".08":"0")+'" data-hpo-point="1" tabindex="0" role="button" aria-label="'+esc(label)+'" data-t="'+esc(info.main)+'"'+(opts.economy?' data-more="'+esc(info.more)+'"':"")+' onmouseover="'+esc(event)+'" ontouchstart="'+esc(event)+'" onclick="'+esc(event)+'" onfocus="'+esc(event)+'"/>';});
+ let more="";
+ if(opts.economy){
+  let open=true;try{open=localStorage.getItem(HPO_PRICE_MORE_KEY)!=="0";}catch{}
+  more='<details class="hpo-more hpo-reading" data-hpo-price-more'+(open?' open':'')+'><summary>Visa fler prisuppgifter</summary><div id="'+rid+'More">'+initialDetails.more+'</div></details>';
+ }
+ return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="'+(opts.economy?"Elanvändning och elpris":"Mätvärden över tid")+'">'+g+'</svg>'+summary+'<div style="border-top:1px solid var(--line);margin-top:8px;padding:10px 4px;min-height:80px"><div id="'+rid+'">'+initialDetails.main+'</div>'+more+'</div>';
 }
 const hpoSeries=(rows,k,name,unit,color,extra={})=>({key:k,name,unit,color,vals:rows.map(r=>r[k]??null),...extra});
 function hpoControls(group,series){
@@ -5059,7 +5095,12 @@ async function hpOptimizationHtml(){
  }
  if(range.mode==="month")rows=hpoMonthly(days);
  const labels=rr=>rr.map(r=>({...r,label:r.key.includes("T")?energyLocalTime.format(Date.parse(r.key)).slice(-5):r.key.length===7?r.key.slice(5):r.key.slice(8)+"/"+r.key.slice(5,7)}));
- rows=labels(rows);const total=hpoTotals(range.mode==="hour"?rows:days);
+ rows=labels(rows);
+ const assessmentRows=range.mode==="hour"?rows:days,total=hpoTotals(assessmentRows);
+ const archive=range.mode==="hour"?hpoTotals(days):total;
+ const recorded=archive.minutes>=total.minutes?archive:total;
+ const dayCost=hpoFinite(recorded.c)?recorded:total;
+ const reported={...recorded,c:dayCost.c,pe:dayCost.pe,hc:dayCost.hc,wc:dayCost.wc};
  const priceAvg=total.ref,weighted=total.matchedAvg;
  const unitOfTime=range.mode==="hour"?"timme":range.mode==="day"?"dag":"månad";
  const get=(k,n,u,c,x={})=>hpoSeries(rows,k,n,u,c,x),heat=get("heat","El till uppvärmning","kWh","#4388d4",{bar:true}),water=get("water","El till varmvatten","kWh","#e69a40",{bar:true}),price=get("price","Elpris per "+unitOfTime,"kr/kWh","#dc5757",{axis:"right"});
@@ -5069,13 +5110,12 @@ async function hpOptimizationHtml(){
  const periods=[["today","Idag"],["yesterday","Igår"],["date","Vald dag"],["week","Vecka"],["month","Månad"],["year","År"]];
  const dates=hpoTimeWords(range.s)+(range.e===range.s?"":" – "+hpoTimeWords(range.e));
  const priceDiff=hpoFinite(weighted)&&hpoFinite(priceAvg)?weighted-priceAvg:null;
- let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>Datum <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note">'+esc(dates)+' · Värden per '+unitOfTime+'. Priserna gäller elen som används. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning",fmt(total.e,2),"kWh","Mätt el till hela värmepumpen")+tile("Värmepumpens elkostnad",fmt(total.c,2),"kr",hpoFinite(total.pe)?"För "+hpoValue(total.pe,"kWh")+" med känt elpris":"Kostnaden visas när elpriset finns")+tile("Genomsnittligt elpris",fmt(priceAvg,3),"kr/kWh","Genomsnitt för de tider som jämförs")+tile("Värmepumpens pris i genomsnitt",fmt(weighted,3),"kr/kWh",hpoFinite(priceDiff)?(Math.abs(priceDiff)<1e-8?"Samma som periodens genomsnitt":hpoChangeText(priceDiff,"kr/kWh",3)+" än periodens genomsnitt"):"Visas för tider med elpris och mätvärden")+'</div></section>';
+ let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>Datum <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note">'+esc(dates)+' · Värden per '+unitOfTime+'. Priserna gäller elen som används. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning",fmt(reported.e,2),"kWh","Mätt el till hela värmepumpen")+tile("Värmepumpens elkostnad",fmt(reported.c,2),"kr",hpoFinite(reported.pe)?"För "+hpoValue(reported.pe,"kWh")+" med känt elpris":"Kostnaden visas när elpriset finns")+tile("Genomsnittligt elpris",fmt(priceAvg,3),"kr/kWh","Genomsnitt för de tider som jämförs")+tile("Värmepumpens pris i genomsnitt",fmt(weighted,3),"kr/kWh",hpoFinite(priceDiff)?(Math.abs(priceDiff)<1e-8?"Samma som periodens genomsnitt":hpoChangeText(priceDiff,"kr/kWh",3)+" än periodens genomsnitt"):"Visas för tider med elpris och mätvärden")+'</div></section>';
  const economics=[heat,water,price,avg,vpavg,...(range.mode==="hour"?[]:[intervalVp])];
  const graphHelp='<p class="note">Staplarna visar hur mycket el som användes i kWh. Linjerna visar priset för en kWh. Välj en tid i diagrammet för att se elkostnaden.</p>'+(range.mode==="hour"?'<p class="note"><span class="hpo-key shower" aria-hidden="true"></span> Vanlig duschtid kl. 20–23. Kommande timmar visar elpriset när det finns.</p>':"");
- const graphNote="Elens fördelning mellan uppvärmning och varmvatten är beräknad. "+(total.unknown>=.005?"I värmepumpens totala el ingår "+hpoValue(total.unknown,"kWh")+" el utan uppdelning. ":"")+"Prisjämförelsen använder tider med elpris och mätningar för minst 95 % av tiden.";
- h+=hpoPanel("economy","Elanvändning och elpris över tid",economics,graphHelp+hpoChart(rows,select("economy",economics),{shower:range.mode==="hour",economy:{ref:priceAvg,vp:weighted}}),graphNote);
- const assessmentRows=range.mode==="hour"?rows:days;
- h+=hpoPeriodSummary(assessmentRows,range,total);
+ const graphNote="Elens fördelning mellan uppvärmning och varmvatten är beräknad. "+(reported.unknown>=.005?"I värmepumpens totala el ingår "+hpoValue(reported.unknown,"kWh")+" el utan uppdelning. ":"")+"Prisjämförelsen använder tider med elpris och mätningar för minst 95 % av tiden.";
+ const summary=hpoPeriodSummary(assessmentRows,range,reported,today);
+ h+=hpoPanel("economy","Elanvändning och elpris över tid",economics,graphHelp+hpoChart(rows,select("economy",economics),{shower:range.mode==="hour",summary,economy:{ref:priceAvg,vp:weighted}}),graphNote);
  h+=hpoTrendHtml(hpoPeriodPairs(assessmentRows,range,hpoPeriod,today,now,ph,hourMap,prices,history),range,today);
  const gdDays=days;
  const gt=hpoTotals(range.mode==="hour"?rows:days),gr=rows,egd=hpoSeries(gr,"egd","El per graddag","kWh/GD","#4388d4",{bar:true}),cgd=hpoSeries(gr,"cgd","Kostnad per graddag","kr/GD","#269b68",{bar:true}),gout=hpoSeries(gr,"out","Utetemperatur","°C","#dc5757",{axis:"right"});
@@ -5105,6 +5145,8 @@ async function hpOptimizationHtml(){
 function hpoBind(el){
  const refresh=()=>renderDriftOptimization();
  const save=el.querySelector("#hpoComfortSave"),resetComfort=el.querySelector("#hpoComfortReset");
+ const more=el.querySelector("[data-hpo-price-more]");
+ if(more)more.ontoggle=()=>{try{localStorage.setItem(HPO_PRICE_MORE_KEY,more.open?"1":"0");}catch{}};
  if(save)save.onclick=()=>{const next={};for(const k of HPO_COMFORT_ORDER){const t=el.querySelector('[data-hpo-target="'+k+'"]'),w=el.querySelector('[data-hpo-weight="'+k+'"]');const target=t.valueAsNumber,weight=w.valueAsNumber;if(!Number.isFinite(target)||target<10||target>30||!Number.isFinite(weight)||weight<0||weight>100){el.querySelector("#hpoComfortMessage").textContent="Ange giltig måltemperatur (10–30 °C) och vikt (0–100 %).";return;}next[k]={target,weight};}if(!Object.values(next).some(x=>x.weight>0)){el.querySelector("#hpoComfortMessage").textContent="Minst ett rum måste ha en positiv vikt.";return;}hpoComfortConfig=next;try{localStorage.setItem("hpo-comfort-v1",JSON.stringify(next));}catch{}refresh();};
  if(resetComfort)resetComfort.onclick=()=>{hpoComfortConfig=JSON.parse(JSON.stringify(HPO_COMFORT_DEFAULTS));try{localStorage.removeItem("hpo-comfort-v1");}catch{}refresh();};
  el.querySelectorAll("[data-hpo-period]").forEach(b=>b.onclick=()=>{hpoPeriod=b.dataset.hpoPeriod;hpoDate="";refresh();});
@@ -5117,7 +5159,59 @@ function hpoBind(el){
 function downloadClimateCsv(csv,name){const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const CLIMATE_CONFIG_ID="cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb";
 const CLIMATE_COMMAND_ID="588c6147-ecba-4333-8b56-2e262791c221";
+const CLIMATE_HISTORY_ID="64075419-35b8-467b-b0dc-c6605a419efb";
+const CLIMATE_MONITOR_ID="8132a6d5-baa2-4e66-816f-ad3880f47810";
 const CLIMATE_FLOWS={start:"3f2228e8-55fe-4326-a0ac-d8bc89738e22",stop:"229bd39a-39d4-47cd-8d25-dd457a74445a"};
+const climateStep=v=>Number.isInteger(v)?(v>0?"+"+v:fmt(v)):"–";
+const climateRoomName=k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k;
+const climateStamp=t=>Number.isFinite(t)?hpoDateWords.format(t)+" kl. "+hpoClock.format(t):"–";
+function climateReading(m){
+ const age=Date.now()-Date.parse(m.at);
+ return m.status==="ok"&&Number.isInteger(m.actual)&&age>=-60000&&age<12*60000?m.actual:null;
+}
+function climateVerifiedHistory(d,now=Date.now()){
+ const events=(Array.isArray(d.events)?d.events:[]).map(e=>({...e,t:Date.parse(e.at)})).filter(e=>e.t<=now).sort((a,b)=>a.t-b.t);
+ return events.flatMap((e,i)=>{
+  if(!["started","adjusted","restored"].includes(e.type)||!Number.isInteger(e.verified)||!Number.isInteger(e.baseline))return [];
+  const active=d.phase==="active"&&d.armed===true&&!d.restorePending&&d.verified===e.verified&&d.baseline===e.baseline&&Date.parse(d.startedAt)<=e.t;
+  const checkedAt=Math.min(now,Date.parse(d.updatedAt));
+  // The controller reads the register before saving an active heartbeat.
+  const end=e.type==="restored"?e.t:events[i+1]?.t??(active&&checkedAt>e.t?checkedAt:e.t);
+  return [{from:e.t,to:end,step:e.verified-e.baseline,type:e.type}];
+ });
+}
+function climateStepAt(history,t){
+ const r=history.findLast(r=>r.from<=t);
+ return r&&(t===r.from||t<r.to)?r.step:null;
+}
+let climateRoom="";
+function climateHistoryChart(){
+ const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
+ const quarter=15*60000,samples=(hist.samples||[]).filter(r=>r.t%quarter===0&&r.t>=now-24*3600000&&r.t<=now);
+ if(!samples.length)return '<p class="note">Temperaturhistorik för de senaste 24 timmarna saknas.</p>';
+ const byTime=new Map(samples.map(r=>[r.t,r])),first=Math.min(...byTime.keys()),last=Math.max(...byTime.keys());
+ const rows=Array.from({length:1+(last-first)/quarter},(_,i)=>{
+  const t=first+i*quarter,r=byTime.get(t);
+  return {key:new Date(t).toISOString(),label:hpoClock.format(t),actual:climateRoom?r?.v?.[climateRoom]:r?.actual,target:r?.target,comfort:r?.comfort,step:climateStepAt(history,t)};
+ });
+ const intervals=history.filter(r=>r.to>=first&&r.from<=last);
+ const series=[hpoSeries(rows,"actual",climateRoom?"Temperatur i "+climateRoomName(climateRoom):"Viktad temperatur inne","°C","#4388d4")];
+ if(!climateRoom)series.push(hpoSeries(rows,"target","Måltemperatur","°C","#269b68"),hpoSeries(rows,"comfort","Nedre temperaturgräns","°C","#dc5757"));
+ if(intervals.length)series.push(hpoSeries(rows,"step","Verkligt steg från grundvärdet","steg","#9064c6",{axis:"right",intervals}));
+ const latest=history.findLast(r=>r.from>=now-24*3600000&&(r.type==="adjusted"||r.type==="restored"));
+ const changed=latest?'<p class="note"><b>Senaste verifierade ändring</b> '+esc(climateStamp(latest.from))+' · '+climateStep(latest.step)+' steg från grundvärdet.</p>':"";
+ const note=intervals.length?"Lila visar kurvstegen som Homey har verifierat. Luckor visas där det saknas underlag.":"Kurvsteg saknas i loggen för den tid då temperaturerna mättes.";
+ const plotted=series.filter(s=>s.intervals?.length||s.vals.some(Number.isFinite));
+ const roomNote=climateRoom&&!rows.some(r=>Number.isFinite(r.actual))?'<p class="note">Mätvärden saknas för '+esc(climateRoomName(climateRoom))+' under den här tiden.</p>':"";
+ return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+changed+'<p class="note">'+note+'</p>';
+}
+function climateBind(root){
+ const room=root.querySelector("[data-climate-room]");
+ if(room)room.onchange=()=>{
+  climateRoom=room.value;
+  root.querySelector("[data-climate-history]").innerHTML=climateHistoryChart();
+ };
+}
 function climateDriveStatus(d){
  if(d.phase==="restore_pending")return "Återställning väntar";
  if(d.phase==="restoring")return "Återställer";
@@ -5150,21 +5244,20 @@ function climateDraft(){
  }catch(e){if(err)err.textContent=e.message;}
 }
 function climateTopStatus(){
- const h=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=h.latest||{},a=hpoRead(CLIMATE_COMMAND_ID),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),age=Date.now()-Date.parse(q.at),fresh=h.version===2&&age>=-60000&&age<2100000,ma=Date.now()-Date.parse(m.at),mf=m.status==="ok"&&ma>=-60000&&ma<720000;
- const step=v=>Number.isFinite(v)?(v>0?"+":"")+v:"–",status=climateDriveStatus(a);
- return '<button type="button" class="btn sm" data-climate-control="1" style="white-space:nowrap;flex-shrink:0" title="Klimatdata och historik">Klimat <b>'+esc(status)+'</b> · NIBE '+step(mf?m.actual:null)+' · Sim '+step(fresh?q.correction:null)+'</button>';
+ const status=climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID)),actual=climateReading(hpoRead(CLIMATE_MONITOR_ID));
+ return '<button type="button" class="btn sm" data-climate-control="1" style="white-space:nowrap;flex-shrink:0" title="Klimatdata och historik">Klimat <b>'+esc(status)+'</b> · NIBE '+climateStep(actual)+'</button>';
 }
 function climateExport(){
- const hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
+ const hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID)),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
  const keys=["allrum","kok","sov2","sov3","hall","sovrum","matplats"];
- const data=[["Tid ISO","Tid Sverige","Viktad temperatur","Önskad temperatur","Komfortgräns","Avvikelse","Datatäckning %","Önskat steg","Simulerat steg","Orsak","Saknade rum",...keys.map(k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k)],...rows.map(r=>[new Date(r.t).toISOString(),energyLocalTime.format(r.t),num(r.actual),num(r.target),num(r.comfort),num(r.deviation),num(r.coverage),num(r.desired),num(r.correction),r.reason,(r.missing||[]).join(", "),...keys.map(k=>num(r.v?.[k]))])];
+ const data=[["Tid ISO","Tid Sverige","Viktad temperatur","Önskad temperatur","Komfortgräns","Avvikelse","Datatäckning %","Önskat steg","Simulerat steg","Orsak","Saknade rum",...keys.map(climateRoomName),"Verkligt steg från grundvärdet"],...rows.map(r=>[new Date(r.t).toISOString(),energyLocalTime.format(r.t),num(r.actual),num(r.target),num(r.comfort),num(r.deviation),num(r.coverage),num(r.desired),num(r.correction),r.reason,(r.missing||[]).join(", "),...keys.map(k=>num(r.v?.[k])),num(climateStepAt(history,r.t))])];
  downloadClimateCsv("\ufeff"+data.map(r=>r.map(csv).join(";")).join("\r\n"),"klimat-dekarson-235-"+todayStr()+".csv");
 }
 function climateActuatorHtml(){
- const d=hpoRead(CLIMATE_COMMAND_ID),m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),age=Date.now()-Date.parse(m.at),fresh=m.status==="ok"&&Number.isInteger(m.actual)&&Number.isFinite(age)&&age>=-60000&&age<12*60000;
- const n=v=>Number.isInteger(v)?(v>0?"+":"")+v:"–";
+ const d=hpoRead(CLIMATE_COMMAND_ID),actual=climateReading(hpoRead(CLIMATE_MONITOR_ID)),n=climateStep;
  const phase=climateDriveStatus(d);
- return '<div class="card" style="margin-top:12px"><h3>Verklig styrkedja · driftsättning</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Styrflow för begränsad testdrift")+tile("Grundkurva",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",fresh?n(m.actual):"–","steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><h4>Styrhändelser</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt</th><th>Verifierat</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(e.at||"")+'</td><td>'+esc(e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
+ const names={started:"Styrningen startade",adjusted:"NIBE ändrade kurvsteg",restore:"Återställning påbörjad",restored:"Grundvärdet återställt",blocked:"Start spärrad",error:"Fel vid styrning"};
+ return '<div class="card" style="margin-top:12px"><h3>Styrlogg för värmepumpen</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Styrflow för begränsad testdrift")+tile("Grundvärde",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",n(actual),"steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><h4>Ändringar som Homey har registrerat</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt värde</th><th>Avläst värde</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(climateStamp(Date.parse(e.at)))+'</td><td>'+esc(names[e.type]||e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
 }
 function climateTrialHtml(){
  const c=hpoRead(CLIMATE_CONFIG_ID),v=hpoRead("5eef9987-1d27-40f1-af26-7d83cd4a68f0"),p=c.activeTrial||{},age=Date.now()-Date.parse(v.checkedAt),fresh=Number.isFinite(age)&&age>=-60000&&age<12*60000;
@@ -5177,24 +5270,41 @@ function climateSafetyHtml(){
  return '<div class="card" style="margin-top:12px"><h3>Säkerhetskontroll före aktiv styrning</h3><div class="note">'+esc(fresh?v.reason||"Status saknas":"Säkerhetskontroll saknas eller är inaktuell")+'</div><div class="hp-table-scroll"><table><thead><tr><th>Kontroll</th><th>Status</th></tr></thead><tbody>'+Object.entries(labels).map(([k,label])=>'<tr><td>'+esc(label)+'</td><td>'+(fresh?(v.checks?.[k]===true?"OK":v.checks?.[k]===false?"Spärr":"Okänd"):"–")+'</td></tr>').join("")+'</tbody></table></div><div class="note">Senaste kontroll: '+esc(v.checkedAt||"saknas")+' · Endast läsning. Ingen automatisk skrivning.</div></div>';
 }
 function climateModbusHtml(){
- const m=hpoRead("8132a6d5-baa2-4e66-816f-ad3880f47810"),age=Date.now()-Date.parse(m.at),fresh=m.status==="ok"&&Number.isInteger(m.actual)&&Number.isFinite(age)&&age>=-60000&&age<12*60000;
- return '<div class="card" style="margin-top:12px"><h3>Verklig NIBE-kurvförskjutning · Modbus</h3><div class="rowN" style="--c:3">'+tile("Avläst kurvförskjutning",fresh?esc(String(m.actual)):"–","steg","Register 30")+tile("Kommunikation",fresh?"OK":"Ej verifierad","",esc(m.error||"Läsning var femte minut"))+tile("Styrning",esc(climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID))),"","Homey")+'</div><div class="note">Senaste lyckade avläsning: '+esc(m.lastGoodAt||"saknas")+' · Senast kända värde: '+esc(String(m.lastGood??"–"))+'</div></div>';
+ const m=hpoRead(CLIMATE_MONITOR_ID),actual=climateReading(m);
+ return '<div class="card" style="margin-top:12px"><h3>Avläsning av NIBE via Modbus</h3><div class="rowN" style="--c:3">'+tile("Avläst kurvförskjutning",climateStep(actual),"steg","Register 30")+tile("Kommunikation",actual!==null?"OK":"Ej verifierad","",esc(m.error||"Läsning var femte minut"))+tile("Styrning",esc(climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID))),"","Homey")+'</div><div class="note">Senaste lyckade avläsning '+esc(climateStamp(Date.parse(m.lastGoodAt)))+' · Senast kända värde '+climateStep(m.lastGood)+'</div></div>';
 }
 function climateControlHtml(){
- const c=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),hist=hpoRead("64075419-35b8-467b-b0dc-c6605a419efb"),q=hist.latest||{},p=c.regulation||{},fresh=hist.version===2&&Number.isFinite(Date.parse(q.at))&&Date.now()-Date.parse(q.at)<35*60000&&Date.now()-Date.parse(q.at)>=-60000;
- const n=v=>Number.isFinite(v)?fmt(v,2):"–",step=v=>Number.isFinite(v)?(v>0?"+":"")+v:"–",name=k=>HPO_ROOMS.find(r=>r[0]===k)?.[1]||k;
- let h='<section class="grp"><h3>Klimatstyrning – kontrollpanel</h3><div class="card"><strong>PARALLELL SIMULERING · Utförda kommandon visas separat</strong><div class="note">Homeys regleringsmotor är datakällan. Senaste beräkning: '+esc(q.at||"saknas")+'</div>';
- if(!fresh)h+='<div class="warn">Aktuell beräkning från regleringsmotor 2 saknas eller är inaktuell. Inga simulerade steg presenteras som aktuella.</div>';
- h+='<div class="rowN" style="--c:3">'+tile("Viktad temperatur",n(fresh?q.actual:null),"°C","Tillgängliga givare")+tile("Önskad temperatur",n(fresh?q.target:null),"°C","Samma viktbas")+tile("Komfortgräns",n(fresh?q.comfort:null),"°C","Viktad minimitemperatur")+tile("Önskat steg",step(fresh?q.desired:null),"","Temperaturvillkor")+tile("Simulerat steg",step(fresh?q.correction:null),"","Inte NIBEs faktiska kurva")+tile("Datatäckning",n(q.coverage),"%",esc((q.missing||[]).map(name).join(", ")||"Inga rapporterade bortfall"))+'</div><div class="note">'+esc(fresh?q.reason||"": "Inväntar verifierat underlag")+'</div></div>';
- h+='<div class="card" style="margin-top:12px"><h3>Regleringsvillkor och väntetider</h3><div class="hp-table-scroll"><table><thead><tr><th>Steg</th><th>Avvikelse °C</th><th>Gräns °C</th><th>Varaktighet</th><th>Uppfyllt</th><th>Återstår</th></tr></thead><tbody>';
+ const c=hpoRead(CLIMATE_CONFIG_ID),d=hpoRead(CLIMATE_COMMAND_ID),m=hpoRead(CLIMATE_MONITOR_ID),hist=hpoRead(CLIMATE_HISTORY_ID);
+ const q=hist.latest||{},p=c.regulation||{},trial=c.activeTrial||{},age=Date.now()-Date.parse(q.at),fresh=hist.version===2&&age>=-60000&&age<35*60000;
+ const actual=climateReading(m),status=climateDriveStatus(d),baseline=Number.isInteger(d.baseline)?d.baseline:null;
+ const liveStep=actual!==null&&baseline!==null&&d.armed===true?actual-baseline:null;
+ const trials=trial.enabled===true&&Number.isInteger(trial.maxDown)&&Number.isInteger(trial.maxUp)?"Testgränser "+climateStep(-trial.maxDown)+" till "+climateStep(trial.maxUp)+" steg":"Homey";
+ const n=v=>Number.isFinite(v)?fmt(v,2):"–",step=climateStep,name=climateRoomName;
+ const delta=fresh&&Number.isFinite(q.actual)&&Number.isFinite(q.target)?q.actual-q.target:null;
+ const missing=(q.missing||[]).map(name).join(", ");
+ const roomEntries=Object.entries(c.rooms||{});
+ if(!roomEntries.some(([k])=>k===climateRoom))climateRoom="";
+ let h='<section class="grp"><h3>Värmepumpens verkliga inställning</h3><div class="card"><div class="rowN" style="--c:3">'+
+   tile("Kurvförskjutning i NIBE",step(actual),"steg",actual!==null?"Avläst "+esc(climateStamp(Date.parse(m.at))):"Aktuell avläsning saknas")+
+   tile("Ändring från grundvärdet",step(liveStep),"steg",baseline!==null?"Grundvärde vid start "+step(baseline)+" steg":"Grundvärde visas under styrning")+
+   tile("Temperaturstyrning",esc(status),"",trials)+'</div><div class="rowN" style="--c:3;margin-top:12px">'+
+   tile("Viktad temperatur inne",n(fresh?q.actual:null),"°C","Rum med mätvärden vägs samman")+
+   tile("Måltemperatur",n(fresh?q.target:null),"°C","För samma rum")+
+   tile("Skillnad mot målet",n(delta===null?null:Math.abs(delta)),"°C",delta===null?"Mätvärden saknas":delta>0?"Varmare än målet":delta<0?"Kallare än målet":"Samma som målet")+'</div>';
+ const measured=fresh?"Beräknat "+climateStamp(Date.parse(q.at))+". "+(Number.isFinite(q.coverage)?"Rummen med mätvärden står för "+fmt(q.coverage,0)+" % av den totala vikten. ":"")+(missing?"Mätvärde saknas från "+missing+".":""):"Aktuella rumsvärden saknas.";
+ h+='<p class="note">'+esc(measured)+'</p></div></section>';
+ h+='<section class="grp"><h3>Temperatur och verkligt kurvsteg</h3><div class="card"><div class="bar"><label>Temperatur att följa <select data-climate-room><option value="">Viktad temperatur inne</option>'+roomEntries.map(([k])=>'<option value="'+esc(k)+'"'+(k===climateRoom?' selected':'')+'>'+esc(name(k))+'</option>').join("")+'</select></label><span class="note" style="margin:0">Senaste 24 timmarna</span></div><div data-climate-history>'+climateHistoryChart()+'</div><div class="bar"><button class="btn sm" type="button" data-climate-csv="1">Exportera mätvärden till Excel (CSV)</button></div></div></section>';
+ h+='<section class="grp"><h3>Temperaturen i varje rum</h3><div class="card hp-table-scroll"><table><thead><tr><th>Rum</th><th>Uppmätt °C</th><th>Mål °C</th><th>Nedre gräns °C</th><th>Trend °C/timme</th><th>Beräknad temperatur °C</th></tr></thead><tbody>'+roomEntries.map(([k,r])=>{const reading=fresh?q.details?.find(x=>x.room===k):null;return '<tr><th scope="row">'+esc(name(k))+'</th><td>'+n(reading?.temp)+'</td><td>'+n(r.target)+'</td><td>'+n(r.min)+'</td><td>'+n(reading?.trend)+'</td><td>'+n(reading?.forecast)+'</td></tr>';}).join("")+'</tbody></table>'+(Number.isFinite(p.forecastMinutes)?'<p class="note">Beräknad temperatur om '+fmt(p.forecastMinutes,0)+' minuter utifrån hur temperaturen utvecklas. Den nedre gränsen hjälper Homey att skydda de svalaste rummen.</p>':"")+'</div></section>';
+ const capped=fresh&&missing&&Number.isInteger(q.capDown)&&q.desired< -q.capDown&&q.correction===-q.capDown;
+ const reason=capped?"När mätvärde saknas från "+missing+" stannar simuleringen vid "+step(q.correction)+" steg.":fresh?q.reason||"":"Aktuell beräkning saknas.";
+ h+='<details class="hpo-more card grp"><summary>Så räknar simuleringen</summary><p class="note">Simuleringen ger Homey underlag för styrningen. Vid testdrift gäller även gränserna för den verkliga kurvan.</p><div class="rowN" style="--c:2">'+tile("Modellens förslag",step(fresh?q.desired:null),"steg","Utifrån skillnaden mot måltemperaturen")+tile("Simulerat steg",step(fresh?q.correction:null),"steg","Efter väntetider och rummens temperaturgränser")+'</div><p class="note">'+esc(reason)+'</p>';
+ h+='<h3>Temperaturgränser och väntetider</h3><div class="hp-table-scroll"><table><thead><tr><th>Steg</th><th>Skillnad mot målet °C</th><th>Temperaturgräns °C</th><th>Tid som krävs</th><th>Tid vid gränsen</th><th>Återstår</th></tr></thead><tbody>';
  const rules=[...(p.downThresholds||[]).map((d,i)=>({step:-i-1,delta:d,min:p.downMinutes?.[i]})),...(p.upThresholds||[]).map((d,i)=>({step:i+1,delta:-d,min:p.upMinutes?.[i]}))];
  for(const r of rules){const t=fresh?q.timers?.find(x=>x.step===r.step):null;h+='<tr><td>'+step(r.step)+'</td><td>'+n(r.delta)+'</td><td>'+n(fresh&&Number.isFinite(q.target)?q.target+r.delta:null)+'</td><td>'+n(r.min)+' min</td><td>'+(t?(t.met?n(t.elapsed)+' min':"Nej"):"–")+'</td><td>'+(t?.met?n(t.remaining)+' min':"–")+'</td></tr>';}
- h+='</tbody></table></div><div class="note">Normal återgång: negativa steg '+n(p.returnNegativeMinutes)+' min/steg, positiva steg '+n(p.returnPositiveMinutes)+' min/steg. Komfortspärr '+n(p.recoveryMinutes)+' min. Inställningar lästa från Homey.</div></div>';
- h+='<div class="card" style="margin-top:12px"><h3>Individuellt komfortskydd</h3><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Aktuell</th><th>Mål</th><th>Min</th><th>Marginal</th><th>Trend °C/h</th><th>Prognos</th></tr></thead><tbody>'+Object.entries(c.rooms||{}).map(([k,r])=>{const d=fresh?q.details?.find(x=>x.room===k):null;return '<tr><td>'+esc(name(k))+'</td><td>'+n(d?.temp)+'</td><td>'+n(r.target)+'</td><td>'+n(r.min)+'</td><td>'+n(d?.margin)+'</td><td>'+n(d?.trend)+'</td><td>'+n(d?.forecast)+'</td></tr>';}).join("")+'</tbody></table></div></div>';
- const rows=(hist.samples||[]).filter(r=>Number.isFinite(r.actual)&&Number.isFinite(r.t)).slice(-96).map(r=>({...r,key:new Date(r.t).toISOString(),label:energyLocalTime.format(r.t).slice(-5)}));
- const series=[hpoSeries(rows,"actual","Viktad temperatur","°C","#4388d4"),hpoSeries(rows,"target","Önskad temperatur","°C","#269b68"),hpoSeries(rows,"comfort","Komfortgräns","°C","#dc5757"),hpoSeries(rows,"correction","Simulerat steg","steg","#9064c6",{axis:"right"})];
- h+='<div class="card" style="margin-top:12px"><h3>Historik – senaste 24 timmar</h3>'+ksLegend(series)+hpoChart(rows,series,{leftTemp:true})+'<div class="note">Endast nya regleringsmotorns sparade temperaturvärden. Kurvstegen är simulerade, inte utförda.</div></div>';
- h+='<div class="card" style="margin-top:12px"><div class="bar"><h3>Beslutslogg</h3><button class="btn" type="button" data-climate-csv="1">Exportera CSV (Excel)</button></div><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Avvikelse</th><th>Önskat</th><th>Simulerat</th><th>Orsak</th></tr></thead><tbody>'+rows.slice().reverse().map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></div></section>';return h+climateModbusHtml()+climateSafetyHtml()+climateTrialHtml()+climateActuatorHtml();
+ h+='</tbody></table></div><p class="note">När temperaturen närmar sig målet återgår negativa steg efter '+fmt(p.returnNegativeMinutes,0)+' min per steg och positiva steg efter '+fmt(p.returnPositiveMinutes,0)+' min per steg. Paus efter att ett rum blivit för kallt '+fmt(p.recoveryMinutes,0)+' min.</p>';
+ const rows=(hist.samples||[]).filter(r=>Number.isFinite(r.actual)&&Number.isFinite(r.t)).slice(-96).reverse();
+ h+='<h3>Tidigare beräkningar</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Skillnad mot målet °C</th><th>Modellens förslag</th><th>Simulerat steg</th><th>Orsak</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></details>';
+ return h+'<details class="hpo-more card grp"><summary>Styrlogg och säkerhetskontroller</summary>'+climateActuatorHtml()+climateTrialHtml()+climateSafetyHtml()+climateModbusHtml()+'</details>';
 }
 
 let ksDriftMode="analysis";
@@ -5207,7 +5317,7 @@ async function renderDriftOptimization(){
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
  const analysis=await (mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- el.innerHTML=heading+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else hpoBind(el);
+ el.innerHTML=heading+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else hpoBind(el);
 }
 
 async function renderHeatPump(){
