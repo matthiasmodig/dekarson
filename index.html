@@ -3487,7 +3487,7 @@ async function climateDailyContext(R,prop,T=null,house=null){
     if(results[3].status==="fulfilled"&&!house)totals=results[3].value||{};
   }
   const today=todayStr(), rows={};
-  const end=R.pe&&R.pe>R.e?R.pe:R.e;
+  const end=[R.pe,R.e,"2026-12-10"].filter(Boolean).sort().at(-1);
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
     const total=D[d]?.tibber?.kwh??totals[d],validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
     if(d<ENERGY_HISTORY_START){
@@ -3521,12 +3521,13 @@ function climateDailyCompare(ctx,R,base){
 }
 function climateReference(ctx,R,base){
  const refStart="2026-11-11",refEnd="2026-12-10";
- const ref=Object.entries(ctx.rows).filter(([d,r])=>d>=refStart&&d<=refEnd&&!r.legacy&&Number.isFinite(r.e)&&Number.isFinite(r.out)&&r.m>0);
- const actual=Object.entries(ctx.rows).filter(([d,r])=>d>=R.s&&d<=R.e&&!r.legacy&&Number.isFinite(r.e)&&Number.isFinite(r.out)&&r.m>0);
+ const valid=r=>!r.legacy&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.out)&&r.m>0;
+ const ref=Object.entries(ctx.rows).filter(([d,r])=>d>=refStart&&d<=refEnd&&valid(r)).sort(([a],[b])=>a.localeCompare(b));
+ const actual=Object.entries(ctx.rows).filter(([d,r])=>d>=R.s&&d<=R.e&&valid(r));
  const summarize=a=>a.reduce((v,[,r])=>({e:v.e+r.e,g:v.g+Math.max(0,base-r.out)*r.m/1440}),{e:0,g:0});
- const b=summarize(ref),a=summarize(actual),rate=ref.length===30&&b.g>0?b.e/b.g:null;
+ const b=summarize(ref),a=summarize(actual),rate=ref.length>=5&&b.g>0?b.e/b.g:null;
  const expected=rate!==null&&actual.length&&a.g>0?rate*a.g:null;
- return {actualRate:a.g>0?a.e/a.g:null,count:ref.length,actualCount:actual.length,rate,expected,saved:expected===null?null:expected-a.e,pct:expected>0?100*(expected-a.e)/expected:null};
+ return {actualRate:a.g>0?a.e/a.g:null,count:ref.length,actualCount:actual.length,rate,expected,saved:expected===null?null:expected-a.e,pct:expected>0?100*(expected-a.e)/expected:null,provisional:ref.length<30,first:ref[0]?.[0],last:ref.at(-1)?.[0],overlap:actual.some(([d])=>d>=refStart&&d<=refEnd)};
 }
 function climateSavingsSeries(ctx,R,base,rate){
  const labels=[],actual=[],expected=[],cumulative=[];let balance=0;
@@ -3540,10 +3541,10 @@ function climateSavingsSeries(ctx,R,base,rate){
  return {labels,actual,expected,cumulative};
 }
 function climateSavingsCharts(ctx,R,base,ref){
- if(!Number.isFinite(ref.rate))return '<div class="note">Besparingsdiagram inväntar fullständig jämförbar referensperiod.</div>';
+ if(!Number.isFinite(ref.rate))return '<div class="note">Besparingsdiagram kräver minst fem jämförbara referensdygn.</div>';
  const q=climateSavingsSeries(ctx,R,base,ref.rate);
  if(!q.actual.some(Number.isFinite))return '<div class="note">Inga jämförbara avslutade dygn i vald period.</div>';
- return '<section class="grp"><h3>Faktisk och förväntad värmeenergi</h3><div class="card">'+multiLine([{name:"Faktisk",color:"#4388d4",unit:"kWh",vals:q.actual},{name:"Förväntad",color:"#9299a3",unit:"kWh",vals:q.expected}],q.labels)+'<div class="note">Förväntad energi beräknas med fast referens och dygnets graddagar.</div></div><h3>Ackumulerad energibesparing</h3><div class="card">'+multiLine([{name:"Ackumulerad besparing",color:"#269b68",unit:"kWh",vals:q.cumulative}],q.labels)+'<div class="note">Positivt = mindre energi än referens. Negativt = mer energi. Luckor räknas inte som noll; summan omfattar endast analyserade dygn.</div></div></section>';
+ return '<section class="grp"><h3>Faktisk och förväntad värmeenergi</h3><div class="card">'+multiLine([{name:"Faktisk",color:"#4388d4",unit:"kWh",vals:q.actual},{name:"Förväntad",color:"#9299a3",unit:"kWh",vals:q.expected}],q.labels)+'<div class="note">Förväntad energi beräknas med referensens tillgängliga jämförbara dygn och dygnets graddagar.</div></div><h3>Ackumulerad energibesparing</h3><div class="card">'+multiLine([{name:"Ackumulerad besparing",color:"#269b68",unit:"kWh",vals:q.cumulative}],q.labels)+'<div class="note">Positivt = mindre energi än referens. Negativt = mer energi. Luckor räknas inte som noll; summan omfattar endast analyserade dygn.</div></div></section>';
 }
 function climateEnergyScore(value,best,normal,worst){
  if(![value,best,normal,worst].every(Number.isFinite)||!(best<normal&&normal<worst))return null;
@@ -3552,7 +3553,7 @@ function climateEnergyScore(value,best,normal,worst){
 function climateScoreHtml(ref){
  if(!Number.isFinite(ref.rate)||!Number.isFinite(ref.actualRate))return '<div class="note">Energipoäng inväntar jämförbart referensunderlag.</div>';
  const best=ref.rate*.7,worst=ref.rate*1.3,score=climateEnergyScore(ref.actualRate,best,ref.rate,worst);
- return '<div class="card"><h3>Energipoäng · experimentell modell</h3><div class="bar"><strong style="font-size:28px">'+fmt(score,0)+' / 100</strong><progress style="flex:1;min-width:100px;accent-color:var(--accent)" max="100" value="'+score+'"></progress></div><div class="note">100 poäng vid '+fmt(best,2)+' · 50 vid '+fmt(ref.rate,2)+' · 0 vid '+fmt(worst,2)+' kWh/GD. Provisoriska gränser ±30 % från fast referens. Poängen mäter energi, inte komfort eller total driftkvalitet.</div></div>';
+ return '<div class="card"><h3>Energipoäng · experimentell modell</h3><div class="bar"><strong style="font-size:28px">'+fmt(score,0)+' / 100</strong><progress style="flex:1;min-width:100px;accent-color:var(--accent)" max="100" value="'+score+'"></progress></div><div class="note">100 poäng vid '+fmt(best,2)+' · 50 vid '+fmt(ref.rate,2)+' · 0 vid '+fmt(worst,2)+' kWh/GD. Provisoriska gränser ±30 % från tillgänglig referens. Poängen mäter energi, inte komfort eller total driftkvalitet.</div></div>';
 }
 function climateDailyHtml(ctx,R,compact=false){
   const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
@@ -3561,7 +3562,7 @@ function climateDailyHtml(ctx,R,compact=false){
   const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   const ref=climateReference(ctx,R,base);
-  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot hela föregående perioden":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 dygn med jämförbar energidefinition")+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateScoreHtml(ref)+climateSavingsCharts(ctx,R,base,ref);
+  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot hela föregående perioden":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 jämförbara dygn · "+(ref.provisional?"Preliminär":"Fullständig")+(ref.first?" · "+ref.first+" – "+ref.last:""))+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+(ref.overlap?' Vald period överlappar referensen; utfallet är inte en oberoende utvärdering.':'')+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateScoreHtml(ref)+climateSavingsCharts(ctx,R,base,ref);
 }
 function heatingDegreeChart(R,b,ctx,energy,temp,labels){
  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
