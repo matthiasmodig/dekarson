@@ -996,15 +996,16 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
   return Number.isFinite(e)&&e>=0?(m==="kwh"?e:Number.isFinite(rate)?e*rate:null):null;
  };
  const step=key==="vp"?3600000:900000,cutoff=Math.floor(now/3600000)*3600000;
- const matched=comparisonSlots(R.s,R.ps,cutoff,step).flatMap(times=>{
+ const slots=comparisonSlots(R.s,R.ps,cutoff,step);
+ const matched=slots.flatMap(times=>{
   const values=times.map(t=>value(t,metric));
   return values.every(Number.isFinite)?[{times,values}]:[];
  });
- return {matched,minutes:matched.length*step/60000};
+ return {matched,minutes:matched.length*step/60000,expected:slots.length,missing:slots.length-matched.length};
 }
 function partialEnergy(T,R,metric,now=Date.now()){
- const {matched,minutes}=partialEnergyPairs(T,R,metric,now);
- return [0,1].map(side=>({v:matched.length?matched.reduce((a,r)=>a+r.values[side],0):null,n:matched.length?1:0,missing:0,minutes}));
+ const {matched,minutes,missing,expected}=partialEnergyPairs(T,R,metric,now);
+ return [0,1].map(side=>({v:matched.length?matched.reduce((a,r)=>a+r.values[side],0):null,n:matched.length?1:0,missing,minutes,expected}));
 }
 function periodValues(T,metric,R){
  if(!R.ps)return [sumRange(T,metric,R.s,R.e),null];
