@@ -1633,7 +1633,7 @@ function statusBar(overview=false){
     ${overview?"":chip("sockets",L.sockets.length?"on":"",`Uttag: ${L.sockets.length} på`)}
     ${overview?"":chip("locks",!L.locks.length?"":(unl?"bad":"ok"),L.locks.length?(unl?`Lås: ${unl} olåst`:"Lås: alla låsta"):"Lås: –")}
     ${overview?"":chip("alarms",al?"bad":"ok",`Larm/öppet: ${al}`)}
-    ${chip("motion",L.motion.length?"on":"",`Rörelse: ${L.motion.length}`)}
+    ${overview?"":chip("motion",L.motion.length?"on":"",`Rörelse: ${L.motion.length}`)}
     <span class="grow"></span>${climateSwitchBtn()} ${elNuBtn()} ${safeRestartBtn()}</div>${tempBar(overview)}
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px"><div class="note" style="margin:0">Klicka på en ruta för detaljer och för att ändra.</div>${devSearchHtml()}</div></div>`;
 }
@@ -2341,7 +2341,7 @@ async function renderOversikt(){
   if(state.prop==="236"){await render236();return;}
   const e=liveEnergy();
   await loadVars();
-  const sb=statusBar(true);let h=sb;
+  const sb=statusBar(true);let h="";
   if(state.prop==="235"){
     const tb=state.devices[cfg.ids.tibber];
     const kd=capVal(tb,"meter_kwh_this_day"),rd=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day"));
@@ -2356,7 +2356,7 @@ async function renderOversikt(){
     g1+=tileA('data-card="ovr"',"Övrigt",c.ov==null?"–":fmt(c.ov,0),"W","Traktor och entréplatta","compact");
     g1+=tileA('data-tpavg="1"',"Elpris just nu",pnow!=null?fmt(pnow,2):"–","kr/kWh","Aktuellt Tibberpris + påslag","compact");
     g1+=tileA('data-tpavg="1"',"Kommande 8 timmar",fmt(capVal(state.devices[cfg.ids.elpris],"meter_price_next_8h_avg"),2),"kr/kWh","Genomsnittligt elpris · Tibber + påslag","compact");
-    h+=catPowerHtml(g1)+grp("Energi idag",dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText("kr",rd)},{v:kd,un:"kWh",dec:1,sub:dayPaceText("kwh",kd)}),2)+await monthlyBillOverviewHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards();
+    h+=catPowerHtml(g1)+sb+grp("Energi idag",dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText("kr",rd)},{v:kd,un:"kWh",dec:1,sub:dayPaceText("kwh",kd)}),2)+await monthlyBillOverviewHtml()+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards();
     h+='<div id="overview-energy-score"></div>';
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
