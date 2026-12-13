@@ -1,7 +1,7 @@
 import {periods,sum,heatMetrics,cop,ratio,scoreLower,costBridge,priceIndex,pricePerformance,forecastLinear,weatherCostBridge,degreeDay,forecastWeather,flexibleCost} from './analytics.mjs';
 const $=id=>document.getElementById(id),fmt=(v,u='')=>Number.isFinite(v)?new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2}).format(v)+' '+u:'—';
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const tabs=['Översikt','Energi','Energianalys','Prisoptimering','Ekonomi','Värmepump','Klimat & komfort','Fastighetsjämförelse','Historik & datakvalitet'];
+const tabs=['Översikt','Energi','Energianalys','Prisoptimering','Ekonomi','Värmepump','Klimat & komfort','Historik & datakvalitet'];
 let tab=tabs[0],archive={},source='Inget arkiv inläst';
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 function rowsFor(property,start,end){const obj=archive[property]||{};return Object.entries(obj).filter(([d,r])=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=start&&d<=end&&d<=today()&&r&&typeof r==='object').sort(([a],[b])=>a.localeCompare(b)).map(([date,r])=>({...r,date,heat:property==='236'?(Number.isFinite(r.hp)&&r.hpMinutes===r.minutes?r.hp:null):r.heat,heatcost:property==='236'?r.categoryCost?.hp:r.categoryCost?.heat,house:property==='236'?null:r.house,ev:property==='236'?null:r.ev,other:property==='236'?null:r.other}));}
@@ -41,17 +41,6 @@ const h=panel(view,'Temperaturhistorik','Importerade observationer, utan interpo
 table(h,['Tid','Rum','Temperatur °C','Mål °C'],history.slice(-48).flatMap(r=>(Array.isArray(r.rooms)?r.rooms:[]).map(x=>[time(r),String(x.name??'—'),fmt(x.temperature),fmt(x.target)])));
 }
 else if(tab==='Värmepump'){const c=cop(rows);card(cards,'COP',fmt(c.cop),'Summa termisk / elektrisk energi.');card(cards,'Elektrisk energi',fmt(c.electric,'kWh'),'Matchade arkivdygn.');card(cards,'Termisk energi',fmt(c.thermal,'kWh'),'Matchade arkivdygn.');const a=panel(view,'Drifthistorik','Endast importerade mätvärden; saknade fält visas som —.');table(a,['Datum','El kWh','Värme kWh','COP','Drifttid h','Starter','Eltillsats kWh'],rows.map(r=>[r.date,fmt(r.nibeEnergy),fmt(r.nibeProduction),fmt(cop([r]).cop),fmt(r.compressorHours),fmt(r.compressorStarts),fmt(r.auxEnergy)]));bars(panel(view,'Elektrisk energi per dygn'),rows,'nibeEnergy','kWh');bars(panel(view,'Termisk energi per dygn'),rows,'nibeProduction','kWh');}
-else if(tab==='Fastighetsjämförelse'){
-const a=panel(view,'235 och 236','Samma kalenderperiod. Summor av tillgängliga arkivdygn; olika täckning kan göra totalsummor ojämförbara.');
-const datasets=['235','236'].map(id=>({id,rows:rowsFor(id,p.start,p.end)}));
-const common=datasets[0].rows.filter(r=>datasets[1].rows.some(x=>x.date===r.date&&x.minutes===1440&&r.minutes===1440)).map(r=>r.date);
-const metrics=r=>{const h=heatMetrics(r),c=cop(r);return [fmt(sum(r,'total')),fmt(sum(r,'heat')),fmt(sum(r,'cost')),fmt(ratio(sum(r,'cost'),sum(r,'total'))),fmt(h.matched.kwhGD),fmt(c.cop),r.length]};
-const headers=['Fastighet','Energi kWh','Värme kWh','Rörlig kostnad kr','kr/kWh','kWh/GD','COP','Arkivdygn'];
-table(a,headers,datasets.map(d=>[d.id,...metrics(d.rows)]));
-const matched=panel(view,'Jämförbara avslutade dygn',common.length+' gemensamma dygn med 1440 energiminuter. Normaliserade värden kräver dessutom matchade temperaturdata.');
-table(matched,headers,datasets.map(d=>[d.id,...metrics(d.rows.filter(r=>common.includes(r.date)))]));
-for(const d of datasets)bars(panel(view,'Dekarsön '+d.id+' · energi per dygn'),d.rows,'total','kWh');
-}
 else if(tab==='Historik & datakvalitet'){const a=panel(view,'Dygnsarkiv','Mättid och temperaturtäckning redovisas separat.');table(a,['Datum','Energi kWh','Mättid min','Temperatur min','Prissatt min'],rows.map(r=>[r.date,fmt(r.total),fmt(r.minutes),fmt(r.outMinutes),fmt(r.pricedMinutes)]));}
 else panel(view,'Under utveckling','Inga uppskattade mätvärden eller poäng visas. Denna analys kräver ytterligare verifierat underlag.');
 }
