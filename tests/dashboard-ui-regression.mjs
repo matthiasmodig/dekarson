@@ -10,7 +10,7 @@ run("Dashboard syntax",()=>{for(const m of html.matchAll(/<script(?:\s[^>]*)?>([
 run("Worker syntax",()=>new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")));
 const state={prop:"235",eaGroups:{"235":{1:false,2:false,3:false}},eaTemperature:true};
 const axisCode=cut("function chartTickDigits(","/* Driftoptimering:");
-const chart=new Function("state","fmt","esc","let BCID=0;\n"+axisCode+"\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc);
+const chart=new Function("state","fmt","esc",axisCode+"\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc);
 const data=[{label:"Dag 1",shortLabel:"1",total:40,categories:[20,10,5,5],out:-4,status:"Mätt"},{label:"Dag 2",shortLabel:"2",total:30,categories:null,oldOut:-3,status:"Äldre"}];
 const names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"],colors=["#e69a40","#4d8bd6","#269b68","#9299a3"];
 run("Heating only and no legacy category attribution",()=>{const h=chart(data,names,colors);assert(h.includes("Uppvärmning"));assert(!h.includes("Hushållsström"));assert(!h.includes("ELBIL"));assert(!h.includes("Enbart totalenergi"));assert(h.includes("Energi saknas för urvalet"));assert(h.includes("Utetemperatur"))});
@@ -75,7 +75,7 @@ run("Canonical completed days, no double-counted conservatory and no fabricated 
 });
 
 run("Shared numeric chart scales and exact bar geometry",()=>{
- const f=new Function("fmt","esc","let BCID=0;\n"+axisCode+"\n"+cut("function multiLine(","let BCID=0;")+"\n"+cut("function barChart(","function delta(")+"\n"+cut("function dualLine(","async function renderCompare(")+"\nreturn {signedChartScale,chartTick,chartY,barChart,multiLine,dualLine};")(fmt,esc);
+ const f=new Function("fmt","esc",axisCode+"\n"+cut("function multiLine(","let BCID=0;")+"\n"+cut("function barChart(","function delta(")+"\n"+cut("function dualLine(","async function renderCompare(")+"\nreturn {signedChartScale,chartTick,chartY,barChart,multiLine,dualLine};")(fmt,esc);
  for(const values of [[0],[1.2,3.8],[.001,.002],[-4,-1],[-3,7],[20.1,20.2],[12500,8000]])for(const zero of [true,false]){
   const sc=f.signedChartScale(values,zero);assert(sc.min<=Math.min(...values)+1e-9);assert(sc.max>=Math.max(...values)-1e-9);
   assert.equal(new Set(sc.ticks.map(v=>f.chartTick(v,sc.step))).size,sc.ticks.length);
