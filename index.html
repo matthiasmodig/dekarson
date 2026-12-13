@@ -2813,6 +2813,29 @@ function energyInsightsHtml(selected,prev,is235,dailyMode){
   return h;
 }
 
+function periodScoreHtml(selected,previous,is235,dailyMode,dailyClimate,R){
+  const score=(change,limit=20)=>Number.isFinite(change)?Math.max(0,Math.min(100,50-50*change/limit)):null;
+  const currentEnergy=selected.reduce((a,r)=>a+(Number.isFinite(r.e)?r.e:0),0),previousEnergy=previous.reduce((a,r)=>a+(Number.isFinite(r.e)?r.e:0),0);
+  const currentMinutes=selected.reduce((a,r)=>a+(Number.isFinite(r.m)?r.m:0),0),previousMinutes=previous.reduce((a,r)=>a+(Number.isFinite(r.m)?r.m:0),0);
+  const equalCoverage=currentMinutes>0&&previousMinutes>0&&Math.abs(currentMinutes-previousMinutes)/Math.max(currentMinutes,previousMinutes)<=.05;
+  const useChange=equalCoverage&&previousEnergy>0?100*(currentEnergy/previousEnergy-1):null;
+  const useScore=is235?null:score(useChange);
+  const climate=dailyClimate&&R?.ps?climateDailyCompare(dailyClimate,R,Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17):null;
+  const heatChange=is235&&climate?.pc?.ratio>0&&Number.isFinite(climate.change)?climate.change:null;
+  const heatScore=score(heatChange);
+  const priced=selected.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.m>0);
+  const p=observedPricePerformance(priced),priceScore=p&&Number.isFinite(p.average)&&p.average>0?Math.max(0,Math.min(100,50+50*p.saved/(p.total*p.average*.2))):null;
+  const components=[useScore,heatScore,priceScore].filter(Number.isFinite),overall=components.length?components.reduce((a,b)=>a+b,0)/components.length:null;
+  const grade=s=>!Number.isFinite(s)?"Saknar underlag":s>=60?"Gynnsamt":s<=40?"Mindre gynnsamt":"Nära jämförelsen";
+  const card=(title,s,description)=>'<div class="card"><b>'+title+'</b><div style="font-size:24px;font-weight:700;margin:5px 0">'+(Number.isFinite(s)?fmt(s,0)+' / 100':"–")+'</div><div>'+grade(s)+'</div><div class="note">'+description+'</div></div>';
+  const overallText=overall===null?'Jämförbara data saknas för ett periodbetyg.':(overall>=60?'Periodens mätbara utfall är gynnsammare än jämförelsen.':overall<=40?'Periodens mätbara utfall är mindre gynnsamt än jämförelsen.':'Periodens mätbara utfall ligger nära jämförelsen.')+' Betyget beskriver energi och prisutfall, inte komfort eller verifierad besparing.';
+  return '<section class="grp"><h3>Periodbetyg · energi och pris</h3><div class="card"><div class="hpo-period-summary"><h4>'+(Number.isFinite(overall)?fmt(overall,0)+' / 100 · '+grade(overall):'Underlag inväntas')+'</h4><div>'+overallText+'</div></div><div class="grid" style="margin-top:12px">'+
+    (is235?'<div class="card"><b>Total energimängd · kontext</b><div style="font-size:24px;font-weight:700;margin:5px 0">'+(Number.isFinite(useChange)?(useChange>0?'+':'')+fmt(useChange,1)+' %':"–")+'</div><div class="note">'+(Number.isFinite(useChange)?'Mot lika många mättimmar':'Kräver jämförbar mättid')+' · väder och varierande användning ingår, därför viktas totalen inte i betyget.</div></div>':card('Energimängd',useScore,Number.isFinite(useChange)?(useChange>0?'+':'')+fmt(useChange,1)+' % mot lika många mättimmar':'Kräver jämförbar mättid och föregående period'))+
+    (is235?card('Väderjusterad uppvärmning',heatScore,Number.isFinite(heatChange)?(heatChange>0?'+':'')+fmt(heatChange,1)+' % kWh/GD mot jämförelse':'Kräver matchade dygn med temperaturdata'):'')+
+    card('Prisplacering',priceScore,p?'Faktiskt '+fmt(p.paid,2)+' mot tidsvägt '+fmt(p.average,2)+' kr/kWh':'Kräver prissatta intervall')+
+    '</div><div class="note">Skalan: 50 = oförändrat mot jämförelsen (energi/värme) eller förbrukning jämnt fördelad över periodens priser. Lägre energianvändning ger högre energipoäng; prispoängen mäter endast när energin användes. De poängsatta delarna lika viktas i snittet. På 235 ingår total kWh bara som kontext; väderjusterad värme används i betyget. Prisjämförelsen är inte en verifierad besparing. Komfort följs separat i klimatkontrollen.</div></div></section>';
+}
+
 async function renderEnergyCheck(){
   const run=++energyDrawRun,R=calcRange(),prop=state.prop,is235=prop==="235",now=Date.now(),today=stockholmDay(new Date(now));
   const ids={"235":"d54eb778-ab2a-4087-88b4-c8a42ec8c57d","236":"7f433798-72cd-49e0-886d-bbc619644106"};
@@ -2982,6 +3005,7 @@ async function renderEnergyCheck(){
   const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
+  h+=periodScoreHtml(R.ps?compared:selected,prev,is235,dailyMode,dailyClimate,R);
   h+=dailyClimate?'<div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+(Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17)+'"> °C</label></div>'+climateDailyHtml(dailyClimate,R):energyInsightsHtml(R.ps?compared:selected,prev,is235,dailyMode);
   if(R.ps)h+=observedCostBridgeHtml(compared,prev);
   if(is235)h+=flexPolicyHtml();
@@ -3672,7 +3696,7 @@ function climateDailyHtml(ctx,R,compact=false){
   const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   const ref=climateReference(ctx,R,base);
-  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot jämförbar föregående period":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 jämförbara dygn · "+(ref.provisional?"Preliminär":"Fullständig")+(ref.first?" · "+ref.first+" – "+ref.last:""))+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+(ref.overlap?' Vald period överlappar referensen; utfallet är inte en oberoende utvärdering.':'')+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateScoreHtml(ref)+climateSavingsCharts(ctx,R,base,ref);
+  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot jämförbar föregående period":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 jämförbara dygn · "+(ref.provisional?"Preliminär":"Fullständig")+(ref.first?" · "+ref.first+" – "+ref.last:""))+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+(ref.overlap?' Vald period överlappar referensen; utfallet är inte en oberoende utvärdering.':'')+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateSavingsCharts(ctx,R,base,ref);
 }
 function heatingDegreeChart(R,b,ctx,energy,temp,labels){
  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
@@ -5669,7 +5693,7 @@ function climateRoomCoverageHtml(samples,now){
  const rooms=hpoRead(CLIMATE_CONFIG_ID).rooms,rows=climateRoomCoverage(samples,rooms,now),q=climateComfortScore(rows,rooms);
  if(!rows.length)return '<div class="note">Rumskonfiguration saknas.</div>';
  const count=(v,n)=>v===null?"–":v+" / "+n;
- return '<h3>Komfort per rum · senaste 24 timmarna</h3><div class="grid">'+tile("Nedre komfortgräns · poäng",fmt(q.score,1),"/ 100","Viktad andel mätningar över min · preliminär")+tile("Viktad datatäckning",fmt(q.coverage,1),"%","Minst 80 % krävs för poäng")+'</div><div class="note">'+(q.violations>0?'Komfortavvikelse registrerad i minst ett rum. Hög totalpoäng upphäver inte en enskild avvikelse.':'Inga registrerade underskridanden i viktade rum med mätdata.')+' Poängen avser nedre gräns, inte övertemperatur eller fullständig boendekomfort.</div><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Lägsta °C</th><th>Under mål</th><th>Vid/under min</th><th>Täckning</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateRoomName(r.key))+'</td><td>'+fmt(r.target,1)+'</td><td>'+fmt(r.min,1)+'</td><td>'+fmt(r.lowest,1)+'</td><td>'+count(r.belowTarget,r.count)+'</td><td style="color:var('+(r.belowMin>0?'--bad':'--ink')+')">'+count(r.belowMin,r.count)+'</td><td>'+fmt(r.coverage,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Antal kvartsmätningar, inte exakt tid under gränsen. Bedömning mot dagens inställningar, även om gränser ändrats under dygnet. Saknade mätningar räknas inte som god komfort. Tabellen ändrar ingen styrning.</div>';
+ return '<h3>Komfort per rum · senaste 24 timmarna</h3><div class="note">'+(q.violations>0?'Komfortavvikelse registrerad i minst ett rum. En hög samlad poäng upphäver inte en enskild avvikelse.':'Inga registrerade underskridanden i viktade rum med mätdata.')+' Poängen avser nedre gräns, inte övertemperatur eller fullständig boendekomfort.</div><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Lägsta °C</th><th>Under mål</th><th>Vid/under min</th><th>Täckning</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateRoomName(r.key))+'</td><td>'+fmt(r.target,1)+'</td><td>'+fmt(r.min,1)+'</td><td>'+fmt(r.lowest,1)+'</td><td>'+count(r.belowTarget,r.count)+'</td><td style="color:var('+(r.belowMin>0?'--bad':'--ink')+')">'+count(r.belowMin,r.count)+'</td><td>'+fmt(r.coverage,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Antal kvartsmätningar, inte exakt tid under gränsen. Bedömning mot dagens inställningar, även om gränser ändrats under dygnet. Saknade mätningar räknas inte som god komfort. Tabellen ändrar ingen styrning.</div>';
 }
 function climateHistoryChart(){
  const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
@@ -5759,6 +5783,26 @@ function climateModbusHtml(){
  const m=hpoRead(CLIMATE_MONITOR_ID),actual=climateReading(m);
  return '<div class="card" style="margin-top:12px"><h3>Avläsning av NIBE via Modbus</h3><div class="rowN" style="--c:3">'+tile("Avläst kurvförskjutning",climateStep(actual),"steg","Register 30")+tile("Kommunikation",actual!==null?"OK":"Ej verifierad","",esc(m.error||"Läsning var femte minut"))+tile("Styrning",esc(climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID))),"","Homey")+'</div><div class="note">Senaste lyckade avläsning '+esc(climateStamp(Date.parse(m.lastGoodAt)))+' · Senast kända värde '+climateStep(m.lastGood)+'</div></div>';
 }
+function climateReviewHtml(c,d,m,hist,q,fresh,actual,status){
+ const now=Date.now(),samples=(hist.samples||[]).filter(r=>r.t%900000===0&&r.t>=now-24*3600000&&r.t<=now);
+ const rooms=c.rooms||{},comfort=climateComfortScore(climateRoomCoverage(samples,rooms,now),rooms);
+ const safety=hpoRead("5eef9987-1d27-40f1-af26-7d83cd4a68f0"),safetyAge=now-Date.parse(safety.checkedAt);
+ const safetyFresh=Number.isFinite(safetyAge)&&safetyAge>=-60000&&safetyAge<12*60000;
+ const checks=safetyFresh?Object.values(safety.checks||{}):[],blocked=checks.includes(false);
+ const verified=climateVerifiedHistory(d,now).filter(r=>r.from>=now-24*3600000&&["adjusted","restored"].includes(r.type)).length;
+ let heading="Uppföljning pågår",message="Komfort och faktisk styrning bedöms var för sig. Inga ändringar av klimatregleringen föreslås automatiskt.";
+ if(!fresh||actual===null||!safetyFresh){heading="Kan inte helhetsbedömas";message="Minst en aktuell källa saknas: beräkning, avläst NIBE-register eller säkerhetskontroll. Avvakta en ändring tills mätkedjan är komplett.";}
+ else if(blocked){heading="Säkerhetskontroll kräver uppföljning";message=esc(safety.reason||"En eller flera säkerhetskontroller är inte godkända. Kontrollera styrkedjan innan regleringens resultat värderas.");}
+ else if(comfort.coverage===null||comfort.coverage<80){heading="Otillräcklig rumstäckning";message="Viktad datatäckning är under 80 %. Bedöm därför inte komfort eller ändra tider/kurva utifrån den här perioden.";}
+ else if(comfort.violations>0){heading="Komfortgräns har underskridits";message="Börja med berört rum, givardata och styrningens väntetid. Om avvikelsen kvarstår efter väntetiden följs timing och rums viktning upp före ändring av värmekurvan.";}
+ else if(status!=="På"){heading="Styrningen är inte aktiv";message="Komfortdata kan följas, men periodens regleringseffekt kan inte bedömas som aktiv styrning.";}
+ const note=Number.isFinite(q.correction)&&Number.isFinite(q.desired)&&q.correction!==q.desired?"Homeys förslag "+climateStep(q.desired)+" steg är ännu inte samma som simulerat utfall "+climateStep(q.correction)+"; kontrollera visad väntetid innan slutsats.":"Först när komfort, täckning och säkerhetsstatus är godkända granskas väntetider och verifierad temperaturrespons. Därefter kan ändrade reglerparametrar övervägas.";
+ return '<section class="grp"><h3>Klimatkontroll · löpande bedömning</h3><div class="card"><div class="hpo-period-summary"><h4>'+heading+'</h4><div>'+message+'</div></div><div class="grid" style="margin-top:12px">'+
+ tile("Komfort vid nedre gräns",fmt(comfort.score,0),"/ 100",comfort.score===null?"Poäng kräver minst 80 % viktad täckning":"Kvartsmätningar över rummens nedre gräns · 24 h")+
+ tile("Viktad datatäckning",fmt(comfort.coverage,0),"%","Minst 80 % för komfortpoäng")+
+ tile("Verifierade stegändringar",verified,"st","Senaste 24 h · återställning räknas separat")+
+ '</div><div class="note">'+note+' <b>Ingen automatisk styrning eller inställningsändring görs här.</b></div></div></section>';
+}
 function climateControlHtml(){
  const c=hpoRead(CLIMATE_CONFIG_ID),d=hpoRead(CLIMATE_COMMAND_ID),m=hpoRead(CLIMATE_MONITOR_ID),hist=hpoRead(CLIMATE_HISTORY_ID);
  const q=hist.latest||{},p=c.regulation||{},trial=c.activeTrial||{},age=Date.now()-Date.parse(q.at),fresh=hist.version===2&&age>=-60000&&age<35*60000;
@@ -5770,7 +5814,7 @@ function climateControlHtml(){
  const missing=(q.missing||[]).map(name).join(", ");
  const roomEntries=Object.entries(c.rooms||{});
  if(!roomEntries.some(([k])=>k===climateRoom))climateRoom="";
- let h='<section class="grp"><h3>Värmepumpens verkliga inställning</h3><div class="card"><div class="rowN" style="--c:3">'+
+ let h=climateReviewHtml(c,d,m,hist,q,fresh,actual,status)+'<section class="grp"><h3>Värmepumpens verkliga inställning</h3><div class="card"><div class="rowN" style="--c:3">'+
    tile("Kurvförskjutning i NIBE",step(actual),"steg",actual!==null?"Avläst "+esc(climateStamp(Date.parse(m.at))):"Aktuell avläsning saknas")+
    tile("Ändring från grundvärdet",step(liveStep),"steg",baseline!==null?"Grundvärde vid start "+step(baseline)+" steg":"Grundvärde visas under styrning")+
    tile("Temperaturstyrning",esc(status),"",trials)+'</div><div class="rowN" style="--c:3;margin-top:12px">'+
