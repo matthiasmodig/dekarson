@@ -372,7 +372,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
 @media(max-width:800px){.side{width:auto;padding:7px 9px}.side nav button{min-height:42px;padding:8px 10px}.top{padding:10px 12px}main{padding:16px 12px 64px}main .grid,main .rowN{gap:9px}main .grp{margin-bottom:22px}}
 @media(max-width:380px){main .grid{grid-template-columns:minmax(0,1fr)}main .rowN{gap:7px}main .card{padding:10px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
-.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}</style>
+.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}.ux-live .tile:first-child{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--card))}.ux-live .tile{min-height:112px}.side .ux-nav-group{padding:14px 10px 3px;margin:0;font-size:10px;letter-spacing:.08em}@media(max-width:800px){.side .ux-nav-group{display:none}.ux-live .tile{min-height:96px}}</style>
 </head>
 <body>
 <div id="gate" hidden><form id="gateForm" autocomplete="on"><h1>Dekarsön 235</h1><p>Logga in för att fortsätta</p>
@@ -384,9 +384,11 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
   <div class="brand">Dekarsön 235</div>
   <label class="mobile-nav">Meny <select id="mobileNav" aria-label="Meny"></select></label>
   <nav id="nav" aria-label="Huvudmeny">
+    <div class="grp ux-nav-group" aria-hidden="true">Hem och styrning</div>
     <button data-tab="oversikt" aria-selected="true">Översikt</button>
     <button data-tab="styr" aria-selected="false">Enheter</button>
     <button data-tab="plan" aria-selected="false">Planritning</button>
+    <div class="grp ux-nav-group" aria-hidden="true">Energi och analys</div>
     <button data-tab="energi" aria-selected="false">Energi</button>
     <button data-tab="energianalys" aria-selected="false">Energianalys</button>
     <button data-tab="varmepump" aria-selected="false">Värmepump</button>
@@ -395,6 +397,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
     <div class="sp"></div>
+    <div class="grp ux-nav-group" aria-hidden="true">Verktyg och system</div>
     <button data-tab="kalender" aria-selected="false">Kalender</button>
     <button data-tab="status" aria-selected="false">Status</button>
     <button data-tab="admin" aria-selected="false">Administration</button>
@@ -2511,12 +2514,12 @@ function dayPaceText(metric,observed){
 }
 function catPowerHtml(overviewRow=""){
   const c=catPower(),w=x=>x==null?"–":fmt(x,0),pc=x=>c.hus>0&&x!=null?fmt(x/c.hus*100,0)+" % av huset":"";
-  return grp("Effekt per kategori",
-    (overviewRow||tileA('data-card="tibber"',"Hela huset",w(c.hus),"W","Pulse · Homey","hero"))+
+  return (overviewRow?`<section class="grp ux-live"><h3>Just nu och idag</h3><div class="rowN" style="--c:4">${overviewRow}</div></section>`:"")+grp("Effekt per kategori",
+    (overviewRow?"":tileA('data-card="tibber"',"Hela huset",w(c.hus),"W","Pulse · Homey","hero"))+
     tileA('data-card="uppv"',"Uppvärmning",w(c.upp),"W",pc(c.upp))+
     tileA('data-card="hush"',"Hushållsström",w(c.rest),"W",c.flag?"Tillfällig mätobalans – inväntar samstämmiga värden":"Restpost · "+pc(c.rest))+
     tileA('data-card="elbil"',"ELBIL",w(c.elbil),"W","Tesla + ZOE · "+pc(c.elbil))+
-    tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor och entréplatta", "hero"),4,
+    tileA('data-card="ovr"',"Övrigt",w(c.ov),"W","Traktor och entréplatta"),4,
     `Kontroll: Hela huset − (Hushållsström + Uppvärmning + ELBIL + Övrigt) = ${c.diff==null?"–":fmt(c.diff,0)+" W"}. Saknad mätare visas som – och räknas inte som noll.`);
 }
 async function energyCheckChart(S,days,keys,names){
