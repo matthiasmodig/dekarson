@@ -372,7 +372,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
 @media(max-width:800px){.side{width:auto;padding:7px 9px}.side nav button{min-height:42px;padding:8px 10px}.top{padding:10px 12px}main{padding:16px 12px 64px}main .grid,main .rowN{gap:9px}main .grp{margin-bottom:22px}}
 @media(max-width:380px){main .grid{grid-template-columns:minmax(0,1fr)}main .rowN{gap:7px}main .card{padding:10px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
-</style>
+.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}</style>
 </head>
 <body>
 <div id="gate" hidden><form id="gateForm" autocomplete="on"><h1>Dekarsön 235</h1><p>Logga in för att fortsätta</p>
@@ -1099,7 +1099,7 @@ function chartY(v,scale,top,bottom,invert=false){return top+(bottom-top)*(invert
 function multiLine(ser,labels,opts={}){
   const secondary=ser.find(s=>s.axis==="right"),right=ser.filter(s=>s.axis==="right").flatMap(s=>s.vals).filter(Number.isFinite),dual=right.length>0;
   const rs=signedChartScale(right,false);
-  const rid='bcr'+(++BCID),W=1000,H=300,L=58,B=28,T=32,R=dual?64:8,n=labels.length;
+  const rid='bcr'+(++BCID),W=1000,H=360,L=58,B=28,T=32,R=dual?64:8,n=labels.length;
   const all=ser.filter(x=>!dual||x.axis!=="right").flatMap(x=>x.vals).filter(Number.isFinite);if((!all.length&&!dual)||!n)return `<div class="note">Ingen data för perioden.</div>`;
   const sc=signedChartScale(all),min=sc.min,max=sc.max;
   const bw=(W-L-R)/Math.max(1,n-1),y=v=>chartY(v,sc,T,H-B),x=i=>n===1?(L+W-R)/2:L+i*bw;let g="";
@@ -1107,16 +1107,16 @@ function multiLine(ser,labels,opts={}){
   if(!dual)g+=`<text x="${L}" y="14">${esc(ser[0].unit||"")}</text>`;
   if(dual){for(const v of rs.ticks){const yy=chartY(v,rs,T,H-B,true);g+=`<line x1="${W-R}" x2="${W-R+5}" y1="${yy}" y2="${yy}" stroke="${secondary.color}"/><text x="${W-R+7}" y="${yy+4}" style="fill:${secondary.color}" text-anchor="start">${chartTick(v,rs.step)}°</text>`;}g+=`<text x="${L}" y="14" text-anchor="start">${esc(ser[0].unit||ser[0].name)}</text><text x="${W-5}" y="14" text-anchor="end" style="fill:${secondary.color}">Ute °C ↓</text>`;}
   for(const s of ser){const sy=dual&&s.axis==="right"?v=>chartY(v,rs,T,H-B,true):y;const segs=[];let seg=[];s.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+sy(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
-    for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4" pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
+    for(const sg of segs)g+=sg.length>1?`<polyline points="${sg.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.8" vector-effect="non-scaling-stroke" pointer-events="none"/>`:`<circle cx="${sg[0].split(",")[0]}" cy="${sg[0].split(",")[1]}" r="3" fill="${s.color}"/>`;}
   const step=Math.max(1,Math.ceil(n/10));for(let i=0;i<n;i+=step)g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
   for(let i=0;i<n;i++){const txt=labels[i]+": "+ser.map(s=>s.name+" "+(Number.isFinite(s.vals[i])?fmt(s.vals[i],Math.abs(s.vals[i])<10?1:0)+" "+s.unit:"–")).join(" · ");
     g+=`<rect x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"/>`;}
-  return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}${dual?` (${s.axis==="right"?"höger, inverterad":"vänster"} · ${esc(s.unit||"")})`:""}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över diagrammet för att se värdena.</div>`;
+  return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}${dual?` (${s.axis==="right"?"höger, inverterad":"vänster"} · ${esc(s.unit||"")})`:""}</span>`).join("")}</div><div class="ux-chart-scroll"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg></div><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Tryck på diagrammet eller för muspekaren över en mätpunkt för att se värden.</div>`;
 }
 let BCID=0;
 function barChart(cur,prev,labels,unit,plabels){
   const rid='bcr'+(++BCID);
-  const W=1000,H=300,L=68,B=28,T=24,R=12;
+  const W=1000,H=360,L=68,B=28,T=24,R=12;
   const all=[...cur,...(prev||[])].filter(Number.isFinite);
   if(!all.length||!cur.length)return `<div class="note">Ingen data för perioden.</div>`;
   const sc=signedChartScale(all),n=cur.length,bw=(W-L-R)/n,iw=Math.max(1,bw*.72);
@@ -1129,10 +1129,10 @@ function barChart(cur,prev,labels,unit,plabels){
     g+=`<g class="hv" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent"/>${!Number.isFinite(v)?"":`<rect x="${x}" y="${Math.min(yy,y(0))}" width="${iw}" height="${Math.abs(y(0)-yy)}" rx="2" fill="${v<0?"var(--bad)":"var(--cur)"}"/>`}</g>`;});
   if(prev){const segs=[];let seg=[];
     prev.forEach((v,i)=>{if(Number.isFinite(v))seg.push((L+i*bw+bw/2)+","+y(v));else{if(seg.length)segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
-    for(const s of segs)g+=s.length>1?`<polyline points="${s.join(" ")}" fill="none" stroke="var(--prev)" stroke-width="2.4" stroke-dasharray="5 4" pointer-events="none"/>`:`<circle cx="${s[0].split(",")[0]}" cy="${s[0].split(",")[1]}" r="2.5" fill="var(--prev)"/>`;}
+    for(const s of segs)g+=s.length>1?`<polyline points="${s.join(" ")}" fill="none" stroke="var(--prev)" stroke-width="2.8" vector-effect="non-scaling-stroke" stroke-dasharray="5 4" pointer-events="none"/>`:`<circle cx="${s[0].split(",")[0]}" cy="${s[0].split(",")[1]}" r="2.5" fill="var(--prev)"/>`;}
   const step=Math.max(1,Math.ceil(n/10));
   for(let i=0;i<n;i+=step)g+=`<text x="${L+i*bw+bw/2}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Diagram">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över en stapel för att se värdet.</div>`;
+  return `<div class="ux-chart-scroll"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Diagram">${g}</svg></div><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Tryck på en stapel eller för muspekaren över den för att se värdet.</div>`;
 }
 function delta(cur,prev,suffix){
   if(cur==null||prev==null||prev===0)return "";
@@ -2649,7 +2649,7 @@ function energyAnalysisChart(periods,names,colors){
     {name:"Utetemperatur · äldre givare",color:"#9a67c7",values:periods.map(p=>p.oldOut)}
   ].filter(s=>state.eaTemperature!==false&&s.values.some(Number.isFinite));
   if(!temperatureSeries.length&&!periods.some(p=>Number.isFinite(p.total)))return '<div class="note">Ingen data för perioden.</div>';
-  const id="eaChart"+(++BCID),W=Math.max(720,periods.length*20+100),H=240,L=50,R=43,T=24,B=30;
+  const id="eaChart"+(++BCID),W=Math.max(720,periods.length*20+100),H=330,L=50,R=43,T=24,B=30;
   const step=(W-L-R)/periods.length,base=H-B,height=base-T;
   const es=signedChartScale(periods.map(p=>p.total));
   const temps=temperatureSeries.flatMap(s=>s.values.filter(Number.isFinite));
