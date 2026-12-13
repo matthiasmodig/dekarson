@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../worker/worker.js", import.meta.url), "utf8");
+const analytics = readFileSync(new URL("../analysis/analytics.mjs", import.meta.url), "utf8");
 const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
   .map((match) => match[1].trim())
   .filter(Boolean);
@@ -24,8 +25,8 @@ for (const feature of [
   "function costBridgeChart(",
   "function comparisonLabel(",
   "function comparableTotals(",
-  "function heatMetrics(",
 ]) assert.ok(html.includes(feature), `Missing dashboard feature: ${feature}`);
+assert.ok(analytics.includes("export function heatMetrics("), "Missing heat analysis module");
 
 await import("../analysis/analytics.test.mjs");
 console.log(`Dashboard structure and ${scripts.length} application script(s) passed.`);
