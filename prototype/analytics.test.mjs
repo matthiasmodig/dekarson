@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {degreeDay,heatMetrics,cop,costBridge,pricePerformance,priceIndex,scoreLower,combinedSavings,forecastLinear,periods} from './analytics.mjs';
+import {degreeDay,heatMetrics,cop,costBridge,pricePerformance,priceIndex,scoreLower,combinedSavings,forecastLinear,periods,flexibleCost,weatherCostBridge,forecastWeather} from './analytics.mjs';
 // Synthetic unit-test fixtures only; never presented as measured data.
 const day={heat:20,minutes:1440,outMinutes:1440,outSum:0,negativeMinutes:0,nibeEnergy:5,nibeProduction:20,nibeMinutes:1440};
 assert.equal(degreeDay(day),17);
@@ -26,4 +26,15 @@ assert.equal(forecastLinear(10,0,30),null);
 assert.equal(periods('2026-12-13','week').previousStart,'2026-11-30');
 assert.equal(periods('2026-12-13','today').previousEnd,'2026-12-12');
 assert.equal(periods('2024-03-01','month').previousEnd,'2024-02-29');
+const slots=[{id:'a',price:3,hours:1,allowed:true},{id:'b',price:1,hours:1,allowed:true},{id:'c',price:-1,hours:1,allowed:false}];
+assert.equal(flexibleCost({slots,energy:3,maxKW:2,verified:true}).cost,5);
+assert.equal(flexibleCost({slots,energy:5,maxKW:2,verified:true}),null);
+assert.equal(flexibleCost({slots,energy:3,maxKW:2}),null);
+assert.equal(flexibleCost({slots,energy:0,maxKW:2,verified:true}).cost,0);
+const w=weatherCostBridge({energy:100,cost:200,gd:50},{energy:90,cost:270,gd:60});
+assert.equal(w.weather,40);assert.equal(w.efficiency,-60);assert.equal(w.price,90);
+assert.equal(w.previous+w.weather+w.efficiency+w.price,w.current);
+assert.equal(weatherCostBridge({energy:100,cost:200,gd:0},{energy:90,cost:270,gd:60}),null);
+assert.equal(forecastWeather({actual:20,observedGD:10,remainingGD:15,reference:2}).total,50);
+assert.equal(forecastWeather({actual:20,observedGD:10,remainingGD:null,reference:2}),null);
 console.log('Analytics tests passed');
