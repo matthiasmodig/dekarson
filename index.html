@@ -3709,14 +3709,14 @@ async function monthlyHeatWeatherComparison(prop="235"){
      const rows=Object.entries(ctx.rows||{}).filter(([d,r])=>d>=start&&d<=end&&d<today&&!r.legacy&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.out)&&r.m>0&&Number.isFinite(r.kr)&&r.kr>=0);
      if(rows.length!==expected)return null;
      const gd=rows.reduce((n,[,r])=>n+Math.max(0,base-r.out)*r.m/1440,0),kr=rows.reduce((n,[,r])=>n+r.kr,0),energy=rows.reduce((n,[,r])=>n+r.e,0);
-     return gd>0?{krGd:kr/gd,krKwh:energy>0?kr/energy:null}:null;
+     return gd>0?{kr,energy,krGd:kr/gd,krKwh:energy>0?kr/energy:null}:null;
    };
    const currentCost=costSummary(monthStart,R.ce,days),previousCost=costSummary(previousStart,R.pe,days),
      expectedHeat=comparison.pp.ratio>0&&comparison.pc.degrees>0?comparison.pp.ratio*comparison.pc.degrees:null,
      savedHeat=Number.isFinite(expectedHeat)&&Number.isFinite(comparison.pc.energy)?expectedHeat-comparison.pc.energy:null,
      savedKr=savedHeat!=null&&Number.isFinite(currentCost?.krKwh)?savedHeat*currentCost.krKwh:null,
      heatScore=Number.isFinite(comparison.change)?Math.max(0,Math.min(100,50-50*comparison.change/20)):null;
-   const value={...comparison,rows:ctx.rows,base,days,fullDays,currentCostGd:currentCost?.krGd??null,previousCostGd:previousCost?.krGd??null,savedHeat,savedKr,heatScore,monthStart,previousStart};
+   const value={...comparison,rows:ctx.rows,base,days,fullDays,currentCostGd:currentCost?.krGd??null,previousCostGd:previousCost?.krGd??null,currentCostKr:currentCost?.kr??null,previousCostKr:previousCost?.kr??null,savedHeat,savedKr,heatScore,monthStart,previousStart};
    state.monthHeatWeatherCache={key,at:Date.now(),value};return value;
  })();
  state.monthHeatWeatherPending={key,promise};
