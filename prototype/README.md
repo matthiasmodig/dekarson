@@ -22,3 +22,6 @@ Bas: main 1cabe7c3df781d08347074c9cd326b8da822edf8. Befintlig dev har 96 egna co
 
 ## Etapp 2 – 01:30
 Ren beräkningsmodul analytics.mjs och syntetiska regressionstest analytics.test.mjs. Kör med node prototype/analytics.test.mjs. Matchade respektive preliminära GD-mått separerade; strikt matchning är konservativ och måste stämmas av mot arkivets verkliga semantik. Kostnadsbrygga, verifierad prispotential, experimentell poäng, COP, linjär prognos och kalenderperioder. Ingen dataadapter eller UI ännu. Prognos är endast enkel referensmodell. Prisoptimeringens schemaläggare återstår. Korrigerat periodkontrakt: pågående dygn mot hela gårdagen enligt uppdraget. Ingen deploy.
+
+## Etapp 3 – 02:28
+Responsiv fristående prototype/index.html, dashboard.css och dashboard.mjs. Gemensam fastighets- och periodväljare, nio analysområden, klickbara KPI, lokalt JSON-arkiv utan nätverk eller skrivning. Översikt, grundläggande energi/GD/COP, fastighetsjämförelse och täckningstabell. Övriga områden markerade under utveckling. Ingen liveadapter, inga privata data i Git. Arkivets exakta form och täckning måste verifieras; ingen browser- eller regressionstestkörning ännu. Ordinarie styrfunktioner kvar i oförändrad index.html. Ingen deploy.
