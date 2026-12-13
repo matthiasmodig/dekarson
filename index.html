@@ -2651,6 +2651,19 @@ function energyClimateNote(selected,prev,is235){
   const deltaText=c.ratio!=null&&p.ratio>0?" · förändring "+fmt(100*(c.ratio/p.ratio-1),1)+" %":"";
   return "<b>"+(is235?"Uppvärmning":"Luftvärmepump")+": "+fmt(c.ratio,2)+" kWh/GD</b> · jämförelse "+fmt(p.ratio,2)+" kWh/GD"+deltaText+" · bas "+fmt(base,1)+" °C · "+fmt(c.minutes/60,1)+" h matchad mättid (jämförelse "+fmt(p.minutes/60,1)+" h). Energi dividerad med graddagar, inte total hushållsenergi.";
 }
+function observedCostBridge(current,previous){
+ const aggregate=rows=>{if(!rows.length||rows.some(r=>!Number.isFinite(r.e)||r.e<0||!Number.isFinite(r.cost)||r.legacy||!(r.m>0)||Math.abs(r.pm-r.m)>.1))return null;return rows.reduce((a,r)=>({e:a.e+r.e,c:a.c+r.cost,m:a.m+r.m}),{e:0,c:0,m:0});};
+ const a=aggregate(current),b=aggregate(previous);
+ if(!a||!b||a.e<=0||b.e<=0||Math.abs(a.m-b.m)>.1)return null;
+ const volume=(a.e-b.e)*b.c/b.e,price=a.e*(a.c/a.e-b.c/b.e);
+ return {previous:b.c,volume,price,current:a.c,change:a.c-b.c};
+}
+function observedCostBridgeHtml(current,previous){
+ const q=observedCostBridge(current,previous);
+ if(!q)return '<div class="note">Kostnadsförändring kräver lika lång, fullständigt prissatt mättid i båda jämförelseperioderna.</div>';
+ const items=[["Ändrad energimängd",q.volume],["Ändrat viktat pris",q.price],["Total kostnadsförändring",q.change]];
+ return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+items.map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Priseffekten omfattar både marknadspris och förbrukningstidpunkt; volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
+}
 function observedPricePerformance(rows){
  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
  const a=valid.reduce((x,r)=>({e:x.e+r.e,c:x.c+r.e*r.rate,t:x.t+r.m,p:x.p+r.rate*r.m}),{e:0,c:0,t:0,p:0});
@@ -2856,6 +2869,7 @@ async function renderEnergyCheck(){
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
   h+=dailyClimate?'<div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+(Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17)+'"> °C</label></div>'+climateDailyHtml(dailyClimate,R):energyInsightsHtml(R.ps?compared:selected,prev,is235,dailyMode);
+  if(!dailyMode&&R.ps)h+=observedCostBridgeHtml(compared,prev);
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
