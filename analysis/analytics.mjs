@@ -73,3 +73,17 @@ export function forecastWeather({actual,observedGD,remainingGD,reference}){
  if(![actual,observedGD,remainingGD,reference].every(finite)||Math.min(actual,observedGD,remainingGD,reference)<0)return null;
  return {actual,remaining:remainingGD*reference,total:actual+remainingGD*reference,observedGD,remainingGD};
 }
+
+// Equal elapsed calendar spans, expressed as exclusive local-date/time boundaries.
+// If the previous period is shorter, cap both spans to its length.
+export function matchedPeriod(today,kind,minuteOfDay){
+ const p=periods(today,kind);
+ if(!p||!Number.isInteger(minuteOfDay)||minuteOfDay<0||minuteOfDay>1440)return null;
+ const days=(a,b)=>(date(b)-date(a))/86400000;
+ const currentLength=(days(p.start,p.end)+1)*1440;
+ const previousLength=(days(p.previousStart,p.previousEnd)+1)*1440;
+ const elapsed=p.partial?Math.max(0,Math.min(currentLength,days(p.start,today)*1440+minuteOfDay)):currentLength;
+ const span=p.partial?Math.min(elapsed,previousLength):currentLength;
+ const boundary=(start,minutes)=>({date:iso(add(date(start),Math.floor(minutes/1440))),minute:minutes%1440});
+ return {currentStart:p.start,previousStart:p.previousStart,currentEndExclusive:boundary(p.start,span),previousEndExclusive:boundary(p.previousStart,p.partial?span:previousLength),partial:p.partial,capped:span<elapsed,matchedMinutes:p.partial?span:null};
+}
