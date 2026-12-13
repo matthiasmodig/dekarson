@@ -51,3 +51,25 @@ export function periods(today,kind){
  if(kind==='lastYear')return mk(new Date(Date.UTC(y-1,0,1)),new Date(Date.UTC(y-1,11,31)),new Date(Date.UTC(y-2,0,1)),new Date(Date.UTC(y-2,11,31)));
  return null;
 }
+
+// Verified feasible price windows for interruptible loads only; no inferred availability.
+export function flexibleCost({slots,energy,maxKW,verified=false}){
+ if(!verified||!finite(energy)||energy<0||!finite(maxKW)||maxKW<=0||!Array.isArray(slots)||!slots.length)return null;
+ if(slots.some(s=>!finite(s.price)||!finite(s.hours)||s.hours<=0||typeof s.allowed!=='boolean'))return null;
+ const eligible=slots.filter(s=>s.allowed).map(s=>({...s,capacity:s.hours*maxKW})).sort((a,b)=>a.price-b.price);
+ if(eligible.reduce((a,s)=>a+s.capacity,0)+1e-8<energy)return null;
+ let remaining=energy,cost=0;const allocation=[];
+ for(const s of eligible){const kwh=Math.min(remaining,s.capacity);if(kwh>0){allocation.push({id:s.id,kwh,price:s.price});cost+=kwh*s.price;remaining-=kwh;}}
+ return {cost,allocation,energy,remaining};
+}
+// Exact cost decomposition: weather, energy efficiency, then effective unit price.
+export function weatherCostBridge(previous,current){
+ const {energy:e0,cost:c0,gd:g0}=previous,{energy:e1,cost:c1,gd:g1}=current;
+ if(![e0,c0,g0,e1,c1,g1].every(finite)||e0<=0||e1<=0||g0<=0||g1<0)return null;
+ const p0=c0/e0,expected=e0*g1/g0;
+ return {previous:c0,weather:(expected-e0)*p0,efficiency:(e1-expected)*p0,price:c1-e1*p0,current:c1};
+}
+export function forecastWeather({actual,observedGD,remainingGD,reference}){
+ if(![actual,observedGD,remainingGD,reference].every(finite)||Math.min(actual,observedGD,remainingGD,reference)<0)return null;
+ return {actual,remaining:remainingGD*reference,total:actual+remainingGD*reference,observedGD,remainingGD};
+}
