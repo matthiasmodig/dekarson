@@ -1012,6 +1012,7 @@ function energyTail(R){
  if(!["week","month"].includes(R.kind)||!R.ps||R.partial||R.full||R.e!==todayStr()||R.ce!==addDays(R.e,-1))return null;
  const prior=addDays(R.pe,1);
  if(prior>=R.s)return null;
+ if(R.kind==="month"&&prior.slice(0,7)!==R.ps.slice(0,7))return null;
  return {s:R.e,ps:prior,partial:true};
 }
 function periodValues(T,metric,R){
@@ -1020,7 +1021,7 @@ function periodValues(T,metric,R){
  const base=[sumRange(T,metric,R.s,R.ce),sumRange(T,metric,R.ps,R.pe)],tail=energyTail(R);
  if(!tail)return base;
  const extra=partialEnergy(T,tail,metric);
- return base.map((v,i)=>{const x=extra[i];return {...v,v:v.v==null&&x.v==null?null:(v.v??0)+(x.v??0),missing:v.missing+x.missing,n:v.n+(x.expected?1:0),tailMinutes:x.minutes,tailExpected:x.expected};});
+ return base.map((v,i)=>{const x=extra[i];return {...v,v:v.v==null&&x.v==null?null:(v.v??0)+(x.v??0),missing:v.missing+(x.missing?1:0),n:v.n+(x.expected?1:0),tailMinutes:x.minutes,tailExpected:x.expected};});
 }
 function comparisonArray(T,u,R){
  if(!R.ps)return null;
@@ -3012,7 +3013,7 @@ async function renderEnergi(){
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>comparisonAxisDate(R,i*b));
   if(is235&&R.len===1){try{h+=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);}catch(e){h+=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}}
   else if(false)h+=`<div class="card" style="margin:14px 0"><h2>${u==="kr"?"Kostnad (kr)":"Förbrukning (kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2><div class="note">Staplar visas endast för intervall med fullständigt mätunderlag.</div>
-    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`;
+    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)+(energyTail(R)?1:0)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`;
 
   if(is235){
     const ROWS=[{k:"tibber",name:"Hela huset",total:true},{k:"hush",name:"Hushållsström"},{k:"uppv",name:"Uppvärmning"},{k:"elbil",name:"ELBIL"},{k:"ovr",name:"Övrigt"}];
@@ -3679,7 +3680,7 @@ function hbars(rows,unit){
   const max=Math.max(...rows.map(r=>r.v||0),0.0001);
   return rows.map(r=>`<div class="hbar"><span class="lab">${esc(r.name)}</span><span class="tr"><i style="width:${Math.max(1,(r.v||0)/max*100)}%"></i></span><span class="val">${fmt(r.v,0)} ${unit}</span></div>`).join("");
 }
-function legendCP(R){return `<div class="note">${esc(comparisonLabel(R))}</div><div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>`;}
+function legendCP(R){return `<div class="note">${esc(energyComparisonLabel(R))}</div><div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>`;}
 function mainT(c){return c.S[mainKey()];}
 const CHARTS=[
  {k:"months",title:"Månad för månad, senaste 12 månaderna",async build(c){
@@ -3697,7 +3698,7 @@ const CHARTS=[
    async rows(c){const T=mainT(c);if(!T)return null;const eu=effU(T,c.u),sm=Array(7).fill(0),n=Array(7).fill(0);for(const [d,v] of dayList(T,eu,c.R.s,c.R.e)){sm[wdIdx(d)]+=v;n[wdIdx(d)]++;}
      return {head:["Veckodag","Snitt","Antal dygn"],body:WD.map((w,i)=>[w,n[i]?fmt(sm[i]/n[i],1):"–",n[i]])};}},
  {k:"cum",title:"Ackumulerat över perioden",async build(c){
-   const T=mainT(c);if(!T)return "";const eu=effU(T,c.u),cur=cumArr(comparisonCurrentArray(T,eu,c.R)).map((v,i)=>!c.R.ps||addDays(c.R.s,i)<=c.R.ce?v:null),prev=c.R.ps?cumArr(comparisonArray(T,eu,c.R)).map((v,i)=>i<comparisonDays(c.R)?v:null):null;
+   const T=mainT(c);if(!T)return "";const eu=effU(T,c.u),cur=cumArr(comparisonCurrentArray(T,eu,c.R)).map((v,i)=>!c.R.ps||addDays(c.R.s,i)<=c.R.ce||addDays(c.R.s,i)===energyTail(c.R)?.s?v:null),prev=c.R.ps?cumArr(comparisonArray(T,eu,c.R)).map((v,i)=>i<comparisonDays(c.R)+(energyTail(c.R)?1:0)?v:null):null;
    return legendCP(c.R)+polyChart(cur,prev,cur.map((_,i)=>comparisonAxisDate(c.R,i)),unitName(eu));}},
  {k:"price",title:"Snittpris per dygn (kr/kWh)",async build(c){
    const T=mainT(c);if(!T||!Object.keys(T.kr||{}).length)return `<div class="note">Pris saknas för den här källan.</div>`;
@@ -3825,7 +3826,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   const c=detailComparison(T,R);
   const invalid=Object.entries(T.invalidDays||{}).filter(([d])=>d>=R.s&&d<=R.e||R.ps&&d>=R.ps&&d<=R.pe);
   if(invalid.length)h+='<div class="warn">Underlag avviker: '+invalid.map(([d,v])=>esc(d)+": "+fmt(v.kwh,2)+" kWh över husets "+fmt(v.total,2)+" kWh").join(" · ")+". Uteslutet ur periodvärden och diagram; originaldata oförändrade.</div>";
-  h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.ps?comparisonLabel(R):R.s+" – "+R.e)+'</div><div class="rowN" style="--c:4">'+
+  h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.ps?energyComparisonLabel(R):R.s+" – "+R.e)+'</div><div class="rowN" style="--c:4">'+
     tile("Energi",fmt(c.a.v,2),"kWh",R.ps?"Jämförelse "+fmt(c.p?.v,2)+" kWh · "+c.pctK+(R.partial?" · "+fmt(c.a.minutes/60,1)+" h":""):"")+
     tile("Kostnad",fmt(c.b.v,2),"kr",R.ps?"Jämförelse "+fmt(c.q?.v,2)+" kr · "+c.pctKr+(R.partial?" · "+fmt(c.b.minutes/60,1)+" h":""):"")+
     tile("Snittpris",fmt(c.rate.rate,2),"kr/kWh",R.partial?fmt(c.rate.minutes/60,1)+" matchade timmar":c.rate.days+" matchade dygn")+
