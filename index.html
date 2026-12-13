@@ -5464,6 +5464,19 @@ function climateStepAt(history,t){
  return r&&(t===r.from||t<r.to)?r.step:null;
 }
 let climateRoom="";
+function climateResponseRows(samples,history,now){
+ const byTime=new Map(samples.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)).map(r=>[r.t,r]));
+ const nearest=t=>{let best=null;for(const r of byTime.values())if(Math.abs(r.t-t)<=7.5*60000&&(!best||Math.abs(r.t-t)<Math.abs(best.t-t)))best=r;return best;};
+ return history.filter(r=>r.type==="adjusted"&&r.from>=now-24*3600000&&r.from<=now).map(r=>{
+ const before=nearest(r.from),changes=[30,60,120,180].map(m=>{const t=r.from+m*60000;if(t>now||history.some(h=>h.from>r.from&&h.from<=t&&(h.type==="adjusted"||h.type==="restored")))return null;const after=nearest(t);return before&&after&&after.t>before.t?after.actual-before.actual:null;});
+ return {at:r.from,step:r.step,changes};
+ });
+}
+function climateResponseHtml(samples,history,now){
+ const rows=climateResponseRows(samples,history,now);
+ if(!rows.length)return '<div class="note">Inga verifierade stegändringar för responsanalys senaste 24 timmarna.</div>';
+ return '<h3>Temperaturrespons efter verifierad stegändring</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Steg</th><th>30 min</th><th>60 min</th><th>120 min</th><th>180 min</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateStamp(r.at))+'</td><td>'+climateStep(r.step)+'</td>'+r.changes.map(v=>'<td>'+ (Number.isFinite(v)?(v>0?"+":"")+fmt(v,2)+" °C":"–")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><div class="note">Förändring i viktad inomhustemperatur från närmaste kvartsmätning. Ny stegändring avbryter uppföljningen. Positivt = varmare, negativt = kallare. Eldning och andra värmekällor kan påverka resultatet; detta är inte ett orsakstest.</div>';
+}
 function climateHistoryChart(){
  const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
  const quarter=15*60000,samples=(hist.samples||[]).filter(r=>r.t%quarter===0&&r.t>=now-24*3600000&&r.t<=now);
@@ -5482,7 +5495,7 @@ function climateHistoryChart(){
  const note=intervals.length?"Lila visar kurvstegen som Homey har verifierat. Luckor visas där det saknas underlag.":"Kurvsteg saknas i loggen för den tid då temperaturerna mättes.";
  const plotted=series.filter(s=>s.intervals?.length||s.vals.some(Number.isFinite));
  const roomNote=climateRoom&&!rows.some(r=>Number.isFinite(r.actual))?'<p class="note">Mätvärden saknas för '+esc(climateRoomName(climateRoom))+' under den här tiden.</p>':"";
- return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+changed+'<p class="note">'+note+'</p>';
+ return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+changed+'<p class="note">'+note+'</p>'+climateResponseHtml(samples,history,now);
 }
 function climateBind(root){
  const room=root.querySelector("[data-climate-room]");
