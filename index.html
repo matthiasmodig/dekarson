@@ -341,7 +341,38 @@ main .hp-table-scroll th,main .hp-table-scroll td{font-variant-numeric:tabular-n
 @media(max-width:800px){.side nav#nav{flex:0 0 auto}.side nav button{min-height:44px}.top{gap:8px;padding:8px 12px}}
 @media(max-width:480px){main .grid{grid-template-columns:repeat(2,minmax(0,1fr))}main .grid.wide{grid-template-columns:minmax(0,1fr)}main .tile{padding:10px}main .tile .v{font-size:24px}main .tile .l,main .tile .s{font-size:12px}main .seg button{padding:7px 10px}main .bar{gap:8px}}
 @media(max-width:340px){main .grid{grid-template-columns:minmax(0,1fr)}}
-.period-toolbar{margin:0 0 14px;padding:12px 14px}.period-caption{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;color:var(--mut);font-size:13px;margin-bottom:10px}.period-caption strong{color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums}.period-toolbar .bar{margin-bottom:8px}.period-toolbar .bar:last-child{margin-bottom:0}.period-toolbar .chip{min-height:36px}.period-toolbar .note{margin-top:4px}</style>
+.period-toolbar{margin:0 0 14px;padding:12px 14px}.period-caption{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;color:var(--mut);font-size:13px;margin-bottom:10px}.period-caption strong{color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums}.period-toolbar .bar{margin-bottom:8px}.period-toolbar .bar:last-child{margin-bottom:0}.period-toolbar .chip{min-height:36px}.period-toolbar .note{margin-top:4px}
+/* Integrated dashboard UX: shared visual hierarchy, accessible controls and responsive analysis. */
+:root{--r:14px}
+main{max-width:1600px;padding:24px clamp(14px,2.4vw,36px) 72px}
+.side{width:246px;padding:20px 12px}
+.brand{font-size:21px;letter-spacing:-.65px;padding-bottom:20px}
+.side nav{gap:4px}
+.side nav button{min-height:44px;font-size:14px}
+.side nav button[aria-selected=true]{background:color-mix(in srgb,var(--accent) 12%,var(--card));color:var(--ink)}
+.top{padding:12px clamp(14px,2.4vw,36px);background:var(--card)}
+main h2{font-size:clamp(19px,2vw,24px);letter-spacing:-.035em;line-height:1.25}
+main .grp>h3{font-size:16px;text-transform:none;letter-spacing:-.015em;color:var(--ink);margin-bottom:12px}
+main .grp{margin-bottom:28px}
+main .card{padding:clamp(12px,1.4vw,20px);min-width:0;box-shadow:0 2px 6px #00000008}
+main .grid,main .rowN{gap:14px}
+.tile .v,.kcard .v{font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.tile .l,.kcard .nm{line-height:1.35}
+main .note{line-height:1.55;overflow-wrap:anywhere}
+main .card>svg{max-width:100%;height:auto}
+main .hp-table-scroll{overflow-x:auto;max-width:100%}
+main table{font-variant-numeric:tabular-nums}
+main th{font-weight:650}
+main td,main th{padding:9px 10px}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+main .seg{max-width:100%;flex-wrap:wrap}
+main .hpo-period-summary{padding:14px 16px}
+main .hpo-value-row{padding:7px 0}
+main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
+@media(max-width:800px){.side{width:auto;padding:7px 9px}.side nav button{min-height:42px;padding:8px 10px}.top{padding:10px 12px}main{padding:16px 12px 64px}main .grid,main .rowN{gap:9px}main .grp{margin-bottom:22px}}
+@media(max-width:380px){main .grid{grid-template-columns:minmax(0,1fr)}main .rowN{gap:7px}main .card{padding:10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
 </head>
 <body>
 <div id="gate" hidden><form id="gateForm" autocomplete="on"><h1>Dekarsön 235</h1><p>Logga in för att fortsätta</p>
