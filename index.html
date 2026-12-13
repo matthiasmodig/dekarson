@@ -5486,11 +5486,17 @@ function climateRoomCoverage(samples,rooms,now){
  return {key,target,min,count:values.length,coverage:100*values.length/96,belowTarget:target!==null&&values.length?values.filter(v=>v<target).length:null,belowMin:min!==null&&values.length?values.filter(v=>v<=min).length:null,lowest:values.length?Math.min(...values):null};
  });
 }
+function climateComfortScore(rows,rooms){
+ let configured=0,observed=0,acceptable=0,violations=0;
+ for(const r of rows){const w=rooms?.[r.key]?.weight;if(!Number.isFinite(w)||w<=0||r.min===null)continue;configured+=w*96;observed+=w*r.count;acceptable+=w*(r.count-(r.belowMin??0));violations+=r.belowMin??0;}
+ const coverage=configured>0?100*observed/configured:null;
+ return {coverage,score:coverage!==null&&coverage>=80&&observed>0?100*acceptable/observed:null,violations};
+}
 function climateRoomCoverageHtml(samples,now){
- const rows=climateRoomCoverage(samples,hpoRead(CLIMATE_CONFIG_ID).rooms,now);
+ const rooms=hpoRead(CLIMATE_CONFIG_ID).rooms,rows=climateRoomCoverage(samples,rooms,now),q=climateComfortScore(rows,rooms);
  if(!rows.length)return '<div class="note">Rumskonfiguration saknas.</div>';
  const count=(v,n)=>v===null?"–":v+" / "+n;
- return '<h3>Komfort per rum · senaste 24 timmarna</h3><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Lägsta °C</th><th>Under mål</th><th>Vid/under min</th><th>Täckning</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateRoomName(r.key))+'</td><td>'+fmt(r.target,1)+'</td><td>'+fmt(r.min,1)+'</td><td>'+fmt(r.lowest,1)+'</td><td>'+count(r.belowTarget,r.count)+'</td><td style="color:var('+(r.belowMin>0?'--bad':'--ink')+')">'+count(r.belowMin,r.count)+'</td><td>'+fmt(r.coverage,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Antal kvartsmätningar, inte exakt tid under gränsen. Bedömning mot dagens inställningar, även om gränser ändrats under dygnet. Saknade mätningar räknas inte som god komfort. Tabellen ändrar ingen styrning.</div>';
+ return '<h3>Komfort per rum · senaste 24 timmarna</h3><div class="grid">'+tile("Nedre komfortgräns · poäng",fmt(q.score,1),"/ 100","Viktad andel mätningar över min · preliminär")+tile("Viktad datatäckning",fmt(q.coverage,1),"%","Minst 80 % krävs för poäng")+'</div><div class="note">'+(q.violations>0?'Komfortavvikelse registrerad i minst ett rum. Hög totalpoäng upphäver inte en enskild avvikelse.':'Inga registrerade underskridanden i viktade rum med mätdata.')+' Poängen avser nedre gräns, inte övertemperatur eller fullständig boendekomfort.</div><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Lägsta °C</th><th>Under mål</th><th>Vid/under min</th><th>Täckning</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateRoomName(r.key))+'</td><td>'+fmt(r.target,1)+'</td><td>'+fmt(r.min,1)+'</td><td>'+fmt(r.lowest,1)+'</td><td>'+count(r.belowTarget,r.count)+'</td><td style="color:var('+(r.belowMin>0?'--bad':'--ink')+')">'+count(r.belowMin,r.count)+'</td><td>'+fmt(r.coverage,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Antal kvartsmätningar, inte exakt tid under gränsen. Bedömning mot dagens inställningar, även om gränser ändrats under dygnet. Saknade mätningar räknas inte som god komfort. Tabellen ändrar ingen styrning.</div>';
 }
 function climateHistoryChart(){
  const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
