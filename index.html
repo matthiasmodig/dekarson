@@ -948,10 +948,11 @@ function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
  const limit=addDays(s,-1);
  let pe=full?addDays(shiftComparisonMonth(next,offset+1),-1):addDays(ps,diffDays(s,ce));
  if(!full&&pe>limit){pe=limit;ce=addDays(s,diffDays(ps,pe));}
- return {s,e,len,ce,ps,pe,partial,full};
+ return {s,e,len,ce,ps,pe,partial,full,kind};
 }
 const comparisonKind=preset=>({idag:"day",vecka:"week",manad:"month",kvartal:"quarter",ar:"year"})[preset]||"custom";
 function comparisonDays(R){return R.ps&&R.pe?Math.max(0,diffDays(R.ps,R.pe)+1):0;}
+function energyComparisonLabel(R){const tail=energyTail(R);return comparisonLabel(R)+(tail?" + "+tail.s+" mot "+tail.ps+" kl. 00:00–"+energyLocalTime.format(Math.floor(Date.now()/3600000)*3600000).slice(-5):"");}
 function comparisonLabel(R){
  if(!R.ps)return "Ingen jämförelse";
  const span=(a,b)=>a===b?a:a+" – "+b;
@@ -1007,22 +1008,31 @@ function partialEnergy(T,R,metric,now=Date.now()){
  const {matched,minutes,missing,expected}=partialEnergyPairs(T,R,metric,now);
  return [0,1].map(side=>({v:matched.length?matched.reduce((a,r)=>a+r.values[side],0):null,n:matched.length?1:0,missing,minutes,expected,coverage:expected?matched.length/expected:null}));
 }
+function energyTail(R){
+ if(!["week","month"].includes(R.kind)||!R.ps||R.partial||R.full||R.e!==todayStr()||R.ce!==addDays(R.e,-1))return null;
+ const prior=addDays(R.pe,1);
+ if(prior>=R.s)return null;
+ return {s:R.e,ps:prior,partial:true};
+}
 function periodValues(T,metric,R){
  if(!R.ps)return [sumRange(T,metric,R.s,R.e),null];
  if(R.partial)return partialEnergy(T,R,metric);
- return [sumRange(T,metric,R.s,R.ce),sumRange(T,metric,R.ps,R.pe)];
+ const base=[sumRange(T,metric,R.s,R.ce),sumRange(T,metric,R.ps,R.pe)],tail=energyTail(R);
+ if(!tail)return base;
+ const extra=partialEnergy(T,tail,metric);
+ return base.map((v,i)=>{const x=extra[i];return {...v,v:v.v==null&&x.v==null?null:(v.v??0)+(x.v??0),missing:v.missing+x.missing,n:v.n+(x.expected?1:0),tailMinutes:x.minutes,tailExpected:x.expected};});
 }
 function comparisonArray(T,u,R){
  if(!R.ps)return null;
  if(R.partial)return [partialEnergy(T,R,u)[1].v];
  const n=comparisonDays(R);
- return dayArray(T,u,R.ps,n).concat(Array(Math.max(0,R.len-n)).fill(null));
+ const values=dayArray(T,u,R.ps,n).concat(Array(Math.max(0,R.len-n)).fill(null)),tail=energyTail(R);if(tail)values[n]=partialEnergy(T,tail,u)[1].v;return values;
 }
 const comparisonAxisDate=(R,i)=>labelDate(i<R.len?addDays(R.s,i):addDays(R.ps,i));
 function comparisonCurrentArray(T,u,R){
  if(R.partial)return [partialEnergy(T,R,u)[0].v];
  const n=Math.max(R.len,comparisonDays(R)),values=dayArray(T,u,R.s,n);
- return R.ps?values.map((v,i)=>addDays(R.s,i)<=R.ce?v:null):values;
+ const out=R.ps?values.map((v,i)=>addDays(R.s,i)<=R.ce?v:null):values,tail=energyTail(R);if(tail)out[diffDays(R.s,tail.s)]=partialEnergy(T,tail,u)[0].v;return out;
 }
 function calcRange(){
   const t=todayStr();let s,e=t;
@@ -2987,7 +2997,7 @@ async function renderEnergi(){
     const pk=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),pw=capVal(tb,"meter_kwh_this_day");let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
     h+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText("kr",pk)},{v:pw,un:"kWh",sub:dayPaceText("kwh",pw)},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+await dagbokHtml("card"),4,"Dagens förändring bygger på avslutade timmar med mätvärden på båda dygnen. Gårdagens kort visar hela gårdagen. Kronor avser rörlig kostnad.")+catPowerHtml();}
-  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${esc(comparisonLabel(R))}. Dagens jämförelse använder matchade avslutade timmar. Längre perioder använder avslutade dygn. ${COST_COMPARISON_NOTE}</div><div class="rowN" style="--c:3">`;
+  h+=`<section class="grp" style="margin-top:6px"><h3>Vald period</h3><div class="note">${R.s} – ${R.e} · Jämförs med: ${esc(energyComparisonLabel(R))}. Dagens jämförelse använder matchade avslutade timmar. Pågående vecka och månad inkluderar även matchade avslutade timmar när jämförelseperioden räcker. ${COST_COMPARISON_NOTE}</div><div class="rowN" style="--c:3">`;
   const dK=cur.kr.n-cur.kr.missing||1,dW=cur.kwh.n-cur.kwh.missing||1,pdK=prv?prv.kr.n-prv.kr.missing||1:1,pdW=prv?prv.kwh.n-prv.kwh.missing||1:1;
   h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?(comparableTotals(cur.kr,prv.kr,R)?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):"Mot "+fmt(prv.kr.v,0)+" kr · ej jämförbart"):""},{v:cur.kwh.v,un:"kWh",sub:prv?(comparableTotals(cur.kwh,prv.kwh,R)?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):"Mot "+fmt(prv.kwh.v,0)+" kWh · ej jämförbart"):""},"hero");
   h+=tileA('data-daily="kr"',"Snittpris",fmt(avg,2),"kr/kWh",pavg!=null?delta(avg,pavg,"mot "+fmt(pavg,2)):"");
@@ -3790,7 +3800,7 @@ function detailPeriodTable(T){
  const periods=[["Idag",today,"day"],["Denna vecka",week,"week"],["Denna månad",month,"month"]];
  return tableHtml({head:["Period","Tider som jämförs","kWh","kr","Δ kWh","Δ kr"],body:periods.map(([name,from,kind])=>{
   const R=comparisonPeriod(from,today,kind),c=detailComparison(T,R);
-  return [name,comparisonLabel(R),fmt(c.a.v,2),fmt(c.b.v,2),c.pctK,c.pctKr];
+  return [name,energyComparisonLabel(R),fmt(c.a.v,2),fmt(c.b.v,2),c.pctK,c.pctKr];
  })});
 }
 function detailExtremes(T,R){
