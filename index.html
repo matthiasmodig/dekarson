@@ -3230,13 +3230,13 @@ async function loadPriceHist(){
 }
 async function hourlyBlock(u,R){
   if(R.partial){
-    const {matched,minutes}=partialEnergyPairs({comparisonKey:"tibber"},R,u),daily=[Array(24).fill(null),Array(24).fill(null)],labels=Array.from({length:24},(_,i)=>pad(i));
+    const {matched,minutes,expected,missing}=partialEnergyPairs({comparisonKey:"tibber"},R,u),daily=[Array(24).fill(null),Array(24).fill(null)],labels=Array.from({length:24},(_,i)=>pad(i));
     for(const {times,values} of matched)times.forEach((time,i)=>{
       const h=Number(energyLocalTime.format(Date.parse(time)).slice(11,13));
       daily[i][h]=(daily[i][h]||0)+values[i];
     });
     const un=unitName(u);
-    return '<div class="card" style="margin:14px 0"><h2>'+(u==="kr"?"Kostnad":"Elanvändning")+' per timme</h2><p class="note">'+esc(comparisonLabel(R))+' · '+fmt(minutes/60,1)+' timmar med underlag på båda dygnen.</p>'+legendCP(R)+barChart(daily[0],daily[1],labels,un)+'</div>';
+    return '<div class="card" style="margin:14px 0"><h2>'+(u==="kr"?"Kostnad":"Elanvändning")+' per timme</h2><p class="note">'+esc(comparisonLabel(R))+' · '+fmt(minutes/60,1)+' timmar med underlag på båda dygnen · '+(expected?fmt(100*(expected-missing)/expected,1)+' % datatäckning':'Ingen avslutad mätperiod')+(missing?' · '+missing+' saknade matchade kvartsvärden':'')+'.</p>'+legendCP(R)+barChart(daily[0],daily[1],labels,un)+'</div>';
   }
   const hh=await loadHourly();let ph={};try{ph=await loadPriceHist();}catch(e){}
   const day=(d)=>Array.from({length:24},(_,i)=>{const k=d+"T"+pad(i),kw=hh[k];if(kw==null)return null;
