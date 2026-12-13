@@ -5536,11 +5536,11 @@ function hpoPanel(group,title,series,body,note=""){
 }
 /* Klimatsimulator v2: pure historical replay; never writes to Homey/NIBE. */
 const KS_MODELS=[
- {name:"A – Försiktig",delay:[180,180,180,180,180],raise:180,raiseGap:360,back:60},
- {name:"B – Balanserad",delay:[45,60,90,120,180],raise:120,raiseGap:180,back:30},
- {name:"C – Snabb",delay:[30,45,60,90,120],raise:60,raiseGap:120,back:15}
+ {name:"A – Försiktig",delay:[180,180,180,180,180,180,180,180,180,180],raise:180,raiseGap:360,back:60},
+ {name:"B – Balanserad",delay:[45,60,90,120,180,180,180,180,180,180],raise:120,raiseGap:180,back:30},
+ {name:"C – Snabb",delay:[30,45,60,90,120,120,120,120,120,120],raise:60,raiseGap:120,back:15}
 ];
-const KS_DEFAULT={thresholds:[.5,1,1.5,2,2.5],margins:[.2,.4,.6,.8,1],maxDown:5,maxUp:2};
+const KS_DEFAULT={thresholds:[.5,1,1.5,2,2.5,3,3.5,4,4.5,5],margins:[.2,.4,.6,.8,1,1.2,1.4,1.6,1.8,2],maxDown:10,maxUp:10};
 function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
  const keys=Object.keys(rooms),total=keys.reduce((a,k)=>a+rooms[k].weight,0);
  let level=0,streak=0,kind="",last=null,prev=null,history=[];
@@ -5551,14 +5551,14 @@ function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
   const avg=weight>0?valid.reduce((a,k)=>a+(f.v[k]-rooms[k].target)*rooms[k].weight,0)/weight:null;
   const min=valid.length?Math.min(...valid.map(k=>f.v[k]-rooms[k].min)):null;
   const cold=valid.filter(k=>f.v[k]<rooms[k].min-eps), deficit=valid.filter(k=>f.v[k]<rooms[k].target-.5-eps);
-  const full=valid.length===keys.length&&total>0;
+  const full=total>0;
   const contiguous=prev&&f.t-prev.t===900000;
   const falling=contiguous&&valid.some(k=>Number.isFinite(prev.v[k])&&f.v[k]-prev.v[k]<=-.25+eps&&f.v[k]-rooms[k].min<.6);
-  const marginCap=min===null?0:settings.margins.filter((x,i)=>i===4?min>x+eps:min>=x-eps).length;
-  const requested=avg===null?0:avg>settings.thresholds[0]+eps?-Math.min(settings.maxDown,settings.thresholds.filter(x=>avg>x+eps).length):avg<-.5-eps&&deficit.length>=2?Math.min(settings.maxUp,avg<-1-eps?2:1):0;
+  const marginCap=min===null?0:settings.margins.filter((x,i)=>i===settings.margins.length-1?min>x+eps:min>=x-eps).length;
+  const requested=avg===null?0:avg>settings.thresholds[0]+eps?-Math.min(settings.maxDown,settings.thresholds.filter(x=>avg>x+eps).length):avg<-.5-eps&&deficit.length>=2?Math.min(settings.maxUp,Math.max(1,settings.thresholds.filter(x=>-avg>x+eps).length)):0;
   let target=requested<0?-Math.min(-requested,marginCap):requested;
   let reason="Inom komfortband",action="";
-  if(!full||coverage<80){target=0;reason="Givardata saknas – spärr";action="safe";}
+  if(coverage<80){target=0;reason="Givardata under 80 % – spärr";action="safe";}
   else if(cold.length||min<.2-eps||falling){if(target<0)target=0;if(level<0){reason="Komfortskydd – återgång till 0";action="safe";}else reason="Komfortskydd – sänkning blockerad";}
   else if(level<0&&-level>marginCap){reason="Komfortmarginal – omedelbar begränsning";action="cap";}
   if(action==="safe"||action==="cap"){
@@ -5575,20 +5575,20 @@ function ksReplay(frames,rooms,model,settings=KS_DEFAULT){
    if(!nextKind){streak=0;kind="";if(reason==="Inom komfortband"&&target!==0)reason="Önskat läge uppnått";}
    else{
     streak=nextKind===kind&&contiguous?streak+15:0;kind=nextKind;
-    const wait=moreDown?model.delay[Math.min(4,-level)]:moreUp?(level===0?model.raise:model.raiseGap):model.back;
+    const wait=moreDown?model.delay[Math.min(model.delay.length-1,Math.max(0,-level))]:moreUp?(level===0?model.raise:model.raiseGap):model.back;
     const elapsed=last===null?Infinity:(f.t-last)/60000;
     if(streak>=wait&&elapsed>=wait){level+=move;last=f.t;streak=0;kind="";reason=moreDown?"Bestående övertemperatur – sänk ett steg":moreUp?"Bestående underskott – höj ett steg":"Återgång mot normal kurva";}
     else reason=(moreDown?"Sänkning":moreUp?"Höjning":"Återgång")+" väntar "+Math.max(0,Math.ceil(wait-Math.min(streak,elapsed)))+" min";
    }
   }
-  history.push({t:f.t,level,requested,target,coverage,avg:avg===null?null:round(avg),margin:min===null?null:round(min),cold,reason,dataBlocked:!full||coverage<80,comfortBlocked:full&&coverage>=80&&requested<0&&target>requested,comfortReturn:full&&coverage>=80&&(action==="safe"||action==="cap"),comfortRisk:full&&coverage>=80&&(cold.length>0||min<.2-eps||!!falling)});
+  history.push({t:f.t,level,requested,target,coverage,avg:avg===null?null:round(avg),margin:min===null?null:round(min),cold,reason,dataBlocked:coverage<80,comfortBlocked:coverage>=80&&requested<0&&target>requested,comfortReturn:coverage>=80&&(action==="safe"||action==="cap"),comfortRisk:coverage>=80&&(cold.length>0||min<.2-eps||!!falling)});
   prev=f;
  }
  return history;
 }
 
 function ksDecisionStats(a){
- const levels=[-5,-4,-3,-2,-1,0,1,2],good=a.filter(x=>!x.dataBlocked);
+ const levels=Array.from({length:21},(_,i)=>i-10),good=a.filter(x=>!x.dataBlocked);
  return {levels:levels.map(n=>good.filter(x=>x.level===n).length/4),dataHours:a.filter(x=>x.dataBlocked).length/4,comfortHours:a.filter(x=>x.comfortBlocked).length/4,safetyReturns:a.filter((x,i)=>x.comfortReturn&&x.level>(i?a[i-1].level:0)).length,coldHours:a.filter(x=>x.cold?.length>0&&!x.dataBlocked).length/4};
 }
 function ksLegend(series){
@@ -5604,7 +5604,7 @@ function ksMergeArchive(old,fresh,end,keys){
  }
  return [...m.values()].sort((a,b)=>a.t-b.t);
 }
-let ksSpan="24",ksLocal=(()=>{try{const v=JSON.parse(localStorage.getItem("klimat-sim-v2")||"null");return v&&Array.isArray(v.thresholds)&&v.thresholds.length===5&&v.thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&(i===0||x>v.thresholds[i-1]))&&Number.isInteger(v.maxDown)&&v.maxDown>=0&&v.maxDown<=5&&Number.isInteger(v.maxUp)&&v.maxUp>=0&&v.maxUp<=2?{...KS_DEFAULT,...v,margins:KS_DEFAULT.margins}:KS_DEFAULT;}catch{return KS_DEFAULT;}})();
+let ksSpan="24",ksLocal=(()=>{try{const v=JSON.parse(localStorage.getItem("klimat-sim-v2")||"null");const legacy=v&&Array.isArray(v.thresholds)&&(v.thresholds.length===5||v.thresholds.length===10),thresholds=legacy?[...v.thresholds,...KS_DEFAULT.thresholds.slice(v.thresholds.length)].slice(0,10):[];return legacy&&thresholds.length===10&&thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&(i===0||x>thresholds[i-1]))&&Number.isInteger(v.maxDown)&&v.maxDown>=0&&v.maxDown<=10&&Number.isInteger(v.maxUp)&&v.maxUp>=0&&v.maxUp<=10?{...KS_DEFAULT,...v,thresholds,margins:KS_DEFAULT.margins}:KS_DEFAULT;}catch{return KS_DEFAULT;}})();
 async function ksHtml(){
  const cfg=hpoRead("cbc19ddd-ee48-4d01-8ad3-ebd72c2315bb"),rooms=cfg.rooms||{},keys=Object.keys(rooms);
  if(!keys.length||keys.some(k=>!Number.isFinite(rooms[k].target)||!Number.isFinite(rooms[k].min)||!Number.isFinite(rooms[k].weight)||rooms[k].weight<0)||keys.reduce((n,k)=>n+rooms[k].weight,0)<=0)return '<div class="warn">Rumskonfiguration saknas eller är ogiltig. Inga styrbeslut.</div>';
@@ -5641,12 +5641,12 @@ async function ksHtml(){
  if(errors.length)h+='<div class="warn">Historik saknas för '+esc(errors.join(", "))+'</div>';
  h+=await monthlyBillOverviewHtml();
  h+='<div class="rowN" style="--c:3">'+results.map((a,i)=>{const x=a.at(-1);return tile(KS_MODELS[i].name,fmt(x?.level,0),"steg",esc(x?.reason||"saknas"));}).join("")+'</div>';
- h+='<h4>Kurvförskjutning – simulerade styrbeslut</h4><div class="note"><strong>Ingen verklig styrning sker.</strong> 0 = ordinarie värmekurva, −1 till −5 = tänkt sänkning, +1 till +2 = tänkt höjning. Luckor = otillräckliga givardata. Linjer kan överlappa; håll över diagrammet för samtliga modellvärden.</div>'+ksLegend(series)+hpoChart(labels,series);
+ h+='<h4>Kurvförskjutning – simulerade styrbeslut</h4><div class="note"><strong>Historisk simulering, inte aktiv Homey-styrning.</strong> Skalan visar −10 till +10 simulerade steg. Homeys aktiva steg, faktisk registeravläsning och styrstatus visas i klimatkortet ovan. Luckor betyder mindre än 80 % viktad datatäckning. Linjer kan överlappa; håll över diagrammet för samtliga modellvärden.</div>'+ksLegend(series)+hpoChart(labels,series);
  h+='<h4>Viktad avvikelse och minsta komfortmarginal</h4>'+ksLegend(tempSeries)+hpoChart(labels,tempSeries,{leftTemp:true})+'<div class="note">Uppmätta temperaturer under befintlig drift – inte temperaturer som orsakats av simuleringen.</div>';
  h+='<h4>Modelljämförelse</h4><div class="hp-table-scroll"><table><thead><tr><th>Modell</th><th>Tid sänkt</th><th>Tid höjd</th><th>Min steg</th><th>Ändringar</th><th>Tid spärrad (data)</th></tr></thead><tbody>'+results.map((a,i)=>'<tr><td>'+KS_MODELS[i].name+'</td><td>'+fmt(a.filter(x=>x.level<0).length/4,2)+' h</td><td>'+fmt(a.filter(x=>x.level>0).length/4,2)+' h</td><td>'+Math.min(0,...a.map(x=>x.level))+'</td><td>'+a.filter((x,j)=>x.level!==(j?a[j-1].level:0)).length+'</td><td>'+fmt(a.filter(x=>x.coverage<100).length/4,2)+' h</td></tr>').join("")+'</tbody></table></div>';
- h+='<h4>Tid på varje simulerat kurvsteg</h4><div class="hp-table-scroll"><table><thead><tr><th>Modell</th>'+[-5,-4,-3,-2,-1,0,1,2].map(n=>'<th>'+stepLabel(n)+'</th>').join("")+'<th>Databortfall</th></tr></thead><tbody>'+stats.map((q,i)=>'<tr><td><span style="color:'+colors[i]+'">■</span> '+esc(KS_MODELS[i].name)+'</td>'+q.levels.map(v=>'<td>'+fmt(v,2)+' h</td>').join("")+'<td>'+fmt(q.dataHours,2)+' h</td></tr>').join("")+'</tbody></table></div><div class="note">Tid i timmar, summerad per 15-minutersintervall. Databortfall räknas separat, inte som normal kurva (0).</div>';
+ h+='<h4>Tid på varje simulerat kurvsteg</h4><div class="hp-table-scroll"><table><thead><tr><th>Modell</th>'+Array.from({length:21},(_,i)=>i-10).map(n=>'<th>'+stepLabel(n)+'</th>').join("")+'<th>Databortfall</th></tr></thead><tbody>'+stats.map((q,i)=>'<tr><td><span style="color:'+colors[i]+'">■</span> '+esc(KS_MODELS[i].name)+'</td>'+q.levels.map(v=>'<td>'+fmt(v,2)+' h</td>').join("")+'<td>'+fmt(q.dataHours,2)+' h</td></tr>').join("")+'</tbody></table></div><div class="note">Tid i timmar, summerad per 15-minutersintervall. Databortfall räknas separat, inte som normal kurva (0).</div>';
  h+='<h4>Komfortskydd – beslutskvalitet</h4><div class="hp-table-scroll"><table><thead><tr><th>Modell</th><th>Sänkning begränsad av komfort</th><th>Säkerhetsåtergångar</th><th>Uppmätt tid med rum under min</th></tr></thead><tbody>'+stats.map((q,i)=>'<tr><td><span style="color:'+colors[i]+'">■</span> '+esc(KS_MODELS[i].name)+'</td><td>'+fmt(q.comfortHours,2)+' h</td><td>'+q.safetyReturns+'</td><td>'+fmt(q.coldHours,2)+' h</td></tr>').join("")+'</tbody></table></div><div class="note">Begränsning = önskad sänkning större än komfortskyddet tillåter. Säkerhetsåtergång = simulerad minskning av pågående kurvsänkning av komfortskäl. Uppmätt undertemperatur gäller befintlig drift och är inte ett utfall av modellen. Tider med saknade givare exkluderas.</div>';
- h+='<h4>Testinställningar (lokalt i denna webbläsare)</h4><div class="bar" style="flex-wrap:wrap">'+ksLocal.thresholds.map((v,i)=>'<label>−'+(i+1)+' över °C <input id="ksT'+i+'" type="number" step="0.1" min="0.1" max="10" value="'+v+'" style="width:75px"></label>').join("")+'<label>Max sänkning <input id="ksDown" type="number" min="0" max="5" value="'+ksLocal.maxDown+'" style="width:65px"></label><label>Max höjning <input id="ksUp" type="number" min="0" max="2" value="'+ksLocal.maxUp+'" style="width:65px"></label><button id="ksSave" class="btn sm">Tillämpa testvärden</button><button id="ksReset" class="btn sm">Återställ</button></div><div class="note">Balanserad modell: 45/60/90/120/180 min före respektive sänkning. Komfortmarginaler: 0,2/0,4/0,6/0,8/&gt;1,0 °C. Saknade givare eller risk för kalla rum blockerar sänkning. Återgång sker stegvis eller omedelbart av säkerhetsskäl.</div>';
+ h+='<h4>Testinställningar för simuleringen (lokalt i denna webbläsare)</h4><div class="bar" style="flex-wrap:wrap">'+ksLocal.thresholds.map((v,i)=>'<label>−'+(i+1)+' över °C <input id="ksT'+i+'" type="number" step="0.1" min="0.1" max="10" value="'+v+'" style="width:75px"></label>').join("")+'<label>Max sänkning <input id="ksDown" type="number" min="0" max="10" value="'+ksLocal.maxDown+'" style="width:65px"></label><label>Max höjning <input id="ksUp" type="number" min="0" max="10" value="'+ksLocal.maxUp+'" style="width:65px"></label><button id="ksSave" class="btn sm">Tillämpa testvärden</button><button id="ksReset" class="btn sm">Återställ</button></div><div class="note">Balanserad simulering: 45/60/90/120/180 min för steg 1–5, därefter 180 min per steg upp till −10. Höjning: 120 min till första steget och 180 min mellan följande steg. Simuleringens tider är jämförelsemodeller; Homeys aktiva tider och villkor styr den verkliga regleringen. Komfortmarginalerna ökar med 0,2 °C per simulerat steg, upp till 2,0 °C. Under 80 % datatäckning blockeras simuleringen; vid minst 80 % vägs tillgängliga givare.</div>';
  h+='<h4>Rumsmål och vikter – lästa från Homey</h4><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Vikt</th></tr></thead><tbody>'+keys.map(k=>'<tr><td>'+esc(HPO_ROOMS.find(r=>r[0]===k)?.[1]||k)+'</td><td>'+fmt(rooms[k].target,1)+'</td><td>'+fmt(rooms[k].min,1)+'</td><td>'+fmt(rooms[k].weight,0)+'</td></tr>').join("")+'</tbody></table></div>';
  h+='<h4>Beslutslogg – senaste 24 kvartarna</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Avvikelse</th><th>Täckning</th><th>A</th><th>B</th><th>C</th><th>B – motivering</th><th>Händelser A/B/C</th></tr></thead><tbody>'+measured.map((x,i)=>({x,i})).slice(-24).reverse().map(({x,i})=>'<tr><td>'+esc(labels[i].label)+'</td><td>'+fmt(x.avg,2)+'</td><td>'+fmt(x.coverage,0)+' %</td>'+results.map(a=>'<td>'+a[i].level+'</td>').join("")+'<td>'+esc(results[1][i].reason)+'</td><td>'+esc(results.map((a,j)=>{const z=a[i],p=i?a[i-1].level:0;return ["A","B","C"][j]+": "+(z.dataBlocked?"Databortfall":z.comfortReturn?"Komfortåtergång":z.comfortBlocked?"Komfortbegränsning":z.level!==p?"Nytt steg "+stepLabel(z.level):"–");}).join(" · "))+'</td></tr>').join("")+'</tbody></table></div></div></section>';
  return h;
@@ -5656,8 +5656,8 @@ function ksBind(el,refresh=()=>renderHeatPump()){
  const b=el.querySelector("#ksRefresh");if(b)b.onclick=()=>{for(const k of hpoCache.keys())if(k.startsWith("ks24:"))hpoCache.delete(k);refresh();};
  const reset=el.querySelector("#ksReset");if(reset)reset.onclick=()=>{ksLocal=KS_DEFAULT;localStorage.removeItem("klimat-sim-v2");refresh();};
  const save=el.querySelector("#ksSave");if(save)save.onclick=()=>{
-  const thresholds=Array.from({length:5},(_,i)=>Number(el.querySelector("#ksT"+i).value)),maxDown=Number(el.querySelector("#ksDown").value),maxUp=Number(el.querySelector("#ksUp").value);
-  if(!thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&x<=10&&(i===0||x>thresholds[i-1]))||!Number.isInteger(maxDown)||maxDown<0||maxDown>5||!Number.isInteger(maxUp)||maxUp<0||maxUp>2){alert("Ange fem stigande positiva temperaturgränser och giltiga maxsteg.");return;}
+  const thresholds=Array.from({length:10},(_,i)=>Number(el.querySelector("#ksT"+i).value)),maxDown=Number(el.querySelector("#ksDown").value),maxUp=Number(el.querySelector("#ksUp").value);
+  if(!thresholds.every((x,i)=>Number.isFinite(x)&&x>0&&x<=10&&(i===0||x>thresholds[i-1]))||!Number.isInteger(maxDown)||maxDown<0||maxDown>10||!Number.isInteger(maxUp)||maxUp<0||maxUp>10){alert("Ange tio stigande positiva temperaturgränser och maxsteg mellan 0 och 10.");return;}
   ksLocal={...KS_DEFAULT,thresholds,maxDown,maxUp};localStorage.setItem("klimat-sim-v2",JSON.stringify(ksLocal));refresh();
  };
 }
@@ -5834,6 +5834,7 @@ function climateBind(root){
  };
 }
 function climateDriveStatus(d){
+ if(d.phase==="paused")return "Pausad · samlar trenddata";
  if(d.phase==="restore_pending")return "Återställning väntar";
  if(d.phase==="restoring")return "Återställer";
  if(d.command==="stop")return "Stopp begärt";
@@ -5898,17 +5899,17 @@ function climateActuatorHtml(){
  const d=hpoRead(CLIMATE_COMMAND_ID),actual=climateReading(hpoRead(CLIMATE_MONITOR_ID)),n=climateStep;
  const phase=climateDriveStatus(d);
  const names={started:"Styrningen startade",adjusted:"NIBE ändrade kurvsteg",restore:"Återställning påbörjad",restored:"Grundvärdet återställt",blocked:"Start spärrad",error:"Fel vid styrning"};
- return '<div class="card" style="margin-top:12px"><h3>Styrlogg för värmepumpen</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Styrflow för begränsad testdrift")+tile("Grundvärde",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",n(actual),"steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><h4>Ändringar som Homey har registrerat</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt värde</th><th>Avläst värde</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(climateStamp(Date.parse(e.at)))+'</td><td>'+esc(names[e.type]||e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
+ return '<div class="card" style="margin-top:12px"><h3>Styrlogg för värmepumpen</h3><div class="rowN" style="--c:3">'+tile("Driftstatus",esc(phase),"","Homey-styrning med registeråterläsning")+tile("Grundvärde",n(d.baseline),"steg","Sparas vid start")+tile("Begärt registervärde",n(d.requested),"steg","Senaste kommando")+tile("Avläst registervärde",n(actual),"steg","Modbus")+tile("Senast verifierat kommando",n(d.verified),"steg","Styrkedjans återläsning")+tile("Återställning",d.restorePending===true?"Väntar":"Ingen rapporterad","","Kontrolleras vid stopp")+'</div><div class="note">'+esc(d.reason||"Inväntar driftsättning")+'</div><h4>Ändringar som Homey har registrerat</h4><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Händelse</th><th>Orsak</th><th>Begärt värde</th><th>Avläst värde</th></tr></thead><tbody>'+((d.events||[]).slice().reverse().map(e=>'<tr><td>'+esc(climateStamp(Date.parse(e.at)))+'</td><td>'+esc(names[e.type]||e.type||"")+'</td><td>'+esc(e.reason||"")+'</td><td>'+n(e.requested)+'</td><td>'+n(e.verified)+'</td></tr>').join("")||'<tr><td colspan="5">Inga styrhändelser ännu.</td></tr>')+'</tbody></table></div></div>';
 }
 function climateTrialHtml(){
  const c=hpoRead(CLIMATE_CONFIG_ID),v=hpoRead("5eef9987-1d27-40f1-af26-7d83cd4a68f0"),p=c.activeTrial||{},age=Date.now()-Date.parse(v.checkedAt),fresh=Number.isFinite(age)&&age>=-60000&&age<12*60000;
  const n=x=>Number.isInteger(x)?String(x):"–";
- return '<div class="card" style="margin-top:12px"><h3>Gränser för aktiv klimatstyrning</h3><div class="rowN" style="--c:3">'+tile("Maximal sänkning",Number.isInteger(p.maxDown)?n(-p.maxDown):"–","steg","Säkerhetsgräns")+tile("Maximal höjning",n(p.maxUp),"steg","Säkerhetsgräns")+tile("Begränsat förslag",fresh?n(v.limitedStep):"–","steg","Endast förhandsberäkning")+'</div><div class="note">Aktiv drift: '+esc(climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID)))+' · Simuleringen behåller hela intervallet −5 till +2. Säkerhetsspärrar: '+esc(fresh?(v.blockers||[]).join(", ")||"Inga":"Status inaktuell")+'</div></div>';
+ return '<div class="card" style="margin-top:12px"><h3>Aktiv klimatstyrning · NIBE-steg</h3><div class="rowN" style="--c:4">'+tile("Maximal sänkning",Number.isInteger(p.maxDown)?n(-p.maxDown):"–","steg","Aktuellt registerspann")+tile("Maximal höjning",n(p.maxUp),"steg","Aktuellt registerspann")+tile("Homeys beräknade steg",fresh?n(v.desired):"–","steg","Före tids- och komfortvillkor")+tile("Senast tillåtna steg",fresh?n(v.limitedStep):"–","steg","Efter säkerhetskontroll")+'</div><div class="note">Aktiv drift: '+esc(climateDriveStatus(hpoRead(CLIMATE_COMMAND_ID)))+' · Regleringsspann i Homey: −'+n(p.maxDown)+' till +'+n(p.maxUp)+' steg. Beräknade steg blir aktiva först när tids-, komfort- och säkerhetsvillkor är uppfyllda. Säkerhetsspärrar: '+esc(fresh?(v.blockers||[]).join(", ")||"Inga":"Status inaktuell")+'</div></div>';
 }
 function climateSafetyHtml(){
  const v=hpoRead("5eef9987-1d27-40f1-af26-7d83cd4a68f0"),age=Date.now()-Date.parse(v.checkedAt),fresh=Number.isFinite(age)&&age>=-60000&&age<12*60000;
- const labels={modbus:"Modbus-kommunikation",simulation:"Aktuellt besluts- och trendunderlag",coverage:"Datatäckning",spa:"SPA verifierad",baseline:"Grundkurva sparad",noRestore:"Ingen väntande återställning",configuration:"Giltig konfiguration",step:"Giltigt kurvsteg",trialLimits:"Giltiga testbegränsningar"};
- return '<div class="card" style="margin-top:12px"><h3>Säkerhetskontroll före aktiv styrning</h3><div class="note">'+esc(fresh?v.reason||"Status saknas":"Säkerhetskontroll saknas eller är inaktuell")+'</div><div class="hp-table-scroll"><table><thead><tr><th>Kontroll</th><th>Status</th></tr></thead><tbody>'+Object.entries(labels).map(([k,label])=>'<tr><td>'+esc(label)+'</td><td>'+(fresh?(v.checks?.[k]===true?"OK":v.checks?.[k]===false?"Spärr":"Okänd"):"–")+'</td></tr>').join("")+'</tbody></table></div><div class="note">Senaste kontroll: '+esc(v.checkedAt||"saknas")+' · Endast läsning. Ingen automatisk skrivning.</div></div>';
+ const labels={modbus:"Modbus-kommunikation",simulation:"Aktuellt besluts- och trendunderlag",coverage:"Datatäckning",spa:"SPA verifierad",baseline:"Grundkurva sparad",noRestore:"Ingen väntande återställning",configuration:"Giltig konfiguration",step:"Giltigt kurvsteg",trialLimits:"Giltigt registerspann"};
+ return '<div class="card" style="margin-top:12px"><h3>Säkerhetskontroll före aktiv styrning</h3><div class="note">'+esc(fresh?v.reason||"Status saknas":"Säkerhetskontroll saknas eller är inaktuell")+'</div><div class="hp-table-scroll"><table><thead><tr><th>Kontroll</th><th>Status</th></tr></thead><tbody>'+Object.entries(labels).map(([k,label])=>'<tr><td>'+esc(label)+'</td><td>'+(fresh?(v.checks?.[k]===true?"OK":v.checks?.[k]===false?"Spärr":"Okänd"):"–")+'</td></tr>').join("")+'</tbody></table></div><div class="note">Senaste kontroll: '+esc(v.checkedAt||"saknas")+' · Denna ruta visar kontrollstatus. Verkliga skrivningar och återläsning visas i styrloggen.</div></div>';
 }
 function climateModbusHtml(){
  const m=hpoRead(CLIMATE_MONITOR_ID),actual=climateReading(m);
@@ -5927,7 +5928,7 @@ function climateReviewHtml(c,d,m,hist,q,fresh,actual,status){
  else if(comfort.coverage===null||comfort.coverage<80){heading="Otillräcklig rumstäckning";message="Viktad datatäckning är under 80 %. Bedöm därför inte komfort eller ändra tider/kurva utifrån den här perioden.";}
  else if(comfort.violations>0){heading="Komfortgräns har underskridits";message="Börja med berört rum, givardata och styrningens väntetid. Om avvikelsen kvarstår efter väntetiden följs timing och rums viktning upp före ändring av värmekurvan.";}
  else if(status!=="På"){heading="Styrningen är inte aktiv";message="Komfortdata kan följas, men periodens regleringseffekt kan inte bedömas som aktiv styrning.";}
- const note=Number.isFinite(q.correction)&&Number.isFinite(q.desired)&&q.correction!==q.desired?"Homeys förslag "+climateStep(q.desired)+" steg är ännu inte samma som simulerat utfall "+climateStep(q.correction)+"; kontrollera visad väntetid innan slutsats.":"Först när komfort, täckning och säkerhetsstatus är godkända granskas väntetider och verifierad temperaturrespons. Därefter kan ändrade reglerparametrar övervägas.";
+ const note=Number.isFinite(q.correction)&&Number.isFinite(q.desired)&&q.correction!==q.desired?"Homeys beräknade steg "+climateStep(q.desired)+" skiljer sig från det tillämpade steget "+climateStep(q.correction)+". Tidsvillkor och säkerhetsspärrar kan fördröja eller begränsa ändringen.":"Först när komfort, täckning och säkerhetsstatus är godkända granskas väntetider och verifierad temperaturrespons. Därefter kan ändrade reglerparametrar övervägas.";
  return '<section class="grp"><h3>Klimatkontroll · löpande bedömning</h3><div class="card"><div class="hpo-period-summary"><h4>'+heading+'</h4><div>'+message+'</div></div><div class="grid" style="margin-top:12px">'+
  tile("Komfort vid nedre gräns",fmt(comfort.score,0),"/ 100",comfort.score===null?"Poäng kräver minst 80 % viktad täckning":"Kvartsmätningar över rummens nedre gräns · 24 h")+
  tile("Viktad datatäckning",fmt(comfort.coverage,0),"%","Minst 80 % för komfortpoäng")+
@@ -5939,7 +5940,7 @@ function climateControlHtml(){
  const q=hist.latest||{},p=c.regulation||{},trial=c.activeTrial||{},age=Date.now()-Date.parse(q.at),fresh=hist.version===2&&age>=-60000&&age<35*60000;
  const actual=climateReading(m),status=climateDriveStatus(d),baseline=Number.isInteger(d.baseline)?d.baseline:null;
  const liveStep=actual!==null&&baseline!==null&&d.armed===true?actual-baseline:null;
- const trials=trial.enabled===true&&Number.isInteger(trial.maxDown)&&Number.isInteger(trial.maxUp)?"Testgränser "+climateStep(-trial.maxDown)+" till "+climateStep(trial.maxUp)+" steg":"Homey";
+ const trials=trial.enabled===true&&Number.isInteger(trial.maxDown)&&Number.isInteger(trial.maxUp)?"Regleringsspann "+climateStep(-trial.maxDown)+" till "+climateStep(trial.maxUp)+" steg":"Homey";
  const n=v=>Number.isFinite(v)?fmt(v,2):"–",step=climateStep,name=climateRoomName;
  const delta=fresh&&Number.isFinite(q.actual)&&Number.isFinite(q.target)?q.actual-q.target:null;
  const missing=(q.missing||[]).map(name).join(", ");
