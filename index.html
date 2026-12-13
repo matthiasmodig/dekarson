@@ -3724,10 +3724,10 @@ async function fillMonthlyHeatWeather(host){
      grade=Number.isFinite(x.heatScore)?x.heatScore>=60?"Gynnsamt":x.heatScore<=40?"Mindre gynnsamt":"Nära jämförelsen":"Saknar underlag",
      savedNote=Number.isFinite(x.savedHeat)?(x.savedHeat>0?"Lägre":"Högre")+" än väntat utifrån vädret"+(Number.isFinite(x.savedKr)?" · "+fmt(x.savedKr,0)+" kr uppskattat":" · kostnadsunderlag saknas"):"Kräver kompletta jämförelsedygn";
    host.innerHTML='<section class="grp energy-weather-bill"><h3>Månadens resultat · uppvärmning</h3><div class="rowN" style="--c:4">'+
-     tileA('data-card="uppv" data-period="manad'","Värme per graddag",current,"kWh/GD",change?change+" mot föregående månad · "+previous+" kWh/GD":"Jämförelse saknas · "+x.c.count+" av "+x.days+" hela dygn")+
-     tileA('data-card="uppv" data-period="manad'","Värmekostnad per graddag",fmt(x.currentCostGd,2),"kr/GD",Number.isFinite(x.previousCostGd)?"Föregående lika långa period "+fmt(x.previousCostGd,2)+" kr/GD"+(deltaCost!=null?" · "+(deltaCost>0?"+":"")+fmt(deltaCost,1)+" %":""):"Kostnadsunderlag saknas")+
-     tileA('data-go-tab="energianalys" data-period="manad'","Värmebetyg",Number.isFinite(x.heatScore)?fmt(x.heatScore,0):"–","/100",grade+" · 50 = samma kWh/GD som jämförelsen")+
-     tileA('data-card="uppv" data-period="manad'","Väderjusterad skillnad",fmt(x.savedHeat,1),"kWh",savedNote)+
+     tileA('data-card="uppv" data-period="manad"',"Värme per graddag",current,"kWh/GD",change?change+" mot föregående månad · "+previous+" kWh/GD":"Jämförelse saknas · "+x.c.count+" av "+x.days+" hela dygn")+
+     tileA('data-card="uppv" data-period="manad"',"Värmekostnad per graddag",fmt(x.currentCostGd,2),"kr/GD",Number.isFinite(x.previousCostGd)?"Föregående lika långa period "+fmt(x.previousCostGd,2)+" kr/GD"+(deltaCost!=null?" · "+(deltaCost>0?"+":"")+fmt(deltaCost,1)+" %":""):"Kostnadsunderlag saknas")+
+     tileA('data-go-tab="energianalys" data-period="manad"',"Värmebetyg",Number.isFinite(x.heatScore)?fmt(x.heatScore,0):"–","/100",grade+" · 50 = samma kWh/GD som jämförelsen")+
+     tileA('data-card="uppv" data-period="manad"',"Väderjusterad skillnad",fmt(x.savedHeat,1),"kWh",savedNote)+
      '</div><div class="note">Jämförelsen använder avslutade dygn i månaden mot samma antal dygn föregående månad (bas '+fmt(x.base,1)+' °C). kr/GD påverkas också av elpris och användningstid. Positiv väderjusterad skillnad betyder mindre värmeel än väntat; kronor är uppskattade med periodens viktade värmepris. Komfort bedöms separat. Detta ändrar inte elräkningsprognosen för hela huset.</div><div class="bar"><button class="btn sm" data-go-tab="energianalys">Öppna detaljerad analys</button></div></section>';
  }catch(e){if(host.isConnected)host.innerHTML='<div class="note">Väderjämförelsen kunde inte läsas in.</div>';}
 }
