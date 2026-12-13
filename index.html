@@ -3048,9 +3048,7 @@ async function renderEnergi(){
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>comparisonAxisDate(R,i*b));
-  if(is235&&R.len===1){try{h+=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);}catch(e){h+=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}}
-  else if(false)h+=`<div class="card" style="margin:14px 0"><h2>${u==="kr"?"Kostnad (kr)":"Förbrukning (kWh)"} per ${b===1?"dygn":(b===7?"vecka":"30 dagar")}</h2><div class="note">Staplar visas endast för intervall med fullständigt mätunderlag.</div>
-    <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)+(energyTail(R)?1:0)?labelDate(addDays(R.ps,i*b)):""):null)}</div>`;
+  const hasDayTrend=is235&&R.len===1;
 
   if(is235){
     const ROWS=[{k:"tibber",name:"Hela huset",total:true},{k:"hush",name:"Hushållsström"},{k:"uppv",name:"Uppvärmning"},{k:"elbil",name:"ELBIL"},{k:"ovr",name:"Övrigt"}];
@@ -3090,6 +3088,13 @@ async function renderEnergi(){
     h+=`</details>`;
   }else{
     h+=`<div class="note">Dekarsön 236 räknas ur den kumulativa räknaren i den virtuella energiöversikten och finns därför bara sedan den togs i drift. Dagens värde visas först när dygnet är slut. Kostnaden använder Tibber-priset för 235 plus påslag.</div>`;
+  }
+
+  if(hasDayTrend){
+    try{
+      const trend=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);
+      h+=detBox("timtrend","Timtrend under dagen",'<div class="note">Sekundär vy längst ned på sidan. Jämför timme för timme och håll pekaren över staplarna för värden.</div>'+trend,false,"Vald dag · kostnad och förbrukning");
+    }catch(e){h+=detBox("timtrend","Timtrend under dagen",`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`,false,"Sekundär analys");}
   }
 
   $("#p-energi").innerHTML=h;
