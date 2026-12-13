@@ -1590,8 +1590,8 @@ function climateSwitchBtn(){
  return '<button class="btn sm" data-climate-switch="1" style="background:#52647a;border-color:#52647a;color:#fff;font-weight:600;white-space:nowrap;flex-shrink:0" title="Starta eller stäng klimatstyrning">Klimat Start/Stopp</button>';
 }
 function elNuBtn(){return `<button class="btn sm" data-act="elnu" style="background:#16844a;border-color:#16844a;color:#fff;font-weight:600" title="Visa El nu; WhatsApp skickas separat">El nu${state.flash.elnu?" ✓":""}</button>`;}
-const SMHI_DEKARSON_URL="https://www.smhi.se/vader/prognoser-och-varningar/vaderprognos/q/Gullvik/%C3%96rnsk%C3%B6ldsvik/2709902";
-function weatherForecastBtn(){return `<a class="btn sm" href="${SMHI_DEKARSON_URL}" target="_blank" rel="noopener" title="SMHI:s 10-dygnsprognos nära Dekarsön">Väderprognos</a>`;}
+const SMHI_DEKARSON_URL="https://www.smhi.se/vader/prognoser-och-varningar/vaderprognos/q/%C3%96rnsk%C3%B6ldsvik/Dekars%C3%B6n/2717837";
+function weatherForecastBtn(){return `<a class="btn sm" href="${SMHI_DEKARSON_URL}" target="_blank" rel="noopener" title="SMHI:s 10-dygnsprognos för Dekarsön">Väderprognos</a>`;}
 function elNuHtml(){
   const g=id=>state.devices[id],v=(d,k)=>d&&d.available!==false&&d.capabilitiesObj&&d.capabilitiesObj[k]?d.capabilitiesObj[k].value:null;
   const demo=isDemo(),live=g(ELNU.live),mon=g(ELNU.month),pr=g(ELNU.price);
