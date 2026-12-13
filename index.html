@@ -3031,6 +3031,7 @@ async function renderEnergyCheck(){
     <div class="note">${dailyClimate?"Temperaturkorrigerade nyckeltal visas i analysen nedan.":"Temperaturkorrigerade nyckeltal visas nedan."}</div><div class="note">Streckad stapel visar ofullständigt underlag eller kategoriavvikelse. Giltiga delvärden visas ändå. Ej kategoriserad energi visas separat; saknade värden räknas inte som noll. Utetemperaturen är gemensam för 235 och 236.</div>
     <div class="grid" style="margin-top:12px">${(()=>{const a=eaCategorySummary(selected,keys.length);return keys.map((k,i)=>tile(names[i],fmt(a.values?.[i],2),"kWh",a.coverage[i]+" av "+selected.length+(dailyMode?" dygn":" kvart")+" med värde"+(a.partial?" · kontrollera täckning":""))).join("");})()}</div></section>`;
   if(R.ps)h+=observedCostBridgeHtml(compared,prev);
+  h+=`<details class="det energy-secondary" id="ea-period-details"><summary><h3>Detaljerat mätunderlag</h3><span class="note">Periodvärden, kostnadsbalans och kategoriutveckling</span></summary><div class="energy-details-body">`;
   h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card ea-period" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th>${names.map(n=>`<th>${esc(n)} kWh</th>`).join("")}<th>Rörlig kr</th><th>kr/kWh</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
     ${series.slice().reverse().map(p=>`<tr><td>${esc(p.label)}</td><td>${p.status}</td><td>${fmt(p.total,3)}</td>${keys.map((k,i)=>`<td>${fmt(p.categories?.[i],3)}${p.categoryCoverage?.[i]===0?"":p.partial?" *":""}</td>`).join("")}<td>${fmt(p.cost,2)}</td><td>${fmt(p.total>0&&Number.isFinite(p.cost)&&Number.isFinite(p.measured)&&Number.isFinite(p.pricedMinutes)&&Math.abs(p.measured-p.pricedMinutes)<0.1?p.cost/p.total:null,2)}</td><td>${fmt(p.measured,1)}${p.expected>0?" / "+fmt(p.expected,0):""}</td><td>${fmt(p.pricedMinutes,1)}</td></tr>`).join("")}
   </tbody></table>${series.length?"":'<div class="note">Ingen detaljerad historik i vald period. Välj dygn, vecka eller månad för äldre värden.</div>'}</div>
@@ -3048,9 +3049,11 @@ async function renderEnergyCheck(){
   const labels=series.map(p=>p.shortLabel),costSeries=keys.map((key,i)=>({name:names[i],color:colors[i],unit:"kr",vals:series.map(p=>p.costs[i]),index:i})).filter(x=>state.eaGroups?.[prop]?.[x.index]!==false);
   h+=`<section class="grp"><h3>Rörlig kostnad per kategori</h3><div class="card">${costSeries.length?multiLine(costSeries,labels):'<div class="note">Välj minst en energigrupp för att visa kostnad.</div>'}
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
+  h+=`</div></details><details class="det energy-secondary" id="ea-climate-details"><summary><h3>Klimatkontroll och påverkan</h3><span class="note">Temperaturjustering, komfort och flyttbar elanvändning</span></summary><div class="energy-details-body">`;
   h+=dailyClimate?'<div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+(Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17)+'"> °C</label></div>'+climateDailyHtml(dailyClimate,R):energyInsightsHtml(R.ps?compared:selected,prev,is235,dailyMode);
   if(is235)h+=flexPolicyHtml();
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
+  h+=`</div></details>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
   state.eaExport={prop,names,series,from:R.s,to:R.e};
