@@ -924,10 +924,10 @@ function addEstKr(S){
   return S;
 }
 function sumRange(series,metric,s,e){
-  if(!series)return {v:null,missing:diffDays(s,e)+1,n:diffDays(s,e)+1};
+  if(!series)return {v:null,missing:Math.max(0,diffDays(s,e)+1),n:Math.max(0,diffDays(s,e)+1),coverage:null};
   let v=0,miss=0,n=0;
   for(let d=s;d<=e;d=addDays(d,1)){n++;const x=series[metric]?.[d];if(!Number.isFinite(x))miss++;else v+=x;}
-  return {v:miss===n?null:v,missing:miss,n};
+  return {v:miss===n?null:v,missing:miss,n,coverage:n?(n-miss)/n:null};
 }
 function dayArray(series,metric,s,len){const a=[];for(let i=0;i<len;i++){const x=series?.[metric]?.[addDays(s,i)];a.push(Number.isFinite(x)?x:null);}return a;}
 function bucketize(a,b){const o=[];for(let i=0;i<a.length;i+=b){const sl=a.slice(i,i+b);o.push(sl.length&&sl.every(Number.isFinite)?sl.reduce((p,c)=>p+c,0):null);}return o;}
@@ -3781,7 +3781,7 @@ function detailLiveTotal(k){
 }
 function detailComparison(T,R){
  const [a,p]=periodValues(T,"kwh",R),[b,q]=periodValues(T,"kr",R);
- const rate={rate:a.v>0&&Number.isFinite(b.v)&&(R.partial?a.missing===0&&b.missing===0&&a.minutes===b.minutes:a.missing===0&&b.missing===0)?b.v/a.v:null,days:a.n-a.missing};
+ const rate={rate:a.v>0&&Number.isFinite(b.v)&&(R.partial?a.missing===0&&b.missing===0&&a.minutes===b.minutes:a.missing===0&&b.missing===0)?b.v/a.v:null,days:R.partial?0:Math.max(0,a.n-a.missing),minutes:R.partial?a.minutes:null};
  const pct=(x,y)=>comparableTotals(x,y,R)&&y.v>0?fmt(100*(x.v/y.v-1),1)+" %":"–";
  return {a,b,p,q,rate,pctK:pct(a,p),pctKr:pct(b,q)};
 }
@@ -3818,7 +3818,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   h+='<section class="grp"><h3>3 · Vald period</h3><div class="note">'+esc(R.ps?comparisonLabel(R):R.s+" – "+R.e)+'</div><div class="rowN" style="--c:4">'+
     tile("Energi",fmt(c.a.v,2),"kWh",R.ps?"Jämförelse "+fmt(c.p?.v,2)+" kWh · "+c.pctK+(R.partial?" · "+fmt(c.a.minutes/60,1)+" h":""):"")+
     tile("Kostnad",fmt(c.b.v,2),"kr",R.ps?"Jämförelse "+fmt(c.q?.v,2)+" kr · "+c.pctKr+(R.partial?" · "+fmt(c.b.minutes/60,1)+" h":""):"")+
-    tile("Snittpris",fmt(c.rate.rate,2),"kr/kWh",c.rate.days+" matchade dygn")+
+    tile("Snittpris",fmt(c.rate.rate,2),"kr/kWh",R.partial?fmt(c.rate.minutes/60,1)+" matchade timmar":c.rate.days+" matchade dygn")+
     tile("Mättäckning",c.a.n-c.a.missing+" / "+c.a.n,"dygn","Kostnad "+(c.b.n-c.b.missing)+" / "+c.b.n)+'</div>';
   if(k==="uppv"){
     if(climate)h+='<div class="note">Fördjupad referensanalys, energipoäng och besparingsdiagram finns under Energianalys.</div>';
