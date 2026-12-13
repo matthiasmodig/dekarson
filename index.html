@@ -2651,6 +2651,13 @@ function energyClimateNote(selected,prev,is235){
   const deltaText=c.ratio!=null&&p.ratio>0?" · förändring "+fmt(100*(c.ratio/p.ratio-1),1)+" %":"";
   return "<b>"+(is235?"Uppvärmning":"Luftvärmepump")+": "+fmt(c.ratio,2)+" kWh/GD</b> · jämförelse "+fmt(p.ratio,2)+" kWh/GD"+deltaText+" · bas "+fmt(base,1)+" °C · "+fmt(c.minutes/60,1)+" h matchad mättid (jämförelse "+fmt(p.minutes/60,1)+" h). Energi dividerad med graddagar, inte total hushållsenergi.";
 }
+function observedPricePerformance(rows){
+ const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
+ const a=valid.reduce((x,r)=>({e:x.e+r.e,c:x.c+r.e*r.rate,t:x.t+r.m,p:x.p+r.rate*r.m}),{e:0,c:0,t:0,p:0});
+ if(!a.t||!a.e)return null;
+ const average=a.p/a.t,paid=a.c/a.e,reference=a.e*average;
+ return {average,paid,saved:reference-a.c,index:average>0?100*paid/average:null,minutes:a.t,count:valid.length};
+}
 function energyPriceExposure(rows){
   const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&r.m>0);
   if(!valid.length)return null;
@@ -2669,12 +2676,12 @@ function energyInsightsHtml(selected,prev,is235,dailyMode){
     tile("Graddagar",fmt(cur.degrees,2),"","Referens "+fmt(base,1)+" °C")+
     tile("Energi per graddag",fmt(cur.ratio,2),"kWh/GD","Jämförelse: "+fmt(old.ratio,2)+" kWh/GD")+
     tile("Förändring per graddag",fmt(change,1),"%","Endast matchat underlag")+'</div><div class="note">'+fmt(cur.minutes/60,1)+' mättimmar i vald period · '+fmt(old.minutes/60,1)+' h i jämförelsen. Graddagar uppskattas från registrerade temperaturmedel; måttet är en indikator, inte en fullständig vädernormalisering.</div></section>';
-  if(!dailyMode){const p=energyPriceExposure(selected);
+  if(!dailyMode){const p=energyPriceExposure(selected),v=observedPricePerformance(selected);
     h+='<section class="grp"><h3>Elpris och nattförbrukning</h3><div class="grid">'+
-    tile("Viktat rörligt elpris",fmt(p&&p.total>0?p.cost/p.total:null,2),"kr/kWh","Endast prissatta intervall")+
+    tile("Prisindex",fmt(v?.index,1),"","100 = tidsvägt medelpris; lägre är bättre")+tile("Prisutfall mot jämn förbrukning",fmt(v?.saved,2),"kr","Positivt = lägre kostnad än jämn last")+tile("Tidsvägt referenspris",fmt(v?.average,2),"kr/kWh","Samma prissatta mätintervall")+
     tile("Andel i dyrare intervall",fmt(p?.expensiveShare,1),"%","Prisgräns: "+fmt(p?.high,2)+" kr/kWh")+
     tile("Nattmedeleffekt",fmt(p?.nightPower,0),"W","01–05 · "+fmt((p?.nightMinutes||0)/60,1)+" h mättid")+
-    tile("Prissatt mättid",fmt((p?.minutes||0)/60,1),"h","Vald period")+'</div><div class="note">Dyrare intervall definieras med övre kvartilen i observerade priser; nattmedel är faktisk förbrukning inklusive värme och laddning, inte ren standbylast.</div></section>';
+    tile("Prissatt mättid",fmt((p?.minutes||0)/60,1),"h","Vald period")+'</div><div class="note">Prisutfallet är en jämförelse med hypotetiskt jämn förbrukning, inte verifierad styrbesparing eller optimal möjlig kostnad. Dyrare intervall definieras med övre kvartilen i observerade priser; nattmedel är faktisk förbrukning inklusive värme och laddning, inte ren standbylast.</div></section>';
   }else h+='<div class="note">Välj timme eller kvart inom den detaljerade historiken för att analysera prisexponering och nattmedeleffekt.</div>';
   return h;
 }
