@@ -1,4 +1,5 @@
-/* Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
+/* Kontoregister v1 – produktionspublicering.
+   Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
    Hemligheter (Cloudflare secrets): CLIENT_ID, CLIENT_SECRET, ALLOWED_EMAIL, USERS
    USERS = JSON med användare till inloggningssidan: {"matthias":"pbkdf2$100000$salt$hash","anna":"..."}; skapa varje värde med: node worker/hash.js "lösenord"
    Variabel: SITE_ORIGIN (t.ex. https://dekarson.matthiasmodig.se)
@@ -34,6 +35,7 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
+      if (url.pathname === "/account-health" && req.method === "GET") { const r=await registryCall(env,"/health",{});return json(r.body,r.status,cors); }
       if (url.pathname === "/auth" && req.method === "POST") return await auth(req, env, cors);
       if (url.pathname === "/login") return await login(url, env);
       if (url.pathname === "/callback") return await callback(url, env, req);
@@ -186,14 +188,9 @@ async function registryCall(env,path,body){
 }
 async function accountContext(req,env){
   const token=bearer(req);if(!token)return {token:null,identity:null};
-  let r=await registryCall(env,"/session",{token});
+  const r=await registryCall(env,"/session",{token});
   if(r.status!==200)throw Error("Session validation failed");
-  let legacy=null;
-  if(!r.body.known){
-    legacy=await env.KV.get("sess:"+token);
-    if(legacy){r=await registryCall(env,"/session",{token,legacy});if(r.status!==200)throw Error("Session validation failed");}
-  }
-  return {token,legacy,identity:r.body.identity||null};
+  return {token,legacy:null,identity:r.body.identity||null};
 }
 async function sessionIdentity(req,env){return (await accountContext(req,env)).identity?.user||null;}
 async function sessionOk(req,env){return !!(await sessionIdentity(req,env));}

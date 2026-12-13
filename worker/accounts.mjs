@@ -46,6 +46,7 @@ export class AccountRegistry {
         if(!key||key==="1"||own(users,key)||typeof hash!=="string")throw Error("Invalid legacy account");
         users[key]={hash,role:admins.includes(key)?"admin":env.CONTROL_USERS===undefined||control.includes(key)?"controller":"viewer",version:0,disabled:false};
       }
+      if(!Object.values(users).some(r=>r.role==="admin"))throw Error("ADMIN_USERS must match an existing USERS account before migration");
       await this.storage.put("registry",users);
     });
   }
@@ -76,8 +77,9 @@ export class AccountRegistry {
   async login(b){
     if(typeof b.user!=="string"||b.user.length>128||typeof b.pass!=="string"||b.pass.length>1024)return err("Ogiltig inloggning.");
     const ip=String(b.ip||"unknown").slice(0,100),rate="login:"+ip;
-    if(!await this.attempt(rate))return err("För många försök. Vänta 15 minuter.",429);
     const name=normalize(b.user),users=await this.storage.get("registry"),r=own(users,name)?users[name]:null;
+    if(!await this.attempt(rate))return err("För många försök. Vänta 15 minuter.",429);
+    if(r&&!await this.attempt("login-user:"+name))return err("För många försök. Vänta 15 minuter.",429);
     const verified=await verify(b.pass,r?.hash||DUMMY);
     if(!r||r.disabled||r.deleted||!verified)return err("Fel användarnamn eller lösenord.",401);
     return this.storage.transaction(async tx=>{
@@ -85,6 +87,7 @@ export class AccountRegistry {
       if(!c||c.disabled||c.deleted||c.version!==r.version||c.hash!==r.hash)return err("Kontot ändrades. Logga in igen.",401);
       const token=await this.issue(tx,name,c.version);
       await tx.delete("rate:"+rate);
+      await tx.delete("rate:login-user:"+name);
       return ok({session:token,user:name,role:c.role});
     });
   }
@@ -107,7 +110,7 @@ export class AccountRegistry {
     if(i.owner){
       if(Date.now()-i.issued>WINDOW)return err("Logga in på nytt med Homey för att ändra användare.",403);
     }else{
-      const rate="reauth:"+b.token;
+      const rate="reauth:"+i.user;
       if(!await this.attempt(rate))return err("För många lösenordsförsök. Vänta 15 minuter.",429);
       if(!actor||!await verify(b.currentPassword,actor.hash))return err("Fel nuvarande lösenord.",403);
       await this.storage.delete("rate:"+rate);
@@ -146,6 +149,7 @@ export class AccountRegistry {
         if(a==="delete"){next.disabled=true;next.deleted=true;next.hash=null;}
         all[target]=next;
       }
+      if(!Object.values(all).some(r=>r.role==="admin"&&!r.disabled&&!r.deleted))return err("Minst en aktiv administratör måste finnas.",409);
       await tx.put("registry",all);
       return ok({accountVersion:1,signedOut:self});
     });
@@ -157,7 +161,8 @@ export class AccountRegistry {
     if(!b||typeof b!=="object")return reply({error:"Ogiltig begäran"},400);
     const path=new URL(req.url).pathname;
     let result;
-    if(path==="/auth")result=await this.login(b);
+    if(path==="/health"){const users=await this.storage.get("registry");result=ok({accountVersion:1,ready:Object.values(users).some(r=>r.role==="admin"&&!r.disabled&&!r.deleted)});}
+    else if(path==="/auth")result=await this.login(b);
     else if(path==="/session")return reply(await this.identity(this.storage,b.token,b.legacy));
     else if(path==="/owner")result=await this.storage.transaction(async tx=>ok({session:await this.issue(tx,"1",0)}));
     else if(path==="/logout"){
