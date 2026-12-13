@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {degreeDay,heatMetrics,cop,costBridge,pricePerformance,priceIndex,scoreLower,combinedSavings,forecastLinear,periods,flexibleCost,weatherCostBridge,forecastWeather} from './analytics.mjs';
+import {degreeDay,heatMetrics,cop,costBridge,pricePerformance,priceIndex,scoreLower,combinedSavings,forecastLinear,periods,flexibleCost,weatherCostBridge,forecastWeather,matchedPeriod} from './analytics.mjs';
 // Synthetic unit-test fixtures only; never presented as measured data.
 const day={heat:20,minutes:1440,outMinutes:1440,outSum:0,negativeMinutes:0,nibeEnergy:5,nibeProduction:20,nibeMinutes:1440};
 assert.equal(degreeDay(day),17);
@@ -38,3 +38,11 @@ assert.equal(weatherCostBridge({energy:100,cost:200,gd:0},{energy:90,cost:270,gd
 assert.equal(forecastWeather({actual:20,observedGD:10,remainingGD:15,reference:2}).total,50);
 assert.equal(forecastWeather({actual:20,observedGD:10,remainingGD:null,reference:2}),null);
 console.log('Analytics tests passed');
+
+assert.deepEqual(matchedPeriod('2026-12-13','today',720).previousEndExclusive,{date:'2026-12-12',minute:720});
+assert.deepEqual(matchedPeriod('2026-12-13','week',720).previousEndExclusive,{date:'2026-12-06',minute:720});
+assert.deepEqual(matchedPeriod('2026-12-13','month',720).previousEndExclusive,{date:'2026-11-13',minute:720});
+assert.equal(matchedPeriod('2026-03-31','month',720).capped,true);
+assert.deepEqual(matchedPeriod('2026-03-31','month',720).currentEndExclusive,{date:'2026-03-29',minute:0});
+assert.deepEqual(matchedPeriod('2026-12-13','lastMonth',720).previousEndExclusive,{date:'2026-11-01',minute:0});
+assert.equal(matchedPeriod('2026-12-13','today',1441),null);
