@@ -959,7 +959,7 @@ function comparisonLabel(R){
  const hours=R.partial?" kl. 00:00–"+energyLocalTime.format(Math.floor(Date.now()/3600000)*3600000).slice(-5):"";
  return span(R.s,R.ce)+hours+" mot "+span(R.ps,R.pe)+hours;
 }
-function comparableTotals(a,b,R){return !!(a&&b&&a.n>0&&b.n>0&&(a.n===b.n||R?.full)&&a.missing===0&&b.missing===0&&(!R?.partial||(a.expected>0&&a.expected===b.expected&&a.minutes===b.minutes))&&Number.isFinite(a.v)&&Number.isFinite(b.v));}
+function comparableTotals(a,b,R){return !!(a&&b&&a.n>0&&b.n>0&&(a.n===b.n||R?.full)&&a.missing===0&&b.missing===0&&(!R?.partial||(a.expected>0&&a.expected===b.expected&&a.minutes===b.minutes))&&(a.tailExpected===b.tailExpected&&a.tailMinutes===b.tailMinutes)&&Number.isFinite(a.v)&&Number.isFinite(b.v));}
 function comparisonSlots(day,other,now,step){
  const slots=date=>{
   const byTime=new Map(),seen=new Map(),end=energyDayStart(addDays(date,1));
@@ -1010,6 +1010,7 @@ function partialEnergy(T,R,metric,now=Date.now()){
 }
 function energyTail(R){
  if(!["week","month"].includes(R.kind)||!R.ps||R.partial||R.full||R.e!==todayStr()||R.ce!==addDays(R.e,-1))return null;
+ if(Date.now()<energyDayStart(R.e)+3600000)return null;
  const prior=addDays(R.pe,1);
  if(prior>=R.s)return null;
  if(R.kind==="month"&&prior.slice(0,7)!==R.ps.slice(0,7))return null;
@@ -1021,7 +1022,7 @@ function periodValues(T,metric,R){
  const base=[sumRange(T,metric,R.s,R.ce),sumRange(T,metric,R.ps,R.pe)],tail=energyTail(R);
  if(!tail)return base;
  const extra=partialEnergy(T,tail,metric);
- return base.map((v,i)=>{const x=extra[i];return {...v,v:v.v==null&&x.v==null?null:(v.v??0)+(x.v??0),missing:v.missing+(x.missing?1:0),n:v.n+(x.expected?1:0),tailMinutes:x.minutes,tailExpected:x.expected};});
+ return base.map((v,i)=>{const x=extra[i],n=v.n+(x.expected?1:0),missing=v.missing+(x.missing?1:0);return {...v,v:v.v==null&&x.v==null?null:(v.v??0)+(x.v??0),missing,n,coverage:n?(n-missing)/n:null,tailMinutes:x.minutes,tailExpected:x.expected};});
 }
 function comparisonArray(T,u,R){
  if(!R.ps)return null;
