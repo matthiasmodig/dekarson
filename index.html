@@ -382,7 +382,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
 @media(max-width:600px){.ea-result-card{grid-template-columns:minmax(0,1fr);gap:14px}.ea-context{border-left:0;border-top:1px solid var(--line);padding:10px 0 0}.ea-score-main{gap:0 12px}}
 @media(max-width:380px){main .grid{grid-template-columns:minmax(0,1fr)}main .rowN{gap:7px}main .card{padding:10px}.ea-score-main{grid-template-columns:1fr;gap:10px}.ea-score-main>p{grid-column:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
-.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.ea-gd-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ea-gd-card h4{margin:0 0 4px}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}.ux-live .tile:first-child{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--card))}.ux-live .tile{min-height:112px}.side .ux-nav-group{padding:14px 10px 3px;margin:0;font-size:10px;letter-spacing:.08em}@media(max-width:800px){.side .ux-nav-group{display:none}.ux-live .tile{min-height:96px}}</style>
+.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.ea-gd-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ea-gd-card h4{margin:0 0 4px}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}.ux-live .tile:first-child{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--card))}.ux-live .tile{min-height:112px}.side .ux-nav-group{padding:14px 10px 3px;margin:0;font-size:10px;letter-spacing:.08em}@media(max-width:800px){.side .ux-nav-group{display:none}.ux-live .tile{min-height:96px}}.overview-bill-open{display:block;width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.overview-bill-open:hover .note{text-decoration-color:var(--accent)}.overview-bill-previous{border-left:1px solid var(--line);padding-left:12px}</style>
 </head>
 <body>
 <div id="gate" hidden><form id="gateForm" autocomplete="on"><h1>Dekarsön 235</h1><p>Logga in för att fortsätta</p>
@@ -3105,15 +3105,9 @@ async function renderEnergi(){
   const avg=samePriceTime&&cur.kwh.v>0&&cur.kr.v!=null?cur.kr.v/cur.kwh.v:null,pavg=samePriceTime&&prv&&prv.kwh.v>0&&comparableTotals(cur.kwh,prv.kwh,R)&&comparableTotals(cur.kr,prv.kr,R)?prv.kr.v/prv.kwh.v:null;
   const days=cur[u].n-cur[u].missing||1,pdays=prv?prv[u].n-prv[u].missing||1:1;
   if(is235){const tb=state.devices[cfg.ids.tibber];
-    const pk=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),pw=capVal(tb,"meter_kwh_this_day");let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
+    let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
-    dailyOpsHtml+=grp("Idag och igår",dualTile('data-daily="kr"',"Idag",{v:pk,un:"kr",sub:dayPaceText("kr",pk)},{v:pw,un:"kWh",sub:dayPaceText("kwh",pw)},"sm")+dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+'<div id="daily-dagbok-placeholder"></div>',4,"Dagens förändring jämför matchade mätintervall fram till den senast avslutade mätningen. Gårdagens kort visar hela gårdagen. Kronor avser rörlig kostnad.")+catPowerHtml();}
-  h+=`<section class="grp energy-summary"><div class="energy-section-heading"><h3>Periodens siffror</h3><span>${esc(energyComparisonLabel(R))}</span></div><div class="rowN" style="--c:3">`;
-  const dK=cur.kr.n-cur.kr.missing||1,dW=cur.kwh.n-cur.kwh.missing||1,pdK=prv?prv.kr.n-prv.kr.missing||1:1,pdW=prv?prv.kwh.n-prv.kwh.missing||1:1;
-  h+=dualTile('data-daily="kr"',"Vald period",{v:cur.kr.v,un:"kr",sub:prv?(comparableTotals(cur.kr,prv.kr,R)?delta(cur.kr.v,prv.kr.v,"mot "+fmt(prv.kr.v,0)):"Mot "+fmt(prv.kr.v,0)+" kr · ej jämförbart"):""},{v:cur.kwh.v,un:"kWh",sub:prv?(comparableTotals(cur.kwh,prv.kwh,R)?delta(cur.kwh.v,prv.kwh.v,"mot "+fmt(prv.kwh.v,0)):"Mot "+fmt(prv.kwh.v,0)+" kWh · ej jämförbart"):""},"hero");
-  h+=tileA('data-daily="kr"',"Snittpris",fmt(avg,2),"kr/kWh",pavg!=null?delta(avg,pavg,"mot "+fmt(pavg,2)):"");
-  h+=dualTile('data-daily="kr"',"Per dygn",{v:cur.kr.v!=null?cur.kr.v/dK:null,un:"kr",sub:prv&&comparableTotals(cur.kr,prv.kr,R)?delta(cur.kr.v/dK,prv.kr.v/pdK,""):""},{v:cur.kwh.v!=null?cur.kwh.v/dW:null,un:"kWh",sub:prv&&comparableTotals(cur.kwh,prv.kwh,R)?delta(cur.kwh.v/dW,prv.kwh.v/pdW,""):""});
-  h+=`</div></section>`;
+    dailyOpsHtml+=grp("Igår",dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+'<div id="daily-dagbok-placeholder"></div>',2,"Klicka för att öppna dygnets mätvärden och diagram. Kronor avser rörlig kostnad.");}
   h+=energyOutcomeHtml(cur,prv,R,avg,pavg);
 
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
@@ -3127,7 +3121,7 @@ async function renderEnergi(){
     trendHtml=`<section class="grp energy-trend"><div class="energy-section-heading"><h3>Utveckling över tid</h3><span>${esc(energyComparisonLabel(R))} · ${u==="kr"?"rörlig kostnad":"energi"}</span></div><div class="card"><div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelseperiod</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}<div class="note">${esc(comparisonLabel(R))}. ${b>1?"Staplarna summerar varje intervall. ":""}Saknade mätvärden visas som luckor.</div></div></section>`;
   }
   if(is235)h+='<section class="grp energy-bill-link"><div class="bar" style="margin:0"><div><b>Elräkning, månadsprognos och månadens värmeeffektivitet</b><div class="note" style="margin:3px 0 0">Samlad överblick finns på Översikt. Här visas vald periods energi, kostnad och utveckling.</div></div><span class="grow"></span><button class="btn sm" data-go-tab="oversikt">Öppna Översikt</button></div></section>';
-  if(dailyOpsHtml)h+=`<details class="det energy-secondary" id="energy-daily" ${state.detClosed["energy-daily"]===true?"":"open"}><summary><h3>Idag och igår</h3><span class="note">Dagens tempo, dygnsvärden och drift</span></summary><div class="energy-details-body">${dailyOpsHtml}</div></details>`;
+  if(dailyOpsHtml)h+=`<details class="det energy-secondary" id="energy-daily" ${state.detClosed["energy-daily"]===true?"":"open"}><summary><h3>Senaste avslutade dygn</h3><span class="note">Igår · dagens nuläge och effekt finns på Översikten</span></summary><div class="energy-details-body">${dailyOpsHtml}</div></details>`;
 
   if(is235){
     const ROWS=[{k:"tibber",name:"Hela huset",total:true},{k:"hush",name:"Hushållsström"},{k:"uppv",name:"Uppvärmning"},{k:"elbil",name:"ELBIL"},{k:"ovr",name:"Övrigt"}];
@@ -3730,10 +3724,10 @@ async function fillMonthlyHeatWeather(host){
      grade=Number.isFinite(x.heatScore)?x.heatScore>=60?"Gynnsamt":x.heatScore<=40?"Mindre gynnsamt":"Nära jämförelsen":"Saknar underlag",
      savedNote=Number.isFinite(x.savedHeat)?(x.savedHeat>0?"Lägre":"Högre")+" än väntat utifrån vädret"+(Number.isFinite(x.savedKr)?" · "+fmt(x.savedKr,0)+" kr uppskattat":" · kostnadsunderlag saknas"):"Kräver kompletta jämförelsedygn";
    host.innerHTML='<section class="grp energy-weather-bill"><h3>Månadens resultat · uppvärmning</h3><div class="rowN" style="--c:4">'+
-     tile("Värme per graddag",current,"kWh/GD",change?change+" mot föregående månad · "+previous+" kWh/GD":"Jämförelse saknas · "+x.c.count+" av "+x.days+" hela dygn")+
-     tile("Värmekostnad per graddag",fmt(x.currentCostGd,2),"kr/GD",Number.isFinite(x.previousCostGd)?"Föregående lika långa period "+fmt(x.previousCostGd,2)+" kr/GD"+(deltaCost!=null?" · "+(deltaCost>0?"+":"")+fmt(deltaCost,1)+" %":""):"Kostnadsunderlag saknas")+
-     tile("Värmebetyg",Number.isFinite(x.heatScore)?fmt(x.heatScore,0):"–","/100",grade+" · 50 = samma kWh/GD som jämförelsen")+
-     tile("Väderjusterad skillnad",fmt(x.savedHeat,1),"kWh",savedNote)+
+     tileA('data-card="uppv" data-period="manad',"Värme per graddag",current,"kWh/GD",change?change+" mot föregående månad · "+previous+" kWh/GD":"Jämförelse saknas · "+x.c.count+" av "+x.days+" hela dygn")+
+     tileA('data-card="uppv" data-period="manad","Värmekostnad per graddag",fmt(x.currentCostGd,2),"kr/GD",Number.isFinite(x.previousCostGd)?"Föregående lika långa period "+fmt(x.previousCostGd,2)+" kr/GD"+(deltaCost!=null?" · "+(deltaCost>0?"+":"")+fmt(deltaCost,1)+" %":""):"Kostnadsunderlag saknas")+
+     tileA('data-go-tab="energianalys" data-period="manad","Värmebetyg",Number.isFinite(x.heatScore)?fmt(x.heatScore,0):"–","/100",grade+" · 50 = samma kWh/GD som jämförelsen")+
+     tileA('data-card="uppv" data-period="manad","Väderjusterad skillnad",fmt(x.savedHeat,1),"kWh",savedNote)+
      '</div><div class="note">Jämförelsen använder avslutade dygn i månaden mot samma antal dygn föregående månad (bas '+fmt(x.base,1)+' °C). kr/GD påverkas också av elpris och användningstid. Positiv väderjusterad skillnad betyder mindre värmeel än väntat; kronor är uppskattade med periodens viktade värmepris. Komfort bedöms separat. Detta ändrar inte elräkningsprognosen för hela huset.</div><div class="bar"><button class="btn sm" data-go-tab="energianalys">Öppna detaljerad analys</button></div></section>';
  }catch(e){if(host.isConnected)host.innerHTML='<div class="note">Väderjämförelsen kunde inte läsas in.</div>';}
 }
@@ -6551,13 +6545,13 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("[data-fasinfo]")){openModal("fas236","");return;}
   if(e.target.closest("[data-fashist]")){openModal("fashist","");return;}
   {const h2=e.target.closest("[data-h236]");if(h2){openModal("h236","");return;}}
-  {const jump=e.target.closest("[data-go-tab]");if(jump){showTab(jump.dataset.goTab);return;}}
+  {const jump=e.target.closest("[data-go-tab]");if(jump){if(jump.dataset.period){state.preset=jump.dataset.period;state.cmp="prev";}showTab(jump.dataset.goTab);return;}}
   const nw=e.target.closest("[data-nowmodal]");if(nw){openModal("now","");return;}
   const tpa=e.target.closest("[data-tpavg]");if(tpa){openModal("tpavg","");return;}
   const sb=e.target.closest("[data-status]");if(sb){openModal("status",sb.dataset.status);return;}
   const hp=e.target.closest("[data-hphistory]");if(hp){state.hpDetailPeriod="week";openModal("hphistory",hp.dataset.hphistory);return;}
   const hpp=e.target.closest("[data-hpdetailperiod]");if(hpp){state.hpDetailPeriod=hpp.dataset.hpdetailperiod;renderModal();return;}
-  const kc=e.target.closest("[data-card]");if(kc){state.energyModalMetric="kwh";openModal("card",kc.dataset.card);return;}
+  const kc=e.target.closest("[data-card]");if(kc){if(kc.dataset.period){state.preset=kc.dataset.period;state.cmp="prev";}state.energyModalMetric="kwh";openModal("card",kc.dataset.card);return;}
   const tmo=e.target.closest("[data-tpmode]");if(tmo){state.tpMode=tmo.dataset.tpmode;draw();return;}
   const pp=e.target.closest("[data-plan-preset]");if(pp){const [k,h]=pp.dataset.planPreset.split("|");cfg.plan=cfg.plan||{};cfg.plan.kw=k;cfg.plan.h=h;persist();draw();return;}
   const cc=e.target.closest("[data-chart]");if(cc){openModal("chart",cc.dataset.chart);return;}
@@ -6691,7 +6685,7 @@ document.addEventListener("change",async e=>{
 
 (function(){const m=/[#&]session=([a-f0-9]{64})/.exec(location.hash);if(m){cfg.session=m[1];cfg.demo=false;cfg.mode="cloud";persist();history.replaceState(null,"",location.pathname+location.search);}})();
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.classList&&d.classList.contains("det")&&d.id)state.detClosed[d.id]=!d.open;},true);
-document.addEventListener("keydown",e=>{const t=e.target;if(e.repeat||!["Enter"," "].includes(e.key)||!t.dataset||t.matches("button,input,select,textarea,a"))return;if(t.dataset.hphistory||t.dataset.card||t.dataset.chart||t.dataset.daily||t.dataset.sens||t.dataset.onoff||t.dataset.goto||t.dataset.gport||t.dataset.room||["toggle","adventtoggle","tgl","tglc"].includes(t.dataset.act)){e.preventDefault();t.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}});
+document.addEventListener("keydown",e=>{const t=e.target;if(e.repeat||!["Enter"," "].includes(e.key)||!t.dataset||t.matches("button,input,select,textarea,a"))return;if(t.dataset.hphistory||t.dataset.card||t.dataset.chart||t.dataset.daily||t.dataset.sens||t.dataset.onoff||t.dataset.goto||t.dataset.goTab||t.dataset.billforecast||t.dataset.gport||t.dataset.room||["toggle","adventtoggle","tgl","tglc"].includes(t.dataset.act)){e.preventDefault();t.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}});
 document.addEventListener("mousemove",sensHover);document.addEventListener("touchmove",e=>{if(e.touches[0])sensHover({target:e.target,clientX:e.touches[0].clientX});},{passive:true});
 $("#dlg").addEventListener("close",()=>{state.modal=null;});
 try{applyTheme(localStorage.getItem("homeyTheme")||"auto");}catch(e){applyTheme("auto");}
