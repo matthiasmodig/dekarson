@@ -576,11 +576,18 @@ function vpPhasePower(){
    ===================================================================== */
 function base(){if(isCloud())return cfg.workerUrl.trim().replace(/\/$/,"");const ip=cfg.ip.trim();return /^https?:\/\//.test(ip)?ip.replace(/\/$/,""):"http://"+ip;}
 async function api(path,opt={}){
-  const r=await fetch(base()+path,{...opt,headers:{"Authorization":"Bearer "+(isCloud()?cfg.session:cfg.key),"Content-Type":"application/json"}});
-  if(r.status===401&&isCloud()){cfg.session="";persist();if(typeof gateUpdate==="function")gateUpdate();throw new Error("Du är utloggad. Gå till Admin och logga in med Homey igen.");}
-  if(!r.ok){let bt="";try{bt=(await r.text()).slice(0,160);}catch(e){}throw new Error("Homey svarade "+r.status+" på "+path+(bt?" – "+bt:""));}
-  const t=await r.text();let j=null;try{j=t?JSON.parse(t):null;}catch(e){}
-  return (j&&j.result!==undefined)?j.result:j;
+  const method=String(opt.method||"GET").toUpperCase(),timedRead=method==="GET"&&!opt.signal;
+  const controller=timedRead?new AbortController():null,timer=controller?setTimeout(()=>controller.abort(),20000):null;
+  try{
+    const r=await fetch(base()+path,{...opt,...(controller?{signal:controller.signal}:{}),headers:{"Authorization":"Bearer "+(isCloud()?cfg.session:cfg.key),"Content-Type":"application/json"}});
+    if(r.status===401&&isCloud()){cfg.session="";persist();if(typeof gateUpdate==="function")gateUpdate();throw new Error("Du är utloggad. Gå till Admin och logga in med Homey igen.");}
+    if(!r.ok){let bt="";try{bt=(await r.text()).slice(0,160);}catch(e){}throw new Error("Homey svarade "+r.status+" på "+path+(bt?" – "+bt:""));}
+    const t=await r.text();let j=null;try{j=t?JSON.parse(t):null;}catch(e){}
+    return (j&&j.result!==undefined)?j.result:j;
+  }catch(e){
+    if(controller&&e.name==="AbortError")throw new Error("Homey-anropet överskred 20 sekunder: "+path);
+    throw e;
+  }finally{if(timer)clearTimeout(timer);}
 }
 let LOGLIST=null;
 async function logList(){
@@ -1208,7 +1215,7 @@ function ventGroup(){
 }
 /* ΔT kommer från Homeys Logic-variabler (Delta T VP / Golvvärme / Uterum). Homey är sanningen; dashboarden räknar inte själv. */
 async function loadVars(){
-  if(isDemo())return null;
+  if(isDemo()){state.logicFetchFailed=false;return null;}
   try{if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};state.logicFetchFailed=false;}catch(e){state.logicFetchFailed=true;return null;}
   return state.vars.v;
 }
@@ -4892,9 +4899,10 @@ async function refresh(opts={}){
     if(["flows","styr","oversikt","energi","admin"].includes(state.tab)||opts.flows)await loadFlows(opts.flows);
     drawProp();showErr(null);state.refreshFailed=false;
     await loadVars();observedDriftUpdate();await draw();
-    state.lastRefresh=Date.now();setStatus((isDemo()?"Demo · ":"")+"Uppdaterad "+new Date().toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
+    state.lastRefresh=Date.now();
+    setStatus(state.logicFetchFailed?"Delvis uppdaterad · logikdata saknas":(isDemo()?"Demo · ":"")+"Uppdaterad "+new Date().toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}),state.logicFetchFailed);
   }catch(e){
-    showErr("Kunde inte hämta från Homey: "+e.message+". Kontrollera IP, API-nyckel och att sidan öppnas via http på samma nät.");
+    showErr("Kunde inte hämta från Homey: "+e.message+". "+(isCloud()?"Kontrollera Homey-kopplingen under Administration.":"Kontrollera IP-adress, API-nyckel och att sidan öppnas via http på samma nät."));
     state.refreshFailed=true;observedDriftUpdate();globalDrift();setStatus("Fel",true);
   }finally{busy=false;}
 }
