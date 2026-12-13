@@ -938,7 +938,7 @@ function shiftComparisonMonth(day,offset){
  return addDays(first.toISOString().slice(0,10),Math.min(date,last)-1);
 }
 function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
- const len=diffDays(s,e)+1,partial=s===e&&e===today&&kind==="day";
+ const len=diffDays(s,e)+1,partial=s===e&&e===today&&["day","week","month"].includes(kind);
  let ce=e>=today&&!partial?addDays(today,-1):e;
  if(mode==="none"||ce<s)return {s,e,len,ce,ps:null,pe:null,partial:false};
  const offset=kind==="month"?-1:kind==="quarter"?-3:kind==="year"?-12:0;
@@ -951,7 +951,7 @@ function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
  return {s,e,len,ce,ps,pe,partial,full};
 }
 const comparisonKind=preset=>({idag:"day",vecka:"week",manad:"month",kvartal:"quarter",ar:"year"})[preset]||"custom";
-function comparisonDays(R){return R.ps&&R.pe?diffDays(R.ps,R.pe)+1:0;}
+function comparisonDays(R){return R.ps&&R.pe?Math.max(0,diffDays(R.ps,R.pe)+1):0;}
 function comparisonLabel(R){
  if(!R.ps)return "Ingen jämförelse";
  const span=(a,b)=>a===b?a:a+" – "+b;
@@ -987,8 +987,8 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
   const row=q[t],rate=prices[t]?.["rate"+prop];
   if(key==="vp"){
    const h=hours[t]||hours[t.slice(0,16)+"Z"];
-   if(!(h?.minutes>=57)||!Number.isFinite(h?.e))return null;
-   return m==="kr"?(Math.abs(h.priced-h.e)<1e-5?h.c:null):h.e;
+   if(!(h?.minutes>=57)||!Number.isFinite(h?.e)||h.e<0)return null;
+   return m==="kr"?(Math.abs(h.priced-h.e)<1e-5&&Number.isFinite(h.c)?h.c:null):h.e;
   }
   if(!(row?.minutes>=14.25))return null;
   const sum=(...keys)=>keys.every(k=>Number.isFinite(row[k]))?keys.reduce((a,k)=>a+row[k],0):null;
