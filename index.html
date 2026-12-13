@@ -318,6 +318,29 @@ body.panel .drift-global{top:0}
 .ea-period td:not(:first-child):not(:nth-child(2)),.ea-period th:not(:first-child):not(:nth-child(2)){text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:600px){#p-styr .grid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr))}}
 .bar:has(>[data-climate-switch]) > *, .bar:has(>[data-climate-control]) > *{flex-shrink:0;white-space:nowrap}
+
+/* Shared dashboard UX: preserve action semantics and existing specialized layouts. */
+main{padding:clamp(12px,2vw,24px) clamp(12px,2vw,24px) 70px}
+main h2{font-size:clamp(18px,2vw,23px);letter-spacing:-.025em;line-height:1.25}
+main .grp>h3{font-size:15px;text-transform:none;letter-spacing:0;color:var(--ink);line-height:1.35}
+main .card{min-width:0}
+main .tile .v{font-variant-numeric:tabular-nums;font-size:clamp(24px,2.7vw,34px);overflow-wrap:anywhere}
+main .tile.hero .v{font-size:clamp(32px,3.5vw,42px)}
+main .tile .l,main .tile .s{overflow-wrap:anywhere;line-height:1.35}
+main .tile .v small{font-size:clamp(12px,1.4vw,16px)}
+main .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+main .grid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{cursor:not-allowed;opacity:.55}
+input[type=number]{border:1px solid var(--line);background:var(--card);padding:8px 10px;border-radius:10px;min-height:40px;max-width:100%}
+main .bar label{flex-wrap:wrap;min-width:0}
+main .seg{max-width:100%;flex-wrap:wrap}
+main .hp-table-scroll{overflow-x:auto;max-width:100%}
+main .hp-table-scroll th,main .hp-table-scroll td{font-variant-numeric:tabular-nums}
+.side nav button{min-height:44px}
+@media(max-width:800px){.side nav#nav{flex:0 0 auto}.side nav button{min-height:44px}.top{gap:8px;padding:8px 12px}}
+@media(max-width:480px){main .grid{grid-template-columns:repeat(2,minmax(0,1fr))}main .grid.wide{grid-template-columns:minmax(0,1fr)}main .tile{padding:10px}main .tile .v{font-size:24px}main .tile .l,main .tile .s{font-size:12px}main .seg button{padding:7px 10px}main .bar{gap:8px}}
+@media(max-width:340px){main .grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -329,21 +352,21 @@ body.panel .drift-global{top:0}
 <aside class="side">
   <div class="brand">Dekarsön 235</div>
   <label class="mobile-nav">Meny <select id="mobileNav" aria-label="Meny"></select></label>
-  <nav id="nav">
+  <nav id="nav" aria-label="Huvudmeny">
     <button data-tab="oversikt" aria-selected="true">Översikt</button>
     <button data-tab="styr" aria-selected="false">Enheter</button>
     <button data-tab="plan" aria-selected="false">Planritning</button>
     <button data-tab="energi" aria-selected="false">Energi</button>
     <button data-tab="energianalys" aria-selected="false">Energianalys</button>
     <button data-tab="varmepump" aria-selected="false">Värmepump</button>
-    <button data-tab="driftoptimering" aria-selected="false">Värme och elpris</button>
+    <button data-tab="driftoptimering" aria-selected="false">Klimat och drift</button>
 
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
     <div class="sp"></div>
     <button data-tab="kalender" aria-selected="false">Kalender</button>
     <button data-tab="status" aria-selected="false">Status</button>
-    <button data-tab="admin" aria-selected="false">Admin</button>
+    <button data-tab="admin" aria-selected="false">Administration</button>
   </nav>
   <div class="foot">
     <div class="seg sm" id="segTheme" role="group" aria-label="Tema"><button data-theme="auto">Auto</button><button data-theme="light">Ljust</button><button data-theme="dark">Mörkt</button></div>
