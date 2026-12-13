@@ -3874,25 +3874,27 @@ function detailExtremes(T,R){
   return cards("Högsta energi","e","kWh",true)+cards("Lägsta energi","e","kWh",false)+cards("Dyraste dygn","c","kr",true)+cards("Billigaste dygn","c","kr",false)+cards("Högsta snittpris","rate","kr/kWh",true)+cards("Lägsta snittpris","rate","kr/kWh",false);
 }
 function heatingInsight(c,R,climate){
-  const lines=[];
-  const describe=(now,prior,label)=>{
-    if(!Number.isFinite(now?.v)||!Number.isFinite(prior?.v)||prior.v<=0)return null;
-    const pct=100*(now.v/prior.v-1),direction=pct>0.5?"högre":pct<-.5?"lägre":"ungefär oförändrad";
-    return `${label} är ${direction} (${fmt(now.v,1)} mot ${fmt(prior.v,1)} ${label==="Energi"?"kWh":"kr"}, ${pct>0?"+":""}${fmt(pct,1)} %).`;
-  };
-  if(R.ps&&comparableTotals(c.a,c.p,R))lines.push(describe(c.a,c.p,"Energi"));
-  if(R.ps&&comparableTotals(c.b,c.q,R))lines.push(describe(c.b,c.q,"Kostnad"));
-  if(R.ps&&comparableTotals(c.a,c.p,R)&&comparableTotals(c.b,c.q,R)){
-    const eDelta=c.a.v-c.p.v,kDelta=c.b.v-c.q.v,rateNow=c.a.v>0?c.b.v/c.a.v:null,rateThen=c.p.v>0?c.q.v/c.p.v:null;
-    if(Number.isFinite(rateNow)&&Number.isFinite(rateThen)&&eDelta*kDelta<0)lines.push(`Kostnad och energimängd rör sig åt olika håll; snittpriset ändrades från ${fmt(rateThen,2)} till ${fmt(rateNow,2)} kr/kWh.`);
-  }
+  const lines=[],costComparable=!!(R.ps&&comparableTotals(c.b,c.q,R)),costDelta=costComparable?c.b.v-c.q.v:null;
+  const costPct=costComparable&&c.q.v>0?100*Math.abs(costDelta)/c.q.v:null;
+  const outcome=!costComparable?"Kostnadsutfall kan inte jämföras säkert med föregående period.":Math.abs(costDelta)<0.005?"Kostnaden är i nivå med jämförelseperioden.":`${fmt(Math.abs(costDelta),0)} kr ${costDelta<0?"lägre":"högre"} rörlig uppvärmningskostnad än jämförelseperioden${costPct!=null?" ("+fmt(costPct,1)+" %)":""}.`;
+  if(R.ps&&comparableTotals(c.a,c.p,R)){
+    const pct=c.p.v>0?100*(c.a.v/c.p.v-1):null,direction=pct==null?(c.a.v>0?"högre":"i nivå"):pct>0.5?"högre":pct<-.5?"lägre":"ungefär oförändrad";
+    lines.push(`Energin är ${direction}: ${fmt(c.a.v,1)} mot ${fmt(c.p.v,1)} kWh${pct==null?"":" ("+(pct>0?"+":"")+fmt(pct,1)+" %)"}.`);
+  }else lines.push("Energiunderlaget räcker inte för en säker jämförelse med föregående period.");
+  let wxChange=null;
   if(climate){
-    const base=Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17,wx=climateDailyCompare(climate,R,base);
-    if(Number.isFinite(wx.change))lines.push(`Väderjusterat: ${fmt(wx.pc.ratio,2)} mot ${fmt(wx.pp.ratio,2)} kWh/GD (${wx.change>0?"+":""}${fmt(wx.change,1)} %), bas ${fmt(base,1)} °C · ${wx.pc.count} och ${wx.pp.count} kompletta dygn.`);
-    else lines.push("Väderjusterad jämförelse väntar på kompletta dygn med både energi och utetemperatur i båda perioderna.");
+    const base=Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17,wx=climateDailyCompare(climate,R,base);wxChange=Number.isFinite(wx.change)?wx.change:null;
+    if(wxChange!=null){
+      lines.push(`Väderjusterat: ${fmt(wx.pc.ratio,2)} mot ${fmt(wx.pp.ratio,2)} kWh/GD (${wxChange>0?"+":""}${fmt(wxChange,1)} %), bas ${fmt(base,1)} °C.`);
+      if(costComparable&&Math.abs(costDelta)>=0.005){
+        if(costDelta>0&&wxChange<=0)lines.push("Notan blev högre trots lägre eller oförändrad energi per graddag; det finns inget tecken här på ökad väderjusterad elanvändning.");
+        else if(costDelta>0&&wxChange>0)lines.push("Både kostnaden och energi per graddag ökade. Det är ett sämre utfall än jämförelseperioden, men räcker inte ensamt för att slå fast att energi har slösats.");
+        else if(costDelta<0&&wxChange>0)lines.push("Notan blev lägre, men energi per graddag ökade. Lägre kostnad betyder alltså inte i sig lägre väderjusterad förbrukning.");
+        else lines.push("Både kostnaden och energi per graddag blev lägre än i jämförelseperioden.");
+      }
+    }else lines.push("Väderjusterad jämförelse saknas: båda perioderna behöver kompletta dygn med energi och utetemperatur.");
   }
-  if(!lines.some(Boolean))lines.unshift("Jämförbara mätvärden saknas ännu för en säker analys.");
-  return '<div class="card insight-card"><b>Analys av vald period</b><ul>'+lines.filter(Boolean).map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul><div class="note">Jämförelsen följer vald period och matchade mätintervall. kWh/GD beskriver energi i förhållande till utetemperaturen, inte komfort eller verkningsgrad.</div></div>';
+  return '<div class="card insight-card"><b>Besparing eller högre kostnad?</b><p><strong class="'+(costDelta==null||Math.abs(costDelta)<0.005?"":costDelta<0?"down":"up")+'">'+esc(outcome)+'</strong></p><ul>'+lines.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul><div class="note">Kronbeloppet är skillnaden mot föregående jämförbara period, inte en bevisad besparing från en viss åtgärd. kWh/GD jämför energianvändning med utetemperaturen; det mäter inte komfort eller värmepumpens verkningsgrad.</div></div>';
 }
 function heatingEnergyModal(T,R,S,climate){
   let h=modalHead("Uppvärmning");
