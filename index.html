@@ -2980,7 +2980,7 @@ async function renderEnergi(){
   const [ckwh,pkwh]=periodValues(T,"kwh",R),[ckr,pkr]=periodValues(T,"kr",R);
   const cur={kwh:ckwh,kr:ckr},prv=R.ps?{kwh:pkwh,kr:pkr}:null;
   const other=u==="kr"?"kwh":"kr",oun=unitName(other);
-  const samePriceTime=R.partial?cur.kr.minutes===cur.kwh.minutes:cur.kr.missing===0&&cur.kwh.missing===0;
+  const samePriceTime=R.partial?cur.kr.missing===0&&cur.kwh.missing===0&&cur.kr.minutes===cur.kwh.minutes:cur.kr.missing===0&&cur.kwh.missing===0;
   const avg=samePriceTime&&cur.kwh.v>0&&cur.kr.v!=null?cur.kr.v/cur.kwh.v:null,pavg=samePriceTime&&prv&&prv.kwh.v>0&&comparableTotals(cur.kwh,prv.kwh,R)&&comparableTotals(cur.kr,prv.kr,R)?prv.kr.v/prv.kwh.v:null;
   const days=cur[u].n-cur[u].missing||1,pdays=prv?prv[u].n-prv[u].missing||1:1;
   if(is235){const tb=state.devices[cfg.ids.tibber];
@@ -3646,7 +3646,7 @@ function kCard(k,name,S,R,u){
   const sp=bucketize(comparisonCurrentArray(T,eu,R),bsz),main=S[mainKey()];
   const tot=main?periodValues(main,"kwh",R)[0].v:null;
   const share=k!==mainKey()&&tot>0&&kw.v!=null&&kw.missing===0?fmt(kw.v/tot*100,0)+" % av totalen":"";
-  const avg=kr.v!=null&&kw.v>0&&(R.partial?kr.minutes===kw.minutes:kw.missing===0&&kr.missing===0)?fmt(kr.v/kw.v,2)+" kr/kWh":"";
+  const avg=kr.v!=null&&kw.v>0&&(R.partial?kr.missing===0&&kw.missing===0&&kr.minutes===kw.minutes:kw.missing===0&&kr.missing===0)?fmt(kr.v/kw.v,2)+" kr/kWh":"";
   const col=(v,un,p,est)=>`<div style="min-width:0"><div class="big" style="font-size:24px;white-space:nowrap">${est?"≈ ":""}${fmt(v,0)} <small>${un}</small></div><div class="s" style="font-size:12.5px;min-height:18px;white-space:nowrap" title="${p&&p.v!=null?"Jämförelse: "+fmt(p.v,0)+" "+un:""}">${comparableTotals(un==="kr"?kr:kw,p,R)?delta(v,p.v,""):""}</div></div>`;
   return `<div class="card kcard" data-card="${k}" tabindex="0" role="button" aria-label="${name}, visa detaljer">
     <div class="top2"><span class="nm">${ic(name)}${name}</span><span class="live">${liveOf(k)}</span></div>
@@ -3781,7 +3781,7 @@ function detailLiveTotal(k){
 }
 function detailComparison(T,R){
  const [a,p]=periodValues(T,"kwh",R),[b,q]=periodValues(T,"kr",R);
- const rate={rate:a.v>0&&Number.isFinite(b.v)&&(R.partial?a.minutes===b.minutes:a.missing===0&&b.missing===0)?b.v/a.v:null,days:a.n-a.missing};
+ const rate={rate:a.v>0&&Number.isFinite(b.v)&&(R.partial?a.missing===0&&b.missing===0&&a.minutes===b.minutes:a.missing===0&&b.missing===0)?b.v/a.v:null,days:a.n-a.missing};
  const pct=(x,y)=>comparableTotals(x,y,R)&&y.v>0?fmt(100*(x.v/y.v-1),1)+" %":"–";
  return {a,b,p,q,rate,pctK:pct(a,p),pctKr:pct(b,q)};
 }
