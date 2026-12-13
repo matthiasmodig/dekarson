@@ -9,7 +9,7 @@ const fmt=(n,d=0)=>n==null?"–":Number(n).toFixed(d),esc=x=>String(x??"").repla
 run("Dashboard syntax",()=>{for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[1].trim())new Function(m[1])});
 run("Worker syntax",()=>new Function(worker.replace('export { AccountRegistry } from "./accounts.mjs";','').replace("export default {","const worker={")));
 const state={prop:"235",eaGroups:{"235":{1:false,2:false,3:false}},eaTemperature:true};
-const axisCode=cut("function chartTickDigits(","/* Driftoptimering:");
+const axisCode=cut("function niceMax(","function grp(");
 const chart=new Function("state","fmt","esc",axisCode+"\n"+cut("function energyAnalysisChart(","function energyClimateIndex(")+"\nreturn energyAnalysisChart;")(state,fmt,esc);
 const data=[{label:"Dag 1",shortLabel:"1",total:40,categories:[20,10,5,5],out:-4,status:"Mätt"},{label:"Dag 2",shortLabel:"2",total:30,categories:null,oldOut:-3,status:"Äldre"}];
 const names=["Uppvärmning","Hushållsström","ELBIL","Övrigt"],colors=["#e69a40","#4d8bd6","#269b68","#9299a3"];
