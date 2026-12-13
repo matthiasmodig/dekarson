@@ -2658,11 +2658,21 @@ function observedCostBridge(current,previous){
  const volume=(a.e-b.e)*b.c/b.e,price=a.e*(a.c/a.e-b.c/b.e);
  return {previous:b.c,volume,price,current:a.c,change:a.c-b.c};
 }
+function costBridgeChart(q){
+ const values=[0,q.previous,q.previous+q.volume,q.current],lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1;
+ const y=v=>22+(hi-v)/span*145,labels=["Tidigare","Energi","Pris","Nu"],starts=[0,q.previous,q.previous+q.volume,0],ends=[q.previous,q.previous+q.volume,q.current,q.current];
+ let g='<line x1="20" x2="580" y1="'+y(0)+'" y2="'+y(0)+'" stroke="var(--line)"/>';
+ for(let i=0;i<4;i++){const x=35+i*145,a=starts[i],b=ends[i],v=i===1?q.volume:i===2?q.price:b,color=i===0?"var(--prev)":i===3?"var(--cur)":v>0?"var(--bad)":"var(--good)";
+ g+='<rect x="'+x+'" y="'+Math.min(y(a),y(b))+'" width="95" height="'+Math.max(1,Math.abs(y(a)-y(b)))+'" rx="3" fill="'+color+'"/><text x="'+(x+47.5)+'" y="'+(Math.min(y(a),y(b))-5)+'" text-anchor="middle" fill="var(--ink)" font-size="12">'+(i>0&&i<3&&v>0?"+":"")+fmt(v,2)+' kr</text><text x="'+(x+47.5)+'" y="195" text-anchor="middle" fill="var(--mut)" font-size="12">'+labels[i]+'</text>';
+ if(i<3)g+='<line x1="'+(x+95)+'" x2="'+(x+145)+'" y1="'+y(b)+'" y2="'+y(b)+'" stroke="var(--mut)" stroke-dasharray="4 3"/>';
+ }
+ return '<svg viewBox="0 0 600 205" width="100%" role="img" aria-label="Kostnadsförändring från tidigare kostnad via energi och pris till aktuell kostnad">'+g+'</svg>';
+}
 function observedCostBridgeHtml(current,previous){
  const q=observedCostBridge(current,previous);
  if(!q)return '<div class="note">Kostnadsförändring kräver lika lång, fullständigt prissatt mättid i båda jämförelseperioderna.</div>';
  const items=[["Ändrad energimängd",q.volume],["Ändrat viktat pris",q.price],["Total kostnadsförändring",q.change]];
- return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+items.map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Priseffekten omfattar både marknadspris och förbrukningstidpunkt; volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
+ return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+costBridgeChart(q)+items.slice(2).map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Priseffekten omfattar både marknadspris och förbrukningstidpunkt; volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
 }
 function observedPricePerformance(rows){
  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
