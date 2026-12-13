@@ -5807,6 +5807,15 @@ async function renderHeatPump(){
    else left.forEach((r,i)=>{if(valid(r)&&valid(right[i])&&Math.abs(r.minutes-right[i].minutes)<=.2){current.push(r);previous.push(right[i]);}});
   }
  }
+ const tail=energyTail(R);
+ let tailCount=0;
+ if(tail){
+  const hours=new Map(Object.entries(ph.hours||{}).map(([k,r])=>[new Date(k).toISOString(),r]));
+  for(const [a,b] of comparisonSlots(tail.s,tail.ps,Math.floor(Date.now()/3600000)*3600000,3600000)){
+   const x=hours.get(a),y=hours.get(b);
+   if(x?.minutes>=57&&y?.minutes>=57&&Math.abs(x.minutes-y.minutes)<=1.2){current.push(x);previous.push(y);tailCount++;}
+  }
+ }
  const show=(x,k)=>Number.isFinite(x)?fmt(k==="w"?x/1000:x,2):"–";
  h+='<h4>Periodjämförelse</h4><div class="note">'+esc(comparisonLabel(R))+' · '+current.length+' / '+previous.length+(R.partial?' timmar':' dygn')+' med underlag.</div><div class="hp-table-scroll"><table><thead><tr><th>Parameter</th><th>Vald tid</th><th>Föregående period</th></tr></thead><tbody>'+chosen.map(([k,l])=>{
   const matched=R.full?null:current.map((r,i)=>[r,previous[i]]).filter(pair=>pair.every(x=>Number.isFinite(get(x,k))));
