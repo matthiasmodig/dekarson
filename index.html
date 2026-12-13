@@ -2652,27 +2652,30 @@ function energyClimateNote(selected,prev,is235){
   return "<b>"+(is235?"Uppvärmning":"Luftvärmepump")+": "+fmt(c.ratio,2)+" kWh/GD</b> · jämförelse "+fmt(p.ratio,2)+" kWh/GD"+deltaText+" · bas "+fmt(base,1)+" °C · "+fmt(c.minutes/60,1)+" h matchad mättid (jämförelse "+fmt(p.minutes/60,1)+" h). Energi dividerad med graddagar, inte total hushållsenergi.";
 }
 function observedCostBridge(current,previous){
- const aggregate=rows=>{if(!rows.length||rows.some(r=>!Number.isFinite(r.e)||r.e<0||!Number.isFinite(r.cost)||r.legacy||!(r.m>0)||Math.abs(r.pm-r.m)>.1))return null;return rows.reduce((a,r)=>({e:a.e+r.e,c:a.c+r.cost,m:a.m+r.m}),{e:0,c:0,m:0});};
+ const aggregate=rows=>{if(!rows.length||rows.some(r=>!Number.isFinite(r.e)||r.e<0||!Number.isFinite(r.cost)||r.legacy||!(r.m>0)||!Number.isFinite(r.pm)||Math.abs(r.pm-r.m)>.1))return null;return rows.reduce((a,r)=>({e:a.e+r.e,c:a.c+r.cost,m:a.m+r.m,p:a.p+(Number.isFinite(r.rate)?r.rate*r.m:0),complete:a.complete&&Number.isFinite(r.rate)}),{e:0,c:0,m:0,p:0,complete:true});};
  const a=aggregate(current),b=aggregate(previous);
- if(!a||!b||a.e<=0||b.e<=0||Math.abs(a.m-b.m)>.1)return null;
+ if(!a||!b||a.e<=0||b.e<=0)return null;
  const volume=(a.e-b.e)*b.c/b.e,price=a.e*(a.c/a.e-b.c/b.e);
- return {previous:b.c,volume,price,current:a.c,change:a.c-b.c};
+ const market=a.complete&&b.complete?a.e*(a.p/a.m-b.p/b.m):null;
+ const timing=market===null?null:price-market;
+ return {previous:b.c,volume,price,market,timing,current:a.c,change:a.c-b.c,minutes:a.m,previousMinutes:b.m};
 }
 function costBridgeChart(q){
- const values=[0,q.previous,q.previous+q.volume,q.current],lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1;
- const y=v=>22+(hi-v)/span*145,labels=["Tidigare","Energi","Pris","Nu"],starts=[0,q.previous,q.previous+q.volume,0],ends=[q.previous,q.previous+q.volume,q.current,q.current];
+ const effects=q.market===null?[["Energi",q.volume],["Pris",q.price]]:[["Energi",q.volume],["Marknadspris",q.market],["Lastprofil",q.timing]];
+ let balance=q.previous;const bars=[{label:"Tidigare",a:0,b:balance,v:balance,color:"var(--prev)"}];
+ for(const [label,v] of effects){bars.push({label,a:balance,b:balance+v,v,color:v>0?"var(--bad)":"var(--good)"});balance+=v;}
+ bars.push({label:"Nu",a:0,b:q.current,v:q.current,color:"var(--cur)"});
+ const lo=Math.min(0,...bars.flatMap(r=>[r.a,r.b])),hi=Math.max(0,...bars.flatMap(r=>[r.a,r.b])),y=v=>24+(hi-v)/(hi-lo||1)*140;
+ const pitch=560/bars.length,w=pitch*.68;
  let g='<line x1="20" x2="580" y1="'+y(0)+'" y2="'+y(0)+'" stroke="var(--line)"/>';
- for(let i=0;i<4;i++){const x=35+i*145,a=starts[i],b=ends[i],v=i===1?q.volume:i===2?q.price:b,color=i===0?"var(--prev)":i===3?"var(--cur)":v>0?"var(--bad)":"var(--good)";
- g+='<rect x="'+x+'" y="'+Math.min(y(a),y(b))+'" width="95" height="'+Math.max(1,Math.abs(y(a)-y(b)))+'" rx="3" fill="'+color+'"/><text x="'+(x+47.5)+'" y="'+(Math.min(y(a),y(b))-5)+'" text-anchor="middle" fill="var(--ink)" font-size="12">'+(i>0&&i<3&&v>0?"+":"")+fmt(v,2)+' kr</text><text x="'+(x+47.5)+'" y="195" text-anchor="middle" fill="var(--mut)" font-size="12">'+labels[i]+'</text>';
- if(i<3)g+='<line x1="'+(x+95)+'" x2="'+(x+145)+'" y1="'+y(b)+'" y2="'+y(b)+'" stroke="var(--mut)" stroke-dasharray="4 3"/>';
- }
- return '<svg viewBox="0 0 600 205" width="100%" role="img" aria-label="Kostnadsförändring från tidigare kostnad via energi och pris till aktuell kostnad">'+g+'</svg>';
+ bars.forEach((r,i)=>{const x=20+i*pitch+(pitch-w)/2,top=Math.min(y(r.a),y(r.b));g+='<rect x="'+x+'" y="'+top+'" width="'+w+'" height="'+Math.max(1,Math.abs(y(r.a)-y(r.b)))+'" rx="3" fill="'+r.color+'"/><text x="'+(x+w/2)+'" y="'+(top-5)+'" text-anchor="middle" fill="var(--ink)" font-size="12">'+(i>0&&i<bars.length-1&&r.v>0?"+":"")+fmt(r.v,2)+' kr</text><text x="'+(x+w/2)+'" y="195" text-anchor="middle" fill="var(--mut)" font-size="12">'+r.label+'</text>';if(i<bars.length-1)g+='<line x1="'+(x+w)+'" x2="'+(x+pitch)+'" y1="'+y(r.b)+'" y2="'+y(r.b)+'" stroke="var(--mut)" stroke-dasharray="4 3"/>';});
+ return '<svg viewBox="0 0 600 205" width="100%" role="img" aria-label="Kostnadsförändring fördelad på energi och pris">'+g+'</svg>';
 }
 function observedCostBridgeHtml(current,previous){
  const q=observedCostBridge(current,previous);
- if(!q)return '<div class="note">Kostnadsförändring kräver lika lång, fullständigt prissatt mättid i båda jämförelseperioderna.</div>';
+ if(!q)return '<div class="note">Kostnadsförändring kräver prissatta mätvärden i båda perioderna.</div>';
  const items=[["Ändrad energimängd",q.volume],["Ändrat viktat pris",q.price],["Total kostnadsförändring",q.change]];
- return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+costBridgeChart(q)+items.slice(2).map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Priseffekten omfattar både marknadspris och förbrukningstidpunkt; volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
+ return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+costBridgeChart(q)+items.slice(2).map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Mättid: '+fmt(q.minutes/60,1)+' h mot '+fmt(q.previousMinutes/60,1)+' h. Energi omfattar även skillnad i periodlängd. Marknadspris avser tidsvägt pris; lastprofil är återstående priseffekt, inte verifierad styrbesparing. Om intervallpriser saknas visas samlad priseffekt. Volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
 }
 function observedPricePerformance(rows){
  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
