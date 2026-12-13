@@ -958,7 +958,7 @@ function comparisonLabel(R){
  const hours=R.partial?" kl. 00:00–"+energyLocalTime.format(Math.floor(Date.now()/3600000)*3600000).slice(-5):"";
  return span(R.s,R.ce)+hours+" mot "+span(R.ps,R.pe)+hours;
 }
-function comparableTotals(a,b,R){return !!(a&&b&&(a.n===b.n||R?.full)&&a.missing===0&&b.missing===0&&Number.isFinite(a.v)&&Number.isFinite(b.v));}
+function comparableTotals(a,b,R){return !!(a&&b&&a.n>0&&b.n>0&&(a.n===b.n||R?.full)&&a.missing===0&&b.missing===0&&(!R?.partial||(a.expected>0&&a.expected===b.expected&&a.minutes===b.minutes))&&Number.isFinite(a.v)&&Number.isFinite(b.v));}
 function comparisonSlots(day,other,now,step){
  const slots=date=>{
   const byTime=new Map(),seen=new Map(),end=energyDayStart(addDays(date,1));
