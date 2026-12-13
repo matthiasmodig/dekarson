@@ -2701,6 +2701,15 @@ function observedCostBridgeHtml(current,previous){
  const items=[["Ändrad energimängd",q.volume],["Ändrat viktat pris",q.price],["Total kostnadsförändring",q.change]];
  return '<section class="grp"><h3>Vad förklarar kostnadsförändringen?</h3><div class="card">'+costBridgeChart(q)+items.slice(2).map(([name,v])=>'<div class="hpo-value-row"><span>'+name+'</span><b style="color:var('+(v>0?'--bad':v<0?'--good':'--mut')+')">'+(v>0?'+':'')+fmt(v,2)+' kr</b></div>').join("")+'<div class="note">Positivt = högre kostnad. Negativt = lägre kostnad. Mättid: '+fmt(q.minutes/60,1)+' h mot '+fmt(q.previousMinutes/60,1)+' h. Energi omfattar även skillnad i periodlängd. Marknadspris avser tidsvägt pris; lastprofil är återstående priseffekt, inte verifierad styrbesparing. Om intervallpriser saknas visas samlad priseffekt. Volymeffekten är inte väderkorrigerad. Effekterna summerar exakt till kostnadsförändringen, exklusive fasta avgifter.</div></div></section>';
 }
+function verifiedFlexScore(windows){
+ const valid=windows.filter(w=>w.verified===true&&[w.actual,w.reference,w.best].every(Number.isFinite)&&w.reference>w.best&&w.actual>=w.best-0.01);
+ const opportunity=valid.reduce((n,w)=>n+w.reference-w.best,0),captured=valid.reduce((n,w)=>n+w.reference-w.actual,0);
+ return {score:opportunity>0?100*captured/opportunity:null,opportunity,captured,count:valid.length};
+}
+function flexPolicyHtml(){
+ const policy=[["Entréplatta","Mycket hög","Frostskydd och temperaturgränser"],["Golvvärme uterum","Hög","Betongplattans temperatur"],["Tvätt och tork","Hög","Lördag–söndag; ordningsföljd"],["Traktor motorvärmare","Låg","Snöröjning och användning"],["Traktor batteriladdning","Låg","Befintligt laddschema"]];
+ return '<section class="grp"><h3>Flexibilitet och prisstyrning</h3><div class="card"><div class="note">Prispoäng visas först när energibehov, tillåtna tider och faktisk genomförbar alternativkostnad kan verifieras. Prisindex är inte samma sak som prispoäng.</div><details class="hpo-more"><summary>Bekräftade förutsättningar för styrbar förbrukning</summary><div class="hp-table-scroll"><table><thead><tr><th>Förbrukare</th><th>Flexibilitet</th><th>Villkor</th></tr></thead><tbody>'+policy.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details></div></section>';
+}
 function observedPricePerformance(rows){
  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
  const a=valid.reduce((x,r)=>({e:x.e+r.e,c:x.c+r.e*r.rate,t:x.t+r.m,p:x.p+r.rate*r.m}),{e:0,c:0,t:0,p:0});
@@ -2907,6 +2916,7 @@ async function renderEnergyCheck(){
     <div class="note">Visas för grupper med pris för samtliga registrerade kvartsvärden.</div></div></section>`;
   h+=dailyClimate?'<div class="bar"><label>Referenstemperatur <input id="eaDegreeBase" type="number" min="0" max="30" step="0.5" value="'+(Number.isFinite(state.eaDegreeBase)?state.eaDegreeBase:17)+'"> °C</label></div>'+climateDailyHtml(dailyClimate,R):energyInsightsHtml(R.ps?compared:selected,prev,is235,dailyMode);
   if(R.ps)h+=observedCostBridgeHtml(compared,prev);
+  if(is235)h+=flexPolicyHtml();
   if(!is235)h+=`<section class="grp"><h3>Inomhustemperatur · 236</h3><div class="card">${multiLine([{name:"Inomhus",color:"#dc5757",unit:"°C",vals:series.map(p=>p.inside)}],labels)}</div></section>`;
   if(is235)h+='<section class="grp"><button class="btn" id="eaOld">Äldre dygnsanalys</button></section>';
   if(run!==energyDrawRun||state.tab!=="energianalys"||state.prop!==prop)return;
