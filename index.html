@@ -5477,6 +5477,21 @@ function climateResponseHtml(samples,history,now){
  if(!rows.length)return '<div class="note">Inga verifierade stegändringar för responsanalys senaste 24 timmarna.</div>';
  return '<h3>Temperaturrespons efter verifierad stegändring</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Steg</th><th>30 min</th><th>60 min</th><th>120 min</th><th>180 min</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateStamp(r.at))+'</td><td>'+climateStep(r.step)+'</td>'+r.changes.map(v=>'<td>'+ (Number.isFinite(v)?(v>0?"+":"")+fmt(v,2)+" °C":"–")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><div class="note">Förändring i viktad inomhustemperatur från närmaste kvartsmätning. Ny stegändring avbryter uppföljningen. Positivt = varmare, negativt = kallare. Eldning och andra värmekällor kan påverka resultatet; detta är inte ett orsakstest.</div>';
 }
+function climateRoomCoverage(samples,rooms,now){
+ const quarter=900000,end=Math.floor(now/quarter)*quarter,start=end-96*quarter;
+ const unique=new Map(samples.filter(r=>Number.isFinite(r.t)&&r.t>start&&r.t<=end&&r.t%quarter===0).map(r=>[r.t,r]));
+ return Object.entries(rooms||{}).map(([key,r])=>{
+ const values=[...unique.values()].map(x=>x.v?.[key]).filter(Number.isFinite);
+ const target=Number.isFinite(r.target)?r.target:null,min=Number.isFinite(r.min)?r.min:null;
+ return {key,target,min,count:values.length,coverage:100*values.length/96,belowTarget:target!==null&&values.length?values.filter(v=>v<target).length:null,belowMin:min!==null&&values.length?values.filter(v=>v<=min).length:null,lowest:values.length?Math.min(...values):null};
+ });
+}
+function climateRoomCoverageHtml(samples,now){
+ const rows=climateRoomCoverage(samples,hpoRead(CLIMATE_CONFIG_ID).rooms,now);
+ if(!rows.length)return '<div class="note">Rumskonfiguration saknas.</div>';
+ const count=(v,n)=>v===null?"–":v+" / "+n;
+ return '<h3>Komfort per rum · senaste 24 timmarna</h3><div class="hp-table-scroll"><table><thead><tr><th>Rum</th><th>Mål °C</th><th>Min °C</th><th>Lägsta °C</th><th>Under mål</th><th>Vid/under min</th><th>Täckning</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(climateRoomName(r.key))+'</td><td>'+fmt(r.target,1)+'</td><td>'+fmt(r.min,1)+'</td><td>'+fmt(r.lowest,1)+'</td><td>'+count(r.belowTarget,r.count)+'</td><td style="color:var('+(r.belowMin>0?'--bad':'--ink')+')">'+count(r.belowMin,r.count)+'</td><td>'+fmt(r.coverage,0)+' %</td></tr>').join("")+'</tbody></table></div><div class="note">Antal kvartsmätningar, inte exakt tid under gränsen. Bedömning mot dagens inställningar, även om gränser ändrats under dygnet. Saknade mätningar räknas inte som god komfort. Tabellen ändrar ingen styrning.</div>';
+}
 function climateHistoryChart(){
  const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
  const quarter=15*60000,samples=(hist.samples||[]).filter(r=>r.t%quarter===0&&r.t>=now-24*3600000&&r.t<=now);
@@ -5495,7 +5510,7 @@ function climateHistoryChart(){
  const note=intervals.length?"Lila visar kurvstegen som Homey har verifierat. Luckor visas där det saknas underlag.":"Kurvsteg saknas i loggen för den tid då temperaturerna mättes.";
  const plotted=series.filter(s=>s.intervals?.length||s.vals.some(Number.isFinite));
  const roomNote=climateRoom&&!rows.some(r=>Number.isFinite(r.actual))?'<p class="note">Mätvärden saknas för '+esc(climateRoomName(climateRoom))+' under den här tiden.</p>':"";
- return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+changed+'<p class="note">'+note+'</p>'+climateResponseHtml(samples,history,now);
+ return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+changed+'<p class="note">'+note+'</p>'+climateResponseHtml(samples,history,now)+climateRoomCoverageHtml(samples,now);
 }
 function climateBind(root){
  const room=root.querySelector("[data-climate-room]");
