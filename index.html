@@ -945,7 +945,7 @@ function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
  const prior=day=>offset?shiftComparisonMonth(day,offset):addDays(day,kind==="week"?-7:-len);
  const ps=prior(s),next=s.slice(0,8)+"01";
  const full=kind==="month"&&ce===e&&s===next&&e===addDays(shiftComparisonMonth(next,1),-1);
- const limit=offset?addDays(s,-1):addDays(s,-1);
+ const limit=addDays(s,-1);
  let pe=full?addDays(shiftComparisonMonth(next,offset+1),-1):addDays(ps,diffDays(s,ce));
  if(!full&&pe>limit){pe=limit;ce=addDays(s,diffDays(ps,pe));}
  return {s,e,len,ce,ps,pe,partial,full};
@@ -5007,7 +5007,7 @@ function hpoPeriodPairs(current,range,period,today,now,ph,hourMap,prices,history
   return hpoRow(ph.days?.[key],price,expected,key,true);
  };
  if(R.partial||range.mode==="hour"){
-  const slots=comparisonSlots(R.s,R.ps,now,3600000),map=new Map(current.map(r=>[r.key,r]));
+  const slots=comparisonSlots(R.s,R.ps,Math.floor(now/3600000)*3600000,3600000),map=new Map(current.map(r=>[r.key,r]));
   for(const [a,b] of slots)if(map.has(a))pairs.push([map.get(a),hour(b)]);
  }else if(R.full){
   const previous=[];
@@ -5773,14 +5773,14 @@ async function renderHeatPump(){
   const hours=new Map(Object.entries(ph.hours||{}).map(([k,r])=>[new Date(k).toISOString(),r]));
   for(const [a,b] of comparisonSlots(R.s,R.ps,Date.now(),3600000)){
    const x=hours.get(a),y=hours.get(b);
-   if(x?.minutes>=57&&y?.minutes>=57){current.push(x);previous.push(y);}
+   if(x?.minutes>=57&&y?.minutes>=57&&Math.abs(x.minutes-y.minutes)<=1.2){current.push(x);previous.push(y);}
   }
  }else{
   const read=(a,b)=>{const rows=[];for(let day=a;day<=b;day=addDays(day,1))rows.push(ph.days?.[day]);return rows;};
   if(R.ps){
-   const left=read(R.s,R.ce),right=read(R.ps,R.pe),valid=r=>r?.minutes>0;
-   if(R.full){if(left.every(valid)&&right.every(valid)){current=left;previous=right;}}
-   else left.forEach((r,i)=>{if(valid(r)&&valid(right[i])){current.push(r);previous.push(right[i]);}});
+   const left=read(R.s,R.ce),right=read(R.ps,R.pe),valid=r=>Number.isFinite(r?.minutes)&&r.minutes>=1368;
+   if(R.full){if(left.length&&right.length&&left.every(valid)&&right.every(valid)){current=left;previous=right;}}
+   else left.forEach((r,i)=>{if(valid(r)&&valid(right[i])&&Math.abs(r.minutes-right[i].minutes)<=.2){current.push(r);previous.push(right[i]);}});
   }
  }
  const show=(x,k)=>Number.isFinite(x)?fmt(k==="w"?x/1000:x,2):"–";
