@@ -939,14 +939,15 @@ function shiftComparisonMonth(day,offset){
 }
 function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
  const len=diffDays(s,e)+1,partial=s===e&&e===today&&kind==="day";
- let ce=e===today&&!partial?addDays(e,-1):e;
+ let ce=e>=today&&!partial?addDays(today,-1):e;
  if(mode==="none"||ce<s)return {s,e,len,ce,ps:null,pe:null,partial:false};
  const offset=kind==="month"?-1:kind==="quarter"?-3:kind==="year"?-12:0;
  const prior=day=>offset?shiftComparisonMonth(day,offset):addDays(day,kind==="week"?-7:-len);
  const ps=prior(s),next=s.slice(0,8)+"01";
  const full=kind==="month"&&ce===e&&s===next&&e===addDays(shiftComparisonMonth(next,1),-1);
- const pe=full?addDays(shiftComparisonMonth(next,offset+1),-1):prior(ce);
- if(!full)ce=addDays(s,Math.min(diffDays(s,ce),diffDays(ps,pe)));
+ const limit=offset?addDays(s,-1):addDays(s,-1);
+ let pe=full?addDays(shiftComparisonMonth(next,offset+1),-1):addDays(ps,diffDays(s,ce));
+ if(!full&&pe>limit){pe=limit;ce=addDays(s,diffDays(ps,pe));}
  return {s,e,len,ce,ps,pe,partial,full};
 }
 const comparisonKind=preset=>({idag:"day",vecka:"week",manad:"month",kvartal:"quarter",ar:"year"})[preset]||"custom";
@@ -3539,8 +3540,8 @@ async function climateDailyContext(R,prop,T=null,house=null){
 function climateDailyCompare(ctx,R,base){
  const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy),estimated:rows.some(r=>r.estimated)};};
  const read=(start,end)=>Object.entries(ctx.rows).filter(([d])=>start&&end&&d>=start&&d<=end&&d<todayStr()).map(([,r])=>r);
- const c=summarize(read(R.s,R.e)),p=summarize(read(R.ps,R.pe));
- const end=R.e<todayStr()?R.e:addDays(todayStr(),-1);
+ const c=summarize(read(R.s,R.ce||R.e)),p=summarize(read(R.ps,R.pe));
+ const end=(R.ce||R.e)<todayStr()?(R.ce||R.e):addDays(todayStr(),-1);
  const expected=end>=R.s?diffDays(R.s,end)+1:0,previousExpected=R.ps&&R.pe?diffDays(R.ps,R.pe)+1:0;
  const whole=expected>0&&previousExpected>0&&c.count===expected&&p.count===previousExpected&&!c.legacy&&!p.legacy,empty=summarize([]);
  return {c,p,pc:whole?c:empty,pp:whole?p:empty,change:whole&&c.ratio!=null&&p.ratio>0?100*(c.ratio/p.ratio-1):null};
@@ -3584,11 +3585,11 @@ function climateScoreHtml(ref){
 function climateDailyHtml(ctx,R,compact=false){
   const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
   const x=climateDailyCompare(ctx,R,base),hasPair=x.pc.count>0,c=hasPair?x.pc:x.c,p=hasPair?x.pp:x.p;
-  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" avslutade dygn i vald period mot "+p.count+" dygn i hela jämförelseperioden":c.count+" / "+p.count+" avslutade dygn; otillräckligt jämförbart underlag för procent")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+(c.estimated||p.estimated?" · uppskattat dygnsmedel, minst 95 % temperaturtäckning":"")+".";
+  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" avslutade dygn i vald period mot "+p.count+" dygn i jämförelseperioden":c.count+" / "+p.count+" avslutade dygn; otillräckligt jämförbart underlag för procent")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+(c.estimated||p.estimated?" · uppskattat dygnsmedel, minst 95 % temperaturtäckning":"")+".";
   const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   const ref=climateReference(ctx,R,base);
-  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot hela föregående perioden":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 jämförbara dygn · "+(ref.provisional?"Preliminär":"Fullständig")+(ref.first?" · "+ref.first+" – "+ref.last:""))+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+(ref.overlap?' Vald period överlappar referensen; utfallet är inte en oberoende utvärdering.':'')+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateScoreHtml(ref)+climateSavingsCharts(ctx,R,base,ref);
+  return '<div class="card" style="margin:12px 0"><h2>Temperaturkorrigerad uppföljning · kWh/graddag</h2><div class="grid">'+tile("Vald period",current,"kWh/GD",R.s+" – "+R.e)+tile("Jämförelse",previous,"kWh/GD",R.ps?R.ps+" – "+R.pe:"Ingen jämförelse")+tile("Förändring",change,"%",hasPair?"Normaliserad kvot mot jämförbar föregående period":"Otillräckligt underlag")+tile("Graddagar",fmt(c.degrees,2),"GD","Jämförelse "+fmt(p.degrees,2)+" GD")+'</div><h3>Fast referens · 11 nov–10 dec</h3><div class="grid">'+tile("Referens",fmt(ref.rate,2),"kWh/GD",ref.count+" av 30 jämförbara dygn · "+(ref.provisional?"Preliminär":"Fullständig")+(ref.first?" · "+ref.first+" – "+ref.last:""))+tile("Förväntad energi",fmt(ref.expected,2),"kWh",ref.actualCount+" analyserade dygn")+tile("Besparing",fmt(ref.saved,2),"kWh","Positivt = lägre energi än referens")+tile("Besparing",fmt(ref.pct,1),"%","Väderkorrigerad, ej bevisad styrbesparing")+'</div><div class="note">'+note+(ref.overlap?' Vald period överlappar referensen; utfallet är inte en oberoende utvärdering.':'')+' Pågående dygn ingår inte. Streck betyder att underlag saknas eller graddagar är noll.</div></div>'+climateScoreHtml(ref)+climateSavingsCharts(ctx,R,base,ref);
 }
 function heatingDegreeChart(R,b,ctx,energy,temp,labels){
  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
