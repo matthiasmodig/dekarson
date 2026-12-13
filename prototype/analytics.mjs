@@ -9,7 +9,7 @@ export function degreeDay(row,base=17){
 export function heatMetrics(rows,{base=17,reference=null}={}){
  const valid=rows.filter(r=>finite(r.heat)&&r.heat>=0&&finite(r.minutes)&&r.minutes>0&&finite(r.outMinutes)&&r.outMinutes>0&&degreeDay(r,base)!==null);
  const exact=valid.filter(r=>r.minutes===r.outMinutes&&r.minutes===1440&&r.negativeMinutes===0);
- const calc=rs=>{const heat=sum(rs,'heat'),gd=rs.length?rs.reduce((s,r)=>s+degreeDay(r,base),0):null;
+ const calc=rs=>{const heat=sum(rs,'heat'),gd=rs.length?rs.reduce((s,r)=>s+degreeDay(r,base)*Math.min(r.minutes,1440)/1440,0):null;
  const expected=finite(reference)&&reference>=0&&gd!==null?reference*gd:null;
  const saved=expected!==null&&heat!==null?expected-heat:null;
  return {days:rs.length,heat,gd,kwhGD:ratio(heat,gd),expected,saved,savedPct:ratio(saved,expected)===null?null:100*ratio(saved,expected)};};
