@@ -1005,7 +1005,7 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
 }
 function partialEnergy(T,R,metric,now=Date.now()){
  const {matched,minutes,missing,expected}=partialEnergyPairs(T,R,metric,now);
- return [0,1].map(side=>({v:matched.length?matched.reduce((a,r)=>a+r.values[side],0):null,n:matched.length?1:0,missing,minutes,expected}));
+ return [0,1].map(side=>({v:matched.length?matched.reduce((a,r)=>a+r.values[side],0):null,n:matched.length?1:0,missing,minutes,expected,coverage:expected?matched.length/expected:null}));
 }
 function periodValues(T,metric,R){
  if(!R.ps)return [sumRange(T,metric,R.s,R.e),null];
