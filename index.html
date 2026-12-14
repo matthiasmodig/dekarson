@@ -2411,6 +2411,16 @@ async function loadDagbok(){
     v={};
     for(const r of rows.slice(1)){const d=dagDate(r[ix("datum")]);if(!d)continue;const g=(a,b)=>ix(a)>=0?{kwh:num(r[ix(a)]),kr:ix(b)>=0?num(r[ix(b)]):null}:null;
       v[d]={tibber:g("tibber_kwh","tibber_kr"),hushall:g("hushall_kwh","hushall_kr"),uppv:g("uppvarmning_kwh","uppvarmning_kr"),ovrigt:g("ovrigt_kwh","ovrigt_kr"),vp:g("vp_kwh","vp_kr"),d236:g("d236_kwh","d236_kr"),elbil:g("elbil_kwh","elbil_kr"),tesla:g("tesla_kwh","tesla_kr"),zoe:g("zoe_kwh","zoe_kr"),trl:g("traktor_laddning_kwh","traktor_laddning_kr"),trm:g("traktor_mv_kwh","traktor_mv_kr"),golv:g("uterum_kwh","uterum_kr"),entre:g("entre_kwh","entre_kr")};}}
+  if(!isDemo()&&isCloud()&&cfg.session){
+    try{
+      const {connectDashboardHistory}=await import("./dashboard-history.mjs");
+      const {mergeDailyHistory}=await import("./daily-history-merge.mjs");
+      const load=connectDashboardHistory(api);
+      const datasets=await Promise.all([load("235","day"),load("236","day")]);
+      v=mergeDailyHistory(v,datasets,todayStr());
+      state.historyV2Error=null;
+    }catch(e){state.historyV2Error=e.message;console.warn("Historik v2 ej tillgänglig; befintlig dagbok används",e.message);}
+  }
   state.dagbok={t:Date.now(),v};return v;
 }
 async function dagbokHtml(full){
