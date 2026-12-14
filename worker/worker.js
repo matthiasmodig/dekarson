@@ -1,3 +1,5 @@
+import { readHistoryPage, resolveHistory } from "./history-v2.js";
+import { historyToken } from "./history-auth.js";
 /* Kontoregister v1 – produktionspublicering.
    Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
    Hemligheter (Cloudflare secrets): CLIENT_ID, CLIENT_SECRET, ALLOWED_EMAIL, USERS
@@ -96,6 +98,15 @@ export default {
           return json((await env.KV.get("tp:day:" + day, "json")) || { day, intervals: [] }, 200, cors);
         }
         return json(await tibberCurrent(env, false), 200, cors);
+      }
+      if (url.pathname === "/history-v2" && req.method === "GET") {
+        const {identity:i}=await accountContext(req,env);
+        if(!i)return json({error:"Inte inloggad"},401,cors);
+        const source=url.searchParams.get("source"),period=url.searchParams.get("period");
+        const start=Number(url.searchParams.get("start")??1),count=Number(url.searchParams.get("count")??500);
+        try {resolveHistory(source,period);if(!Number.isSafeInteger(start)||start<1||!Number.isSafeInteger(count)||count<1||count>1000)throw Error("page");}
+        catch{return json({error:"Ogiltig historikbegäran"},400,cors);}
+        return json(await readHistoryPage({source,period,start,count,accessToken:await historyToken(env)}),200,cors);
       }
       if (url.pathname.startsWith("/api/")) {
         const mutation=req.method!=="GET",{identity:i}=await accountContext(req,env);
