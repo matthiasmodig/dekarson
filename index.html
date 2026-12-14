@@ -1063,7 +1063,20 @@ function readComparisonHistory(id){
  comparisonHistory.set(id,{raw,value});
  return value;
 }
-function comparisonQuarters(prop){return readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{};}
+function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{};return {...(state.v2Quarters?.[prop]||{}),...live};}
+async function loadV2Quarters(){
+ if(isDemo()||!isCloud()||!cfg.session)return;
+ if(state.v2QuarterAt&&Date.now()-state.v2QuarterAt<300000)return;
+ try{
+ const {connectDashboardHistory}=await import("./dashboard-history.mjs");
+ const {mergeQuarters}=await import("./quarter-history-merge.mjs");
+ const load=connectDashboardHistory(api);
+ const prop=state.prop==="236"?"236":"235";
+ const ds=await load(prop,"quarter");
+ state.v2Quarters={...state.v2Quarters,[prop]:mergeQuarters({},ds)};
+ state.v2QuarterAt=Date.now();state.v2QuarterError=null;
+ }catch(e){state.v2QuarterError=e.message;console.warn("Kvartshistorik v2:",e.message);}
+}
 function partialEnergyPairs(T,R,metric,now=Date.now()){
  const key=T?.comparisonKey,prop=["d236","vp236"].includes(key)?"236":"235",prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
  const q=comparisonQuarters(prop),hours=key==="vp"?readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").hours||{}:{};
@@ -5018,7 +5031,7 @@ async function refresh(opts={}){
       const [dv,zn]=await Promise.all([api("/api/manager/devices/device/"),needZ?api("/api/manager/zones/zone/"):null]);state.devices=activeDevices(dv);state.lastDeviceFetch=Date.now();if(zn){state.zones=zn||{};state.zonesAt=Date.now();}}
     if(["flows","styr","oversikt","energi","admin"].includes(state.tab)||opts.flows)await loadFlows(opts.flows);
     drawProp();showErr(null);state.refreshFailed=false;
-    await loadVars();observedDriftUpdate();await draw();
+    await loadVars();if(state.tab==="energi")await loadV2Quarters();observedDriftUpdate();await draw();
     state.lastRefresh=Date.now();
     setStatus(state.logicFetchFailed?"Delvis uppdaterad · logikdata saknas":(isDemo()?"Demo · ":"")+"Uppdaterad "+new Date().toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}),state.logicFetchFailed);
   }catch(e){
