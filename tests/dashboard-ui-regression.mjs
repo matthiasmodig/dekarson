@@ -48,3 +48,18 @@ assert.equal(mergeQuarters({},quarters)[start].e,2);
 assert.throws(()=>mergeQuarters({},{...quarters,rows:quarters.rows.concat(quarters.rows)}));
 await assert.rejects(connectDashboardHistory(async()=>({...hours,source:"236",start:1}))("235","hour"));
 console.log("Energy history tests passed");
+
+const {pack,readEnergy,energyPage}=await import("../energy-homey.mjs");
+const queueId="478fc3c0-bee7-4f20-bc1b-049aaa399377";
+const vars={
+ archive:{name:"Energiarkiv v2 235 hour",value:JSON.stringify(pack("235","hour",[[start,end,2]]))},
+ [queueId]:{value:JSON.stringify({
+  ["235:v2:hour:"+start]:{status:"verified",row:start+";"+end+";2"},
+  ["235:v2:hour:"+end]:{status:"sent",row:end+";2026-12-02T01:00:00.000Z;1,45"},
+  ["236:v2:hour:"+end]:{status:"sent",row:end+";2026-12-02T01:00:00.000Z;8"}
+ })}
+};
+assert.equal(readEnergy(vars,"235","hour").rows.length,2);
+assert.equal(energyPage(vars,"235","hour",3,1).rows[0][2],1.45);
+assert.throws(()=>readEnergy(vars,"236","hour"));
+console.log("Homey archive and new exports passed");

@@ -27,7 +27,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==="GET"&&["/","/index.html"].includes(url.pathname)){
    res.writeHead(200,{...common,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});return res.end(page);
   }
-  if(req.method==="GET"&&["/dashboard-history.mjs","/quarter-history-merge.mjs","/daily-history-merge.mjs","/history-client.mjs"].includes(url.pathname)){
+  if(req.method==="GET"&&["/energy-homey.mjs","/dashboard-history.mjs","/quarter-history-merge.mjs","/daily-history-merge.mjs","/history-client.mjs"].includes(url.pathname)){
    const js=readFileSync(new URL(".."+url.pathname,import.meta.url));
    res.writeHead(200,{...common,"Content-Type":"text/javascript; charset=utf-8"});return res.end(js);
   }
