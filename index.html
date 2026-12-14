@@ -6744,15 +6744,6 @@ $("#refreshBtn").addEventListener("click",async()=>{const b=$("#refreshBtn");b.d
 }finally{b.disabled=false;}});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state.tab!=="admin"&&Date.now()-(state.lastRefresh||0)>REFRESH_MS)refresh({quiet:true});});
 
-/* Private v2 history: isolated development panel, existing login and API. */
-const historyV2Button=document.createElement("button");
-historyV2Button.className="btn sm";historyV2Button.textContent="Historik v2";
-document.querySelector("#refreshBtn").after(historyV2Button);
-historyV2Button.addEventListener("click",async()=>{
- if(!isCloud()||!cfg.session){alert("Historik v2 kräver inloggat molnläge.");return;}
- try{const {openHistoryPanel}=await import("./history-panel.mjs");openHistoryPanel(api);}
- catch(e){alert("Historik v2: "+e.message);}
-});
 </script>
 </body>
 </html>
