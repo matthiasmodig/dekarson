@@ -1,6 +1,6 @@
 import {energyPage} from "../energy-homey.mjs";
-import { readHistoryPage, resolveHistory } from "./history-v2.js";
-import { historyToken } from "./history-auth.js";
+import { resolveHistory } from "./history-v2.js";
+import { combineHistory, historyRows, headers } from "../archive-c.mjs";
 /* Kontoregister v1 – produktionspublicering.
    Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
    Hemligheter (Cloudflare secrets): CLIENT_ID, CLIENT_SECRET, ALLOWED_EMAIL, USERS
@@ -107,13 +107,12 @@ export default {
         const start=Number(url.searchParams.get("start")??1),count=Number(url.searchParams.get("count")??500);
         try {resolveHistory(source,period);if(!Number.isSafeInteger(start)||start<1||!Number.isSafeInteger(count)||count<1||count>1000)throw Error("page");}
         catch{return json({error:"Ogiltig historikbegäran"},400,cors);}
-        if(source==="235"||source==="236"){
-          const r=await proxy(req,new URL("/api/manager/logic/variable/",url),env,cors);
-          if(!r.ok)return json({error:"Energihistorik kunde inte läsas"},503,cors);
-          const data=await r.json();
-          return json(energyPage(data.result??data,source,period,start,count),200,{...cors,"Cache-Control":"private, no-store"});
-        }
-        return json(await readHistoryPage({source,period,start,count,accessToken:await historyToken(env)}),200,cors);
+        const r=await proxy(req,new URL("/api/manager/logic/variable/",url),env,cors);
+        if(!r.ok)return json({error:"Energihistorik kunde inte läsas"},503,cors);
+        const data=await r.json(),vars=data.result??data,privateHeaders={...cors,"Cache-Control":"private, no-store"};
+        if(source==="235"||source==="236")return json(energyPage(vars,source,period,start,count),200,privateHeaders);
+        const records=historyRows(await combineHistory(vars),source,period);
+        return json({source,period,start,requested:count,rows:[headers[period],...records].slice(start-1,start-1+count),fetchedAt:new Date().toISOString()},200,privateHeaders);
       }
       if (url.pathname.startsWith("/api/")) {
         const mutation=req.method!=="GET",{identity:i}=await accountContext(req,env);

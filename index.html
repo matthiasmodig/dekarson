@@ -1279,9 +1279,22 @@ function ventGroup(){
   return grp("Ventilation",onoffTile(d,devName(d),devName(d),fmt(capVal(d,"meter_power"),1)+" kWh totalt"),4);
 }
 /* ΔT kommer från Homeys Logic-variabler (Delta T VP / Golvvärme / Uterum). Homey är sanningen; dashboarden räknar inte själv. */
+let periodRequest;
+function loadPeriodVariables(){
+ if(periodRequest)return periodRequest;
+ periodRequest=(async()=>{
+  const vars=await api("/api/manager/logic/variable/");
+  try{
+   const {combineHistory}=await import("./archive-c.mjs");
+   const merged=await combineHistory(vars);
+   state.periodError=false;return merged;
+  }catch(e){state.periodError=true;console.warn("Periodarkiv",e.message);return vars;}
+ })().finally(()=>{periodRequest=null});
+ return periodRequest;
+}
 async function loadVars(){
   if(isDemo()){state.logicFetchFailed=false;return null;}
-  try{if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};state.logicFetchFailed=false;}catch(e){state.logicFetchFailed=true;return null;}
+  try{if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await loadPeriodVariables()};state.logicFetchFailed=false;}catch(e){state.logicFetchFailed=true;return null;}
   return state.vars.v;
 }
 /* Fördelning av traktorns uppmätta effekt: Homey-variablerna är källa, annars samma regel räknad här (MV på: högst 15 W laddning, resten MV; MV av: allt laddning) */
@@ -3256,7 +3269,7 @@ async function timmedelNu(){
 async function homeyMedel(){
   if(isDemo())return null;
   try{
-    if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};
+    if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await loadPeriodVariables()};
     const V=state.vars.v||{},g=id=>{const x=Object.values(V).find(y=>y.id===id);return x?Number(x.value):null;};
     const day=g(cfg.ids.medDay),dn=g(cfg.ids.medDayN),mo=g(cfg.ids.medMonth),mn=g(cfg.ids.medMonthN);
     return {day:dn>0?{v:day,n:dn}:null,month:mn>0?{v:mo,n:mn}:null,snitt:g(cfg.ids.timSnitt),t:state.vars.t};
@@ -3320,7 +3333,7 @@ async function medelData236(){
   let V=null;
   if(demo){D.varT=Date.now();V={prevE:1.48,prev:1480,day:1.62,month:1.48,dayN:Math.max(D.doneDay,0),monthN:Math.max(D.doneMonth,0)};}
   else try{
-    if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await api("/api/manager/logic/variable/")};
+    if(!state.vars||Date.now()-state.vars.t>120000)state.vars={t:Date.now(),v:await loadPeriodVariables()};
     const all=state.vars.v||{},g=id=>{const x=Object.values(all).find(y=>y.id===id);return x&&x.value!=null&&x.value!==""?Number(x.value):null;};
     V={prevE:g(cfg.ids.m236prevE),prev:g(cfg.ids.m236prev),day:g(cfg.ids.m236day),month:g(cfg.ids.m236month),dayN:g(cfg.ids.m236dayN),monthN:g(cfg.ids.m236monthN)};
     D.varT=state.vars.t;
@@ -5816,7 +5829,7 @@ function climateStepAt(history,t){
  const r=history.findLast(r=>r.from<=t);
  return r&&(t===r.from||t<r.to)?r.step:null;
 }
-let climateRoom="";
+let climateRoom="",climateDay="";
 function climateResponseRows(samples,history,now){
  const byTime=new Map(samples.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)).map(r=>[r.t,r]));
  const nearest=t=>{let best=null;for(const r of byTime.values())if(Math.abs(r.t-t)<=7.5*60000&&(!best||Math.abs(r.t-t)<Math.abs(best.t-t)))best=r;return best;};
@@ -5853,8 +5866,8 @@ function climateRoomCoverageHtml(samples,now){
 }
 function climateHistoryChart(){
  const now=Date.now(),hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now);
- const quarter=15*60000,samples=(hist.samples||[]).filter(r=>r.t%quarter===0&&r.t>=now-24*3600000&&r.t<=now);
- if(!samples.length)return '<p class="note">Temperaturhistorik för de senaste 24 timmarna saknas.</p>';
+ const quarter=15*60000,samples=(hist.samples||[]).filter(r=>r.t%quarter===0&&r.t<=now&&(climateDay?hpoDay(r.t)===climateDay:r.t>=now-24*3600000));
+ if(!samples.length)return '<p class="note">Temperaturhistorik för perioden saknas.</p>';
  const byTime=new Map(samples.map(r=>[r.t,r])),first=Math.min(...byTime.keys()),last=Math.max(...byTime.keys());
  const rows=Array.from({length:1+(last-first)/quarter},(_,i)=>{
   const t=first+i*quarter,r=byTime.get(t);
@@ -5864,14 +5877,26 @@ function climateHistoryChart(){
  const series=[hpoSeries(rows,"actual",climateRoom?"Temperatur i "+climateRoomName(climateRoom):"Viktad temperatur inne","°C","#4388d4")];
  if(!climateRoom)series.push(hpoSeries(rows,"target","Måltemperatur","°C","#269b68"),hpoSeries(rows,"comfort","Nedre temperaturgräns","°C","#dc5757"));
  if(intervals.length)series.push(hpoSeries(rows,"step","Verkligt steg från grundvärdet","steg","#9064c6",{axis:"right",intervals}));
- const latest=history.findLast(r=>r.from>=now-24*3600000&&(r.type==="adjusted"||r.type==="restored"));
+ const latest=history.findLast(r=>r.from>=first&&r.from<=last&&(r.type==="adjusted"||r.type==="restored"));
  const changed=latest?'<p class="note"><b>Senaste verifierade ändring</b> '+esc(climateStamp(latest.from))+' · '+climateStep(latest.step)+' steg från grundvärdet.</p>':"";
  const note=intervals.length?"Lila visar kurvstegen som Homey har verifierat. Luckor visas där det saknas underlag.":"Kurvsteg saknas i loggen för den tid då temperaturerna mättes.";
  const plotted=series.filter(s=>s.intervals?.length||s.vals.some(Number.isFinite));
  const roomNote=climateRoom&&!rows.some(r=>Number.isFinite(r.actual))?'<p class="note">Mätvärden saknas för '+esc(climateRoomName(climateRoom))+' under den här tiden.</p>':"";
  return roomNote+ksLegend(plotted)+hpoChart(rows,plotted,{leftTemp:true})+'<p class="note"><b>Så läser du diagrammet:</b> blå linje = viktad inomhustemperatur; grön = mål; röd = nedre komfortgräns. Lila visar verifierat kurvsteg på den högra skalan. '+note+'</p>'+changed+climateResponseHtml(samples,history,now)+climateRoomCoverageHtml(samples,now);
 }
+function climateLog(){
+ const hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID));
+ const rows=(hist.samples||[]).filter(r=>climateDay?hpoDay(r.t)===climateDay:r.t>=Date.now()-86400000).reverse();
+ return '<h3>Beslutslogg · '+rows.length+' tidpunkter</h3><div class="hp-table-scroll" style="max-height:24rem"><table><thead><tr><th>Tid</th><th>Avvikelse °C</th><th>Täckning</th><th>Önskat steg</th><th>Simulerat steg</th><th>Verifierat steg</th><th>Orsak</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+(Number.isFinite(r.deviation)?fmt(r.deviation,2):"–")+'</td><td>'+(Number.isFinite(r.coverage)?fmt(r.coverage,0)+" %":"–")+'</td><td>'+climateStep(r.desired)+'</td><td>'+climateStep(r.correction)+'</td><td>'+climateStep(climateStepAt(history,r.t))+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div>';
+}
 function climateBind(root){
+ const day=root.querySelector("[data-climate-day]");
+ if(day)day.onchange=()=>{
+  climateDay=day.value;
+  root.querySelector("[data-climate-csv]").textContent=climateDay?"Exportera valt dygn (CSV)":"Exportera hela historiken (CSV)";
+  root.querySelector("[data-climate-history]").innerHTML=climateHistoryChart();
+  root.querySelector("[data-climate-log]").innerHTML=climateLog();
+ };
  const room=root.querySelector("[data-climate-room]");
  if(room)room.onchange=()=>{
   climateRoom=room.value;
@@ -5935,7 +5960,7 @@ function overviewLiveSummary(){
  tileA('data-tpavg="1"',"Nästa 8 h",next!=null?fmt(next,2):"–","kr/kWh","Genomsnittligt elpris","compact");
 }
 function climateExport(){
- const hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID)),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.actual)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
+ const hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID)),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&(!climateDay||hpoDay(r.t)===climateDay)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
  const keys=["allrum","kok","sov2","sov3","hall","sovrum","matplats"];
  const data=[["Tid ISO","Tid Sverige","Viktad temperatur","Önskad temperatur","Komfortgräns","Avvikelse","Datatäckning %","Önskat steg","Simulerat steg","Orsak","Saknade rum",...keys.map(climateRoomName),"Verkligt steg från grundvärdet"],...rows.map(r=>[new Date(r.t).toISOString(),energyLocalTime.format(r.t),num(r.actual),num(r.target),num(r.comfort),num(r.deviation),num(r.coverage),num(r.desired),num(r.correction),r.reason,(r.missing||[]).join(", "),...keys.map(k=>num(r.v?.[k])),num(climateStepAt(history,r.t))])];
  downloadClimateCsv("\ufeff"+data.map(r=>r.map(csv).join(";")).join("\r\n"),"klimat-dekarson-235-"+todayStr()+".csv");
@@ -6000,7 +6025,7 @@ function climateControlHtml(){
    tile("Skillnad mot målet",n(delta===null?null:Math.abs(delta)),"°C",delta===null?"Mätvärden saknas":delta>0?"Varmare än målet":delta<0?"Kallare än målet":"Samma som målet")+'</div>';
  const measured=fresh?"Beräknat "+climateStamp(Date.parse(q.at))+". "+(Number.isFinite(q.coverage)?"Rummen med mätvärden står för "+fmt(q.coverage,0)+" % av den totala vikten. ":"")+(missing?"Mätvärde saknas från "+missing+".":""):"Aktuella rumsvärden saknas.";
  h+='<p class="note">'+esc(measured)+'</p></div></section>';
- h+='<section class="grp"><h3>Temperatur och verkligt kurvsteg</h3><div class="card"><div class="bar"><label>Temperatur att följa <select data-climate-room><option value="">Viktad temperatur inne</option>'+roomEntries.map(([k])=>'<option value="'+esc(k)+'"'+(k===climateRoom?' selected':'')+'>'+esc(name(k))+'</option>').join("")+'</select></label><span class="note" style="margin:0">Senaste 24 timmarna</span></div><div data-climate-history>'+climateHistoryChart()+'</div><div class="bar"><button class="btn sm" type="button" data-climate-csv="1">Exportera mätvärden till Excel (CSV)</button></div></div></section>';
+ h+='<section class="grp"><h3>Temperatur och verkligt kurvsteg</h3><div class="card"><div class="bar"><label>Temperatur att följa <select data-climate-room><option value="">Viktad temperatur inne</option>'+roomEntries.map(([k])=>'<option value="'+esc(k)+'"'+(k===climateRoom?' selected':'')+'>'+esc(name(k))+'</option>').join("")+'</select></label><label>Period <select data-climate-day><option value="">Senaste 24 timmarna</option>'+[...new Set((hist.samples||[]).map(r=>hpoDay(r.t)))].reverse().map(day=>'<option'+(day===climateDay?' selected':'')+'>'+day+'</option>').join("")+'</select></label></div><div data-climate-history>'+climateHistoryChart()+'</div><div class="bar"><button class="btn sm" type="button" data-climate-csv="1">Exportera '+(climateDay?'valt dygn':'hela historiken')+' (CSV)</button></div><div data-climate-log>'+climateLog()+'</div></div></section>';
  h+='<section class="grp"><h3>Temperaturen i varje rum</h3><div class="card hp-table-scroll"><table><thead><tr><th>Rum</th><th>Uppmätt °C</th><th>Mål °C</th><th>Nedre gräns °C</th><th>Trend °C/timme</th><th>Beräknad temperatur °C</th></tr></thead><tbody>'+roomEntries.map(([k,r])=>{const reading=fresh?q.details?.find(x=>x.room===k):null;return '<tr><th scope="row">'+esc(name(k))+'</th><td>'+n(reading?.temp)+'</td><td>'+n(r.target)+'</td><td>'+n(r.min)+'</td><td>'+n(reading?.trend)+'</td><td>'+n(reading?.forecast)+'</td></tr>';}).join("")+'</tbody></table>'+(Number.isFinite(p.forecastMinutes)?'<p class="note">Beräknad temperatur om '+fmt(p.forecastMinutes,0)+' minuter utifrån hur temperaturen utvecklas. Den nedre gränsen hjälper Homey att skydda de svalaste rummen.</p>':"")+'</div></section>';
  const capped=fresh&&missing&&Number.isInteger(q.capDown)&&q.desired< -q.capDown&&q.correction===-q.capDown;
  const reason=capped?"När mätvärde saknas från "+missing+" stannar simuleringen vid "+step(q.correction)+" steg.":fresh?q.reason||"":"Aktuell beräkning saknas.";
@@ -6009,8 +6034,7 @@ function climateControlHtml(){
  const rules=[...(p.downThresholds||[]).map((d,i)=>({step:-i-1,delta:d,min:p.downMinutes?.[i]})),...(p.upThresholds||[]).map((d,i)=>({step:i+1,delta:-d,min:p.upMinutes?.[i]}))];
  for(const r of rules){const t=fresh?q.timers?.find(x=>x.step===r.step):null;h+='<tr><td>'+step(r.step)+'</td><td>'+n(r.delta)+'</td><td>'+n(fresh&&Number.isFinite(q.target)?q.target+r.delta:null)+'</td><td>'+n(r.min)+' min</td><td>'+(t?(t.met?n(t.elapsed)+' min':"Nej"):"–")+'</td><td>'+(t?.met?n(t.remaining)+' min':"–")+'</td></tr>';}
  h+='</tbody></table></div><p class="note">När temperaturen närmar sig målet återgår negativa steg efter '+fmt(p.returnNegativeMinutes,0)+' min per steg och positiva steg efter '+fmt(p.returnPositiveMinutes,0)+' min per steg. Paus efter att ett rum blivit för kallt '+fmt(p.recoveryMinutes,0)+' min.</p>';
- const rows=(hist.samples||[]).filter(r=>Number.isFinite(r.actual)&&Number.isFinite(r.t)).slice(-96).reverse();
- h+='<h3>Tidigare beräkningar</h3><div class="hp-table-scroll"><table><thead><tr><th>Tid</th><th>Skillnad mot målet °C</th><th>Modellens förslag</th><th>Simulerat steg</th><th>Orsak</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(energyLocalTime.format(r.t))+'</td><td>'+n(r.deviation)+'</td><td>'+step(r.desired)+'</td><td>'+step(r.correction)+'</td><td>'+esc(r.reason||"")+'</td></tr>').join("")+'</tbody></table></div></details>';
+ h+='</details>';
  return h+'<details class="hpo-more card grp"><summary>Styrlogg och säkerhetskontroller</summary>'+climateActuatorHtml()+climateTrialHtml()+climateSafetyHtml()+climateModbusHtml()+'</details>';
 }
 
@@ -6024,7 +6048,7 @@ async function renderDriftOptimization(){
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
  const analysis=await (mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- el.innerHTML=heading+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else hpoBind(el);
+ el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else hpoBind(el);
 }
 
 function hpMatchedPeriod(rows){

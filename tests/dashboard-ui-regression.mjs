@@ -63,3 +63,25 @@ assert.equal(readEnergy(vars,"235","hour").rows.length,2);
 assert.equal(energyPage(vars,"235","hour",3,1).rows[0][2],1.45);
 assert.throws(()=>readEnergy(vars,"236","hour"));
 console.log("Homey archive and new exports passed");
+const {combineHistory,archiveFlow,historyRows}=await import("../archive-c.mjs");
+const {gzipSync}=await import("node:zlib");
+const payload=gzipSync(JSON.stringify({hours:{[start]:{e:3,minutes:60}},quarters:{},days:{},weeks:{}})).toString("base64");
+const climateId="64075419-35b8-467b-b0dc-c6605a419efb",pumpId="73c10670-23b0-4a84-a56e-aa421b770f28";
+const data={...vars,
+ [climateId]:{value:JSON.stringify({samples:[{t:Date.parse(end),v:{hall:21},correction:1}]})},
+ [pumpId]:{value:JSON.stringify({hours:{[end]:{e:4,minutes:60}}})},
+ day:{name:"Klimat 235 v2 – arkiv 2026-12-02",value:JSON.stringify({samples:[{t:Date.parse(start),v:{hall:19}},{t:Date.parse(end),v:{hall:20}}]})},
+ a:{name:"VP 235 – historik C 1",value:payload.slice(0,20)},b:{name:"VP 235 – historik C 2",value:payload.slice(20)}
+};
+const save=new Function("Homey","return (async()=>{"+archiveFlow()+"})()");
+let count=0;
+const logic={getVariables:async()=>structuredClone(data),createVariable:async({variable:v})=>{data[v.name]=v;count++}};
+await save({logic});await save({logic});assert.equal(count,2);
+delete data[queueId];
+const combined=await combineHistory(data);
+assert.equal(readEnergy(combined,"235","hour").rows.length,2);
+assert.deepEqual(historyRows(combined,"vp","hour").map(r=>r[2]),[3,4]);
+assert.deepEqual(historyRows(combined,"climate","temperature").map(r=>r[2]),[19,21]);
+assert.equal(historyRows(combined,"climate","decision")[1][2],null);
+assert(html.includes("data-climate-log")&&html.includes("data-climate-day"));
+console.log("Archive replay, empty queue, heat pump and climate passed");

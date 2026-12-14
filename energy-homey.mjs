@@ -27,9 +27,14 @@ export function readEnergy(vars,source,period){
   byKey.set(r[0],r);
  }
  const id=queues[source],raw=vars[id]||list.find(x=>x.id===id);
- if(!raw?.value)throw Error('Exportkö saknas för '+source);
+
  const prefix=source+':v2:'+period+':';
- for(const [key,item] of Object.entries(JSON.parse(raw.value))){
+ for(const x of list.filter(x=>x.name?.startsWith('Periodarkiv C '+source+' '))){
+  for(const [key,row] of Object.entries(JSON.parse(x.value))){
+   if(key===prefix+row[0]&&Number.isFinite(row[period==='day'?3:2])&&!byKey.has(row[0]))byKey.set(row[0],row);
+  }
+ }
+ for(const [key,item] of Object.entries(JSON.parse(raw?.value||'{}'))){
   if(!key.startsWith(prefix)||!['sent','verified'].includes(item.status)||typeof item.row!=='string')continue;
   const r=item.row.split(';').map(s=>/^-?\d+([.,]\d+)?$/.test(s)?Number(s.replace(',','.')):s);
   if(prefix+r[0]!==key||!Number.isFinite(r[period==='day'?3:2])||byKey.has(r[0]))continue;
