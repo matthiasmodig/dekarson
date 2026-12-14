@@ -926,7 +926,8 @@ const DAGBOK_MAP=[["tibber","tibber"],["hushall","hush"],["uppv","uppv"],["vp","
 function applyDagbok(S,D){
   if(!S||!D)return S;const t=todayStr();
   for(const d of Object.keys(D)){if(d>=t)continue;const row=D[d];
-    for(const [dk,sk] of DAGBOK_MAP){const v=row&&row[dk];if(!v||v.kwh==null||!S[sk])continue;
+    for(const [dk,sk] of DAGBOK_MAP){const v=row&&row[dk];if(!v||!Number.isFinite(v.kwh))continue;
+      S[sk]??={kwh:{},kr:{}};
       S[sk].kwh=S[sk].kwh||{};S[sk].kr=S[sk].kr||{};S[sk].kwh[d]=v.kwh;
       if(v.kr!=null){S[sk].kr[d]=v.kr;if(S[sk].hkr)delete S[sk].hkr[d];}
       (S[sk].fromDagbok=S[sk].fromDagbok||{})[d]=true;}}
@@ -3155,6 +3156,7 @@ async function renderEnergi(){
     let lk=variableHouseDayCost("235",addDays(todayStr(),-1),capVal(tb,"meter_money_last_day")),lw=capVal(tb,"meter_kwh_last_day");
     {const yd=addDays(todayStr(),-1),Tb=S&&S.tibber;if(Tb&&Tb.fromDagbok&&Tb.fromDagbok[yd]){lw=Tb.kwh[yd];if(Tb.kr[yd]!=null)lk=Tb.kr[yd];}}
     dailyOpsHtml+=grp("Igår",dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+'<div id="daily-dagbok-placeholder"></div>',2,"Klicka för att öppna dygnets mätvärden och diagram. Kronor avser rörlig kostnad.");}
+  if(state.historyV2Error)h+='<div class="note" role="status">Delar av dygnshistoriken kunde inte hämtas. Tillgängliga mätvärden visas.</div>';
   h+=energyOutcomeHtml(cur,prv,R,avg,pavg);
 
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
@@ -3207,7 +3209,8 @@ async function renderEnergi(){
     if(notes.length)h+=`<div class="note">${notes.join(" ")}</div>`;
     h+=`</details>`;
   }else{
-    h+=`<div class="note">Dekarsön 236 räknas ur den kumulativa räknaren i den virtuella energiöversikten och finns därför bara sedan den togs i drift. Dagens värde visas först när dygnet är slut. Kostnaden använder Tibber-priset för 235 plus påslag.</div>`;
+    const yesterday=addDays(todayStr(),-1),value=T.kwh?.[yesterday];
+    h+=`<div class="note">Dekarsön 236 · Igår (${esc(yesterday)}) · ${Number.isFinite(value)?fmt(value,2)+" kWh":"Dygnsvärde saknas"}. Perioder med ofullständigt prisunderlag kan jämföras i kWh.</div>`;
   }
 
   h+=`<details class="det energy-secondary" id="energy-advanced" ${state.detClosed["energy-advanced"]===true?"":"open"}><summary><h3>Fördjupning</h3><span class="note">Energikort och fler diagram</span></summary><div class="energy-details-body" id="energy-advanced-body">${state.energyAdvancedKey===`${state.prop}|${R.s}|${R.e}|${state.unit}`?state.energyAdvancedHtml:'<div class="note">Läser in energikort och fördjupande diagram.</div>'}</div></details>`;
