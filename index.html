@@ -1066,16 +1066,25 @@ function readComparisonHistory(id){
 function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{};return {...(state.v2Quarters?.[prop]||{}),...live};}
 async function loadV2Quarters(){
  if(isDemo()||!isCloud()||!cfg.session)return;
- if(state.v2QuarterAt&&Date.now()-state.v2QuarterAt<300000)return;
- try{
- const {connectDashboardHistory}=await import("./dashboard-history.mjs");
- const {mergeQuarters}=await import("./quarter-history-merge.mjs");
- const load=connectDashboardHistory(api);
  const prop=state.prop==="236"?"236":"235";
- const ds=await load(prop,"quarter");
- state.v2Quarters={...state.v2Quarters,[prop]:mergeQuarters({},ds)};
- state.v2QuarterAt=Date.now();state.v2QuarterError=null;
- }catch(e){state.v2QuarterError=e.message;console.warn("Kvartshistorik v2:",e.message);}
+ if(Date.now()-(state.v2QuarterAt?.[prop]||0)<300000)return;
+ try{
+  const {mergeQuarters}=await import("./quarter-history-merge.mjs");
+  const ds=await energyHistory(prop,"quarter");
+  state.v2Quarters={...state.v2Quarters,[prop]:mergeQuarters({},ds)};
+  state.v2QuarterAt={...state.v2QuarterAt,[prop]:Date.now()};
+ }catch(e){console.warn("Kvartshistorik "+prop,e.message);}
+}
+async function energyHistory(prop,period){
+ const {connectDashboardHistory}=await import("./dashboard-history.mjs");
+ return connectDashboardHistory(api)(prop,period);
+}
+async function integratedHours(prop,legacy){
+ if(isDemo()||!isCloud()||!cfg.session)return legacy;
+ try{
+  const {mergeHours}=await import("./dashboard-history.mjs");
+  return mergeHours(legacy,await energyHistory(prop,"hour"),prop);
+ }catch(e){console.warn("Timhistorik "+prop,e.message);return legacy;}
 }
 function partialEnergyPairs(T,R,metric,now=Date.now()){
  const key=T?.comparisonKey,prop=["d236","vp236"].includes(key)?"236":"235",prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
@@ -2417,22 +2426,24 @@ async function loadDagbok(){
   let v;
   if(isDemo()){v={};const R=rnd(5);for(let i=1;i<=40;i++){const d=addDays(todayStr(),-i),b=30+R()*25,hu=b*0.5,up=b*0.4,vp=up*0.85,pr=1.1+R()*0.5;
     v[d]={tibber:{kwh:b,kr:b*pr},hushall:{kwh:hu,kr:hu*pr},uppv:{kwh:up,kr:up*pr},ovrigt:{kwh:b-hu-up,kr:(b-hu-up)*pr},vp:{kwh:vp,kr:vp*pr},d236:{kwh:8+R()*8,kr:(8+R()*8)*pr}};}}
-  else{const url=(cfg.sheetDagbok||"").trim();if(!url)return null;
+  else try{const url=(cfg.sheetDagbok||"").trim();if(!url)throw Error("Dagbok saknas");
     const rows=parseCsv(await fetchTextBounded(url,{cache:"no-store"})),hd=(rows[0]||[]).map(x=>(x||"").trim().toLowerCase());
     const ix=n=>hd.indexOf(n),num=x=>{x=(x||"").trim().replace(",",".");return /^-?\d+(\.\d+)?$/.test(x)?Number(x):null;};
     if(ix("datum")<0)throw new Error("Kolumnen datum hittades inte i Dagbok-arket");
     v={};
     for(const r of rows.slice(1)){const d=dagDate(r[ix("datum")]);if(!d)continue;const g=(a,b)=>ix(a)>=0?{kwh:num(r[ix(a)]),kr:ix(b)>=0?num(r[ix(b)]):null}:null;
       v[d]={tibber:g("tibber_kwh","tibber_kr"),hushall:g("hushall_kwh","hushall_kr"),uppv:g("uppvarmning_kwh","uppvarmning_kr"),ovrigt:g("ovrigt_kwh","ovrigt_kr"),vp:g("vp_kwh","vp_kr"),d236:g("d236_kwh","d236_kr"),elbil:g("elbil_kwh","elbil_kr"),tesla:g("tesla_kwh","tesla_kr"),zoe:g("zoe_kwh","zoe_kr"),trl:g("traktor_laddning_kwh","traktor_laddning_kr"),trm:g("traktor_mv_kwh","traktor_mv_kr"),golv:g("uterum_kwh","uterum_kr"),entre:g("entre_kwh","entre_kr")};}}
+  catch(e){if(!isCloud()||!cfg.session)throw e;v=null;}
   if(!isDemo()&&isCloud()&&cfg.session){
-    try{
-      const {connectDashboardHistory}=await import("./dashboard-history.mjs");
+    const results=await Promise.allSettled(["235","236"].map(p=>energyHistory(p,"day")));
+    const errors=[];
+    for(const result of results)try{
+      if(result.status==="rejected")throw result.reason;
       const {mergeDailyHistory}=await import("./daily-history-merge.mjs");
-      const load=connectDashboardHistory(api);
-      const datasets=await Promise.all([load("235","day"),load("236","day")]);
-      v=mergeDailyHistory(v,datasets,todayStr());
-      state.historyV2Error=null;
-    }catch(e){state.historyV2Error=e.message;console.warn("Historik v2 ej tillgänglig; befintlig dagbok används",e.message);}
+      v=mergeDailyHistory(v||{},[result.value],todayStr());
+    }catch(e){errors.push(e.message);}
+    state.historyV2Error=errors.join(", ");
+    if(!v)throw Error("Dygnshistorik saknas");
   }
   state.dagbok={t:Date.now(),v};return v;
 }
@@ -3117,6 +3128,7 @@ async function renderEnergyCheckLegacy(){
  h+='</table></div></section>';finish();
 }
 async function renderEnergi(){
+  await loadV2Quarters();
 
   if(state.energiView==="detalj"){await renderDetalj();return;}
   if(state.energiView==="jamfor"){await renderCompare();return;}
@@ -3340,12 +3352,13 @@ async function loadHourly236(){
   let v=null,err="";
   if(isDemo()){v={};const R=rnd(23),now=new Date();for(let i=24*40;i>=1;i--){if(R()<.03)continue;const d=new Date(now.getTime()-i*36e5),hr=d.getHours();v[hourKey(d)]=Math.max(.2,.6+.4*Math.cos((hr-7)/24*2*Math.PI)+R()*.5);}}
   else try{v=await sheetHourly236();}catch(e){err=e.message;}
+  v=await integratedHours("236",v);if(v&&Object.keys(v).length)err="";
   state.hourly236={t:Date.now(),v,err};return state.hourly236.v;
 }
 async function hist236Html(){
   const hh=await loadHourly236(),err=state.hourly236&&state.hourly236.err;
   let h=`<section class="grp" style="margin-top:14px"><h3>Historik · Dekarsön 236</h3>`;
-  if(!(cfg.sheetCsv236||"").trim()&&!isDemo())return h+`<div class="card note">Ange CSV-länken till arket "Effekt per timme" för Dekarsön 236 under Admin så visas historiken här. Ingen data hämtas från Dekarsön 235.</div></section>`;
+  if(!hh&&!(cfg.sheetCsv236||"").trim()&&!isDemo())return h+`<div class="card note">Ange CSV-länken till arket "Effekt per timme" för Dekarsön 236 under Admin så visas historiken här. Ingen data hämtas från Dekarsön 235.</div></section>`;
   if(err)return h+`<div class="card note">Ingen data · kunde inte läsa arket (${esc(err)}).</div></section>`;
   const keys=doneKeys(hh||{});
   if(!keys.length)return h+`<div class="card note">Ingen data · arket har inga timrader ännu. Historiken visas när Homey-flödet har skrivit sin första rad.</div></section>`;
@@ -4248,7 +4261,7 @@ async function loadHourly(){
     /* Tibber-enhetens measure_watt_avg har riktig historik; Elmätarens measure_power loggas inte (tomma värden). */
     /* OBS: Homeys Insights ger bara TIMVÄRDEN för last7Days. last14Days/last31Days är grövre (3 h / 6 h per punkt) och får inte tolkas som timmedel. */
     let es=[];try{es=await logEntries(cfg.ids.tibber,"measure_watt_avg","last7Days");}catch(e){}
-    if(!es.some(e=>e.v!=null))es=await logEntries(cfg.ids.live235,"measure_power","last7Days");
+    if(!es.some(e=>e.v!=null))try{es=await logEntries(cfg.ids.live235,"measure_power","last7Days");}catch{es=[];}
     for(const e of es){if(e.v==null)continue;const d=new Date(e.t),k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours());
       sums[k]=(sums[k]||0)+e.v;cnt[k]=(cnt[k]||0)+1;}
     for(const k in sums)h[k]=sums[k]/cnt[k]/1000;
@@ -4256,7 +4269,8 @@ async function loadHourly(){
     try{const sh=await sheetHourly();if(sh){const n=Object.keys(sh).length;for(const k in sh)h[k]=sh[k];state.sheetInfo=n?"Timvärden hämtade från arket ("+n+" timmar).":"Arket lästes men inga timrader hittades.";}}
     catch(e){state.sheetInfo="Kunde inte läsa arket ("+e.message+"). Använder Homeys logg.";}
   }
-  state.hourly={t:Date.now(),v:h};return h;
+  const merged=await integratedHours("235",h);
+  state.hourly={t:Date.now(),v:merged};return merged;
 }
 /* Diagramrutorna ska fylla sin ruta: räkna ut viewBox-höjd så diagrammet blir ca 290 px högt i den bredd rutan får (ungefär, ur fönsterbredden) */
 /* Efter ritning: mät den verkliga rutan och rita om timdiagrammet så det fyller samma höjd som grannrutan */
@@ -5031,7 +5045,7 @@ async function refresh(opts={}){
       const [dv,zn]=await Promise.all([api("/api/manager/devices/device/"),needZ?api("/api/manager/zones/zone/"):null]);state.devices=activeDevices(dv);state.lastDeviceFetch=Date.now();if(zn){state.zones=zn||{};state.zonesAt=Date.now();}}
     if(["flows","styr","oversikt","energi","admin"].includes(state.tab)||opts.flows)await loadFlows(opts.flows);
     drawProp();showErr(null);state.refreshFailed=false;
-    await loadVars();if(state.tab==="energi")await loadV2Quarters();observedDriftUpdate();await draw();
+    await loadVars();observedDriftUpdate();await draw();
     state.lastRefresh=Date.now();
     setStatus(state.logicFetchFailed?"Delvis uppdaterad · logikdata saknas":(isDemo()?"Demo · ":"")+"Uppdaterad "+new Date().toLocaleTimeString("sv-SE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}),state.logicFetchFailed);
   }catch(e){

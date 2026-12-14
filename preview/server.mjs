@@ -18,7 +18,7 @@ function json(res,status,body){res.writeHead(status,{...common,"Content-Type":"a
 async function body(req){let s="",n=0;for await(const chunk of req){n+=chunk.length;if(n>8192)throw Error("too large");s+=chunk;}return JSON.parse(s);}
 export function readAllowed(method,path){
  if(method==="POST")return path==="/cal";
- return method==="GET"&&!/%2f|%5c|%2e|\\|\.\./i.test(path)&&[/^\/api\/manager\/devices\/device\/?$/, /^\/api\/manager\/zones\/zone\/?$/, /^\/api\/manager\/logic\/variable\/?$/, /^\/api\/manager\/flow\/(flow|advancedflow)\/?$/, /^\/api\/manager\/insights\/log(?:\/[A-Za-z0-9_%:./-]*)?\/?$/, /^\/api\/manager\/images\/image\/?$/, /^\/api\/image\/[a-zA-Z0-9-]{8,64}$/, /^\/tibber$/, /^\/me$/].some(re=>re.test(path));
+ return method==="GET"&&!/%2f|%5c|%2e|\\|\.\./i.test(path)&&[/^\/history-v2$/, /^\/api\/manager\/devices\/device\/?$/, /^\/api\/manager\/zones\/zone\/?$/, /^\/api\/manager\/logic\/variable\/?$/, /^\/api\/manager\/flow\/(flow|advancedflow)\/?$/, /^\/api\/manager\/insights\/log(?:\/[A-Za-z0-9_%:./-]*)?\/?$/, /^\/api\/manager\/images\/image\/?$/, /^\/api\/image\/[a-zA-Z0-9-]{8,64}$/, /^\/tibber$/, /^\/me$/].some(re=>re.test(path));
 }
 const server=http.createServer(async(req,res)=>{
  try{
@@ -26,6 +26,10 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==="GET"&&url.pathname==="/healthz")return json(res,200,{ok:true,mode:"read-only",revision:process.env.RENDER_GIT_COMMIT||"local"});
   if(req.method==="GET"&&["/","/index.html"].includes(url.pathname)){
    res.writeHead(200,{...common,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});return res.end(page);
+  }
+  if(req.method==="GET"&&["/dashboard-history.mjs","/quarter-history-merge.mjs","/daily-history-merge.mjs","/history-client.mjs"].includes(url.pathname)){
+   const js=readFileSync(new URL(".."+url.pathname,import.meta.url));
+   res.writeHead(200,{...common,"Content-Type":"text/javascript; charset=utf-8"});return res.end(js);
   }
   if(!url.pathname.startsWith(prefix+"/"))return json(res,404,{error:"Sidan finns inte"});
   const path=url.pathname.slice(prefix.length),method=req.method;
