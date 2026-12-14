@@ -1077,6 +1077,11 @@ async function loadV2Quarters(){
  }catch(e){console.warn("Kvartshistorik "+prop,e.message);}
 }
 async function energyHistory(prop,period){
+ try{
+  const {readEnergy}=await import("./energy-homey.mjs");
+  const vars=await loadVars();
+  if(vars)return readEnergy(vars,prop,period);
+ }catch(e){console.warn("Läser energihistorik via API",e.message);}
  const {connectDashboardHistory}=await import("./dashboard-history.mjs");
  return connectDashboardHistory(api)(prop,period);
 }
