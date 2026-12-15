@@ -1106,8 +1106,7 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
    return m==="kr"?(Math.abs(h.priced-h.e)<1e-5&&Number.isFinite(h.c)?h.c:null):h.e;
   }
   if(!(row?.minutes>=14.25))return null;
-  const sum=(...keys)=>keys.every(k=>Number.isFinite(row[k]))?keys.reduce((a,k)=>a+row[k],0):null;
-  const e=({tibber:()=>row.total,d236:()=>row.e,vp236:()=>row.hpMinutes===row.minutes?row.hp:null,uppv:()=>sum("heat"),hush:()=>sum("house"),elbil:()=>sum("ev"),ovr:()=>sum("other"),tesla:()=>sum("tesla"),zoe:()=>sum("zoe"),vent:()=>sum("vent"),golv:()=>sum("floor"),entre:()=>sum("entrance"),traktor:()=>sum("tractor"),trl:()=>Number.isFinite(row.tractor)&&Number.isFinite(row.mv)?Math.max(0,row.tractor-row.mv):null,trm:()=>sum("mv")})[key]?.();
+  const e=energyQuarterValue(key,row);
   return Number.isFinite(e)&&e>=0?(m==="kwh"?e:Number.isFinite(rate)?e*rate:null):null;
  };
  const step=key==="vp"?3600000:900000,cutoff=Math.floor(now/step)*step;
@@ -2904,14 +2903,19 @@ function observedPricePerformance(rows){
  const average=a.p/a.t,paid=a.c/a.e,reference=a.e*average;
  return {average,paid,saved:reference-a.c,index:average>0?100*paid/average:null,minutes:a.t,count:valid.length};
 }
-function periodPricePerformance(R,prop,now=Date.now()){
+function energyQuarterValue(key,r){
+ const sum=(...keys)=>keys.every(k=>Number.isFinite(r[k]))?keys.reduce((a,k)=>a+r[k],0):null;
+ const e=({tibber:()=>r.total,d236:()=>r.e,vp236:()=>r.hpMinutes===r.minutes?r.hp:null,uppv:()=>sum("heat"),hush:()=>sum("house"),elbil:()=>sum("ev"),ovr:()=>sum("other"),tesla:()=>sum("tesla"),zoe:()=>sum("zoe"),vent:()=>sum("vent"),golv:()=>sum("floor"),entre:()=>sum("entrance"),traktor:()=>sum("tractor"),trl:()=>Number.isFinite(r.tractor)&&Number.isFinite(r.mv)?Math.max(0,r.tractor-r.mv):null,trm:()=>sum("mv")})[key]?.();
+ return Number.isFinite(e)&&e>=0?e:null;
+}
+function periodPricePerformance(R,prop,now=Date.now(),key=prop==="235"?"tibber":"d236"){
  const prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
  const quarters=comparisonQuarters(prop),rows=[];
  for(const [t,r] of Object.entries(quarters)){
    const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+900000>now)continue;
    const d=energyLocalTime.format(ts).slice(0,10);
    if(d<R.s||d>R.e||!Number.isFinite(r.minutes)||r.minutes<14.25)continue;
-   rows.push({e:prop==="235"?r.total:r.e,m:r.minutes,rate:prices[t]?.["rate"+prop]});
+   rows.push({e:energyQuarterValue(key,r),m:r.minutes,rate:prices[t]?.["rate"+prop]});
  }
  return observedPricePerformance(rows);
 }
@@ -4184,8 +4188,7 @@ function energyModalSummary(k,T,R,c){
  return '<div class="card">'+tile(label,fmt(a.v,2),unit,comparable?'Föregående '+fmt(b.v,2)+' '+unit+' · '+pct:'Jämförbart underlag saknas')+bar("Vald period",a.v,"var(--cur)")+(comparable?bar("Föregående period",b.v,"var(--prev)"):"")+'</div>';};
  let h='<section class="grp"><h3>Vald period</h3><div class="note">'+esc(energyComparisonLabel(R))+'</div><div class="grid">'+pair("Energi",c.a,c.p,"kWh",c.pctK)+pair("Kostnad",c.b,c.q,"kr",c.pctKr)+'</div>';
  h+='<div class="grid">'+tile("Betalat pris",fmt(c.rate.rate,2),"kr/kWh","Matchad energi och kostnad")+tile("Mättäckning",R.partial?fmt(c.a.minutes/60,1):c.a.n-c.a.missing,R.partial?"h":"dygn","Saknade värden visas inte som noll")+'</div></section>';
- if(k==="tibber"||k==="d236")h+=periodPriceCards(periodPricePerformance(R,k==="d236"?"236":"235"),priceExpectedMinutes(R));
- else h+='<div class="note">Prisavvikelse och besparing kräver verifierad förbrukningsprofil för denna enhet. Husets profil används inte som ersättning.</div>';
+ h+=periodPriceCards(periodPricePerformance(R,["d236","vp236"].includes(k)?"236":"235",Date.now(),k),priceExpectedMinutes(R));
  return h;
 }
 function unifiedEnergyModal(k,T,R,name,S,climate=null){
