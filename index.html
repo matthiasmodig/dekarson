@@ -4302,6 +4302,12 @@ function cumSeries(id,cap,minDate,yearly){
 function chartBlock(title,T,R,u,opts={}){
   if(!T)return `<div class="card">${title}: ingen källa angiven i Admin.</div>`;
   const un=unitName(u);
+  if(R.partial&&R.ps){
+    const p=partialEnergyPairs(T,R,u),slots=comparisonSlots(R.s,R.ps,Math.floor(Date.now()/3600000)*3600000,3600000),labels=slots.map(t=>energyLocalTime.format(Date.parse(t[0])).slice(-5)),values=[[],[]];
+    for(const times of slots){const start=Date.parse(times[0]),rows=p.matched.filter(x=>Date.parse(x.times[0])>=start&&Date.parse(x.times[0])<start+3600000),expected=T.comparisonKey==="vp"?1:4;
+      for(let side=0;side<2;side++)values[side].push(rows.length===expected?rows.reduce((n,x)=>n+x.values[side],0):null);}
+    if(values[0].some(Number.isFinite))return {html:'<div class="card"><h2>'+esc(title)+' · '+un+' per timme</h2>'+legendCP(R)+barChart(values[0],values[1],labels,un)+'<div class="note">Endast hela matchade timmar. Saknade intervall visas som luckor.</div></div>'};
+  }
   const [cur,prv]=periodValues(T,u,R);
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
