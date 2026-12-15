@@ -6269,7 +6269,7 @@ function fireAnalysisPulses(rows){
  return pulses;
 }
 async function fireAnalysisHtml(){
- const now=Date.now(),day=fireAnalysisDay==="yesterday"?addDays(todayStr(),-1):todayStr(),from=energyDayStart(day),to=Math.min(now,energyDayStart(addDays(day,1))),q=300000;
+ const resolution=fireAnalysisDay,now=Date.now(),day=resolution==="yesterday"?addDays(todayStr(),-1):todayStr(),from=energyDayStart(day),to=Math.min(now,energyDayStart(addDays(day,1))),q=300000;
  const devices=Object.values(state.devices||{}),byName=(re,fallback)=>devices.find(d=>re.test(d.name||""))?.id||fallback;
  const nibe=byName(/NIBE S1255/i,"b7797225-e55b-4bf0-9618-0d75cb2a7af3");
  const defs=[
@@ -6282,7 +6282,7 @@ async function fireAnalysisHtml(){
  ["fram","Framledning BT2",nibe,"measure_temperature.supply4","#dc5757"]];
  const maps={};
  if(!isDemo())for(let i=0;i<defs.length;i+=3)await Promise.all(defs.slice(i,i+3).map(async ([k,n,id,cap])=>{
-  const raw=await hpoCached("fire:"+day+":"+id+":"+cap,()=>logEntries(id,cap,fireAnalysisDay))||[];
+  const raw=await hpoCached("fire:"+day+":"+id+":"+cap,()=>logEntries(id,cap,resolution))||[];
   const buckets=new Map();
   for(const x of raw){const t=Date.parse(x.t);if(!Number.isFinite(t)||!Number.isFinite(x.v)||t<from||t+q>to)continue;const bin=Math.floor(t/q)*q;if(!buckets.has(bin))buckets.set(bin,[]);buckets.get(bin).push(x.v);}
   maps[k]=new Map([...buckets].map(([t,v])=>[t,v.reduce((a,b)=>a+b,0)/v.length]));
