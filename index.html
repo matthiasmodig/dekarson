@@ -4268,21 +4268,23 @@ async function submeterHourlyHtml(k,R){
  const keys=k==="tvtork"?["tvm","tkt","tsk"]:[k];
  if(isDemo()||!keys.every(x=>ids[x])||!R.ps)return "";
  const now=Date.now(),start=energyDayStart(R.s),end=Math.min(now,energyDayStart(addDays(R.e,1))),prior=energyDayStart(R.ps),priorEnd=Math.min(energyDayStart(addDays(R.pe,1)),prior+end-start);
- if(end<=start||priorEnd<=prior||now-prior>7*86400000)return "";
+ if(end<=start||priorEnd<=prior||now-prior>31*86400000)return "";
+ const long=now-prior>7*86400000,step=long?21600000:3600000,resolution=long?"last31Days":"last7Days";
  const maps=await Promise.all(keys.map(async key=>{
-  try{const a=await logEntries(ids[key],"meter_power","last7Days"),m=new Map();
-  for(const x of a){const t=Date.parse(x.t);if(Number.isFinite(t)&&t%3600000===0&&Number.isFinite(x.v))m.set(t,x.v);}
+  try{const a=await logEntries(ids[key],"meter_power",resolution),m=new Map();
+  for(const x of a){const t=Date.parse(x.t);if(Number.isFinite(t)&&t%step===0&&Number.isFinite(x.v))m.set(t,x.v);}
   return m;}catch{return new Map();}
  }));
- const rows=[];let expected=0;
- for(let t=start,p=prior;t+3600000<=end&&p+3600000<=priorEnd;t+=3600000,p+=3600000){
+ const rows=[],priced=[[],[]],prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};let expected=0;
+ for(let t=Math.ceil(start/step)*step,p=prior+(Math.ceil(start/step)*step-start);t+step<=end&&p+step<=priorEnd;t+=step,p+=step){
   expected++;
-  const values=[t,p].map(z=>maps.map(m=>m.has(z)&&m.has(z+3600000)?m.get(z+3600000)-m.get(z):null));
-  if(values.every(a=>a.every(v=>Number.isFinite(v)&&v>=0)))rows.push(values.map(a=>a.reduce((n,v)=>n+v,0)));
+  const values=[t,p].map(z=>maps.map(m=>m.has(z)&&m.has(z+step)?m.get(z+step)-m.get(z):null));
+  if(values.every(a=>a.every(v=>Number.isFinite(v)&&v>=0))){const pair=values.map(a=>a.reduce((n,v)=>n+v,0));rows.push(pair);if(!long){const rates=[t,p].map(z=>Array.from({length:4},(_,i)=>prices[new Date(z+i*900000).toISOString()]?.rate235));if(rates.every(a=>a.every(Number.isFinite)))rates.forEach((a,i)=>priced[i].push({e:pair[i],m:60,rate:a.reduce((n,v)=>n+v,0)/4}));}}
  }
- if(!rows.length)return "";
+ if(!rows.length)return '<div class="note">Inga matchade mätintervall för vald jämförelse.</div>';
  const [a,b]=[0,1].map(i=>rows.reduce((n,x)=>n+x[i],0));
- return '<section class="grp"><h3>Timjämförelse · individuella energimätare</h3><div class="grid">'+tile("Vald period",fmt(a,3),"kWh")+tile("Föregående period",fmt(b,3),"kWh")+tile("Förändring",fmt(a-b,3),"kWh",b>0?fmt(100*(a/b-1),1)+" %":"")+tile("Matchade timmar",rows.length+" / "+expected,"h")+'</div><div class="note">Differenser mellan timstämplade mätarvärden. Endast matchade timmar för samtliga valda mätare; ingen kvartsschablon. Homeys timvärden kan vara aggregerade. Separat från ordinarie kvartshistorik.</div></section>';
+ const v=observedPricePerformance(priced[0]),priceHtml=v?'<div class="grid">'+tile("Uppskattat betalat pris",fmt(v.paid,2),"kr/kWh")+tile("Referenspris",fmt(v.average,2),"kr/kWh")+tile("Uppskattad besparing",fmt(v.saved,2),"kr")+tile("Prisavvikelse",fmt(v.average!==0?100*(v.paid-v.average)/Math.abs(v.average):null,1),"%")+'</div><div class="note">Timenergi × medelpris för fyra kvartar; uppskattning, inte faktiskt kvartsvägt pris. '+priced[0].length+' matchade pristimmar.</div>':'';
+ return '<section class="grp"><h3>'+(long?"Sextimmarsjämförelse":"Timjämförelse")+' · individuella energimätare</h3><div class="grid">'+tile("Vald period",fmt(a,3),"kWh")+tile("Föregående period",fmt(b,3),"kWh")+tile("Förändring",fmt(a-b,3),"kWh",b>0?fmt(100*(a/b-1),1)+" %":"")+tile("Matchade timmar",rows.length*step/3600000+" / "+expected*step/3600000,"h")+'</div>'+priceHtml+'<div class="note">Differenser mellan tidsstämplade mätarvärden. Endast matchade timmar för samtliga valda mätare; ingen kvartsschablon. Homeys timvärden kan vara aggregerade. Separat från ordinarie kvartshistorik.</div></section>';
 }
 async function laundryRunsHtml(k,R){
  const ids={tvm:cfg.ids.tvm,tkt:cfg.ids.tkt,tsk:cfg.ids.tsk},keys=k==="tvtork"?Object.keys(ids):[k];
