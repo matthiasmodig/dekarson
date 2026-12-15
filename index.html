@@ -4082,7 +4082,7 @@ function detailLiveRows(k){
   if(k==="tibber"||k==="d236"){const {on}=consumersNow(true);for(const x of on)dev(x.d.id);if(k==="tibber"&&rows.some(x=>x.id===D.trLoad)){for(let i=rows.length-1;i>=0;i--)if(rows[i].id===D.trLoad||rows[i].id===D.trHeat)rows.splice(i,1);tractor("both");}}
   else if(k==="uppv"){phases();dev(D.ventilation,"Ventilation");dev(D.floor,"Golvvärme uterum");}
   else if(k==="hush"){for(const key of ["tvm","tkt","tsk","kok","spot","avl"])dev(ids[key]);}
-  else if(k==="tvtork"){dev(D.tvm,"Tvättmaskin");dev(D.tkt,"Torktumlare");}
+  else if(k==="tvtork"){dev(D.tvm,"Tvättmaskin");dev(D.tkt,"Torktumlare");dev(D.tsk,"Torkskåp");}
   else if(k==="ovr"){dev(D.entre,"Entréplatta");tractor("both");}
   else if(k==="vp")phases();
   else if(k==="elbil"){ev("tesla");ev("zoe");}
@@ -4184,10 +4184,10 @@ function heatingEnergyModal(T,R,S,climate){
   return h;
 }
 function combinedLaundrySeries(S){
- const result={kwh:{},kr:{},comparisonKey:"tvtork",est:!!(S.tvm?.est||S.tkt?.est)};
+ const result={kwh:{},kr:{},comparisonKey:"tvtork",est:!!(S.tvm?.est||S.tkt?.est||S.tsk?.est)};
  for(const metric of ["kwh","kr"]){
- const a=S.tvm?.[metric]||{},b=S.tkt?.[metric]||{};
- for(const d of Object.keys(a))if(Number.isFinite(a[d])&&Number.isFinite(b[d]))result[metric][d]=a[d]+b[d];
+ const a=S.tvm?.[metric]||{},b=S.tkt?.[metric]||{},z=S.tsk?.[metric]||{};
+ for(const d of Object.keys(a))if([a[d],b[d],z[d]].every(Number.isFinite))result[metric][d]=a[d]+b[d]+z[d];
  }
  return result;
 }
@@ -4226,7 +4226,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   if(T.calc)h+='<div class="note">Beräknad fördelning: när traktorns motorvärmare är på räknas upp till 15 W som laddning och resten som motorvärmare. Annars räknas allt som laddning.</div>';
   if(T.est)h+='<div class="note">Kostnader kan vara uppskattade från timpris eller dygnssnitt. Saknade priser visas inte som noll.</div>';
   if(k==="hush")h+='<section class="grp"><h3>Tvätt och tork</h3><button class="btn" data-card="tvtork">Visa gemensam förbrukning</button></section>';
-  if(k==="tvtork")h+='<section class="grp"><h3>Separata förbrukare</h3><div class="grid">'+[["tvm","Tvättmaskin"],["tkt","Torktumlare"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+'</div><div class="note">Summan använder endast de två individuella mätarna. Den virtuella summaenheten räknas inte igen.</div></section>';
+  if(k==="tvtork")h+='<section class="grp"><h3>Separata förbrukare</h3><div class="grid">'+[["tvm","Tvättmaskin"],["tkt","Torktumlare"],["tsk","Torkskåp"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+'</div><div class="note">Summan använder endast de tre individuella mätarna. Den virtuella summaenheten räknas inte igen.</div></section>';
   if(k==="elbil")h+='<section class="grp"><h3>Elbilar separat</h3><div class="grid">'+[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+teslaOldTile()+'</div></section>';
   const mk=monthKeys(12);
   if(k==="tibber"||k==="d236")h+=fullMonthReportsHtml(T,mk,k==="tibber"?"235":"236");
