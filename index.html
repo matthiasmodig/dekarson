@@ -3911,7 +3911,7 @@ function heatResultCollect(R,ctx,q,nibe,prices,base,today,now){
  const groups=[[],[]],expected=[0,0],found=[0,0],chart=[],cmp=!!R.ps;
  const pushDay=(side,d)=>{if(!d||d>=today)return null;expected[side]++;const r=ctx.rows[d];if(r&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.out)&&r.m>0){groups[side].push(r);found[side]++;return r;}return null;};
  const currentEnd=R.ce<today?R.ce:addDays(today,-1),prevEnd=R.pe&&R.pe<today?R.pe:addDays(today,-1);
- const n=Math.max(currentEnd>=R.s?diffDays(R.s,currentEnd)+1:0,cmp&&prevEnd>=R.ps?diffDays(R.ps,prevEnd)+1:0);
+ const n=R.partial?0:Math.max(currentEnd>=R.s?diffDays(R.s,currentEnd)+1:0,cmp&&prevEnd>=R.ps?diffDays(R.ps,prevEnd)+1:0);
  for(let i=0;i<n;i++){
   const d=addDays(R.s,i),p=cmp?addDays(R.ps,i):null;
   const x=d<=currentEnd?pushDay(0,d):null,y=p&&p<=prevEnd?pushDay(1,p):null;
