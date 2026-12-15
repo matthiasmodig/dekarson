@@ -104,3 +104,15 @@ console.log("Archive replay, empty queue, heat pump and climate passed");
  assert.equal(price([{e:1,m:15,rate:null}]),null);
  assert.equal(price([{e:1,m:15,rate:-2},{e:1,m:15,rate:2}]).index,null);
  console.log("G5 comparison and price regression passed");
+
+const quarterValue=new Function(section("function energyQuarterValue(","function periodPricePerformance(")+";return energyQuarterValue")();
+const sample={total:10,heat:4,house:3,ev:2,other:1,tractor:0.8,mv:0.5,entrance:0.2};
+assert.equal(quarterValue("uppv",sample),4);
+assert.equal(quarterValue("hush",sample),3);
+assert.equal(quarterValue("elbil",sample),2);
+assert.equal(quarterValue("entre",sample),0.2);
+assert.ok(Math.abs(quarterValue("trl",sample)-0.3)<1e-10);
+assert.equal(quarterValue("tvm",sample),null);
+assert.equal(quarterValue("tesla",sample),null);
+assert.ok(html.includes("h+=energyModalSummary(k,T,R,c)"));
+console.log("G6 device energy mapping and shared modal passed");
