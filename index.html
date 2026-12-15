@@ -386,7 +386,10 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
 @media(max-width:600px){.ea-result-card{grid-template-columns:minmax(0,1fr);gap:14px}.ea-context{border-left:0;border-top:1px solid var(--line);padding:10px 0 0}.ea-score-main{gap:0 12px}}
 @media(max-width:380px){main .grid{grid-template-columns:minmax(0,1fr)}main .rowN{gap:7px}main .card{padding:10px}.ea-score-main{grid-template-columns:1fr;gap:10px}.ea-score-main>p{grid-column:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
-.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.ea-gd-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ea-gd-card h4{margin:0 0 4px}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}.ux-live .tile:first-child{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--card))}.ux-live .tile{min-height:112px}.side .ux-nav-group{padding:14px 10px 3px;margin:0;font-size:10px;letter-spacing:.08em}@media(max-width:800px){.side .ux-nav-group{display:none}.ux-live .tile{min-height:96px}}.overview-bill-open{display:block;width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.overview-bill-open:hover .note{text-decoration-color:var(--accent)}.overview-bill-previous{border-left:1px solid var(--line);padding-left:12px}</style>
+.ux-chart-scroll{overflow-x:auto;max-width:100%;margin:8px 0}.ux-chart-scroll svg{display:block;min-width:620px}.ux-chart-scroll svg text,.ea-plot svg text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}.ux-chart-scroll+.note,.ea-plot+.note{background:var(--soft);border-radius:8px;padding:10px 12px;min-height:42px!important}.ea-gd-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ea-gd-card h4{margin:0 0 4px}.legend{gap:10px 16px;flex-wrap:wrap;line-height:1.5}@media(max-width:800px){.ux-chart-scroll svg{min-width:560px}}.ux-live .tile:first-child{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--card))}.ux-live .tile{min-height:112px}.side .ux-nav-group{padding:14px 10px 3px;margin:0;font-size:10px;letter-spacing:.08em}@media(max-width:800px){.side .ux-nav-group{display:none}.ux-live .tile{min-height:96px}}.overview-bill-open{display:block;width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}.overview-bill-open:hover .note{text-decoration-color:var(--accent)}.overview-bill-previous{border-left:1px solid var(--line);padding-left:12px}
+/* G4: compact responsive energy charts, shared across properties */
+#p-energi .energy-chart-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start} #p-energi .energy-chart-pair>.grp{min-width:0;margin:0} #p-energi .energy-chart-pair .ux-chart-scroll svg{min-width:480px} #p-energi .energy-chart-pair .card{padding:12px} #p-energi .energy-chart-pair .ux-chart-scroll+.note{min-height:0!important;padding:7px 9px} @media(max-width:1100px){#p-energi .energy-chart-pair{grid-template-columns:minmax(0,1fr)}}
+</style>
 </head>
 <body>
 <div id="gate" hidden><form id="gateForm" autocomplete="on"><h1>Dekarsön 235</h1><p>Logga in för att fortsätta</p>
@@ -3211,8 +3214,14 @@ async function renderEnergi(){
   // The main view leads with one comparable trend, while device-level details stay available below.
   let trendHtml="";
   if(R.len>1){
-    trendHtml=`<section class="grp energy-trend"><div class="energy-section-heading"><h3>Utveckling över tid</h3><span>${esc(energyComparisonLabel(R))} · ${u==="kr"?"rörlig kostnad":"energi"}</span></div><div class="card"><div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelseperiod</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}<div class="note">${esc(comparisonLabel(R))}. ${b>1?"Staplarna summerar varje intervall. ":""}Saknade mätvärden visas som luckor.</div></div></section>`;
+    const chartFor=metric=>{
+      const ca=bucketize(comparisonCurrentArray(T,metric,R),b),pa=comparisonArray(T,metric,R),p=pa?bucketize(pa,b):null;
+      return `<section class="grp energy-trend"><h3>${metric==="kr"?"Rörlig kostnad":"Energiförbrukning"}</h3><div class="card">${legendCP(R)}${barChart(ca,p,labels,unitName(metric),R.ps?ca.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}</div></section>`;
+    };
+    trendHtml='<section class="grp"><h3>Utveckling över tid</h3><div class="note">'+esc(comparisonLabel(R))+'. Saknade mätvärden visas som luckor.</div><div class="energy-chart-pair">'+chartFor("kwh")+chartFor("kr")+'</div></section>';
   }
+
+  h+=trendHtml;
   if(is235)h+='<section class="grp energy-bill-link"><div class="bar" style="margin:0"><div><b>Elräkning, månadsprognos och månadens värmeeffektivitet</b><div class="note" style="margin:3px 0 0">Samlad överblick finns på Översikt. Här visas vald periods energi, kostnad och utveckling.</div></div><span class="grow"></span><button class="btn sm" data-go-tab="oversikt">Öppna Översikt</button></div></section>';
   if(dailyOpsHtml)h+=`<details class="det energy-secondary" id="energy-daily" ${state.detClosed["energy-daily"]===true?"":"open"}><summary><h3>Senaste avslutade dygn</h3><span class="note">Igår · dagens nuläge och effekt finns på Översikten</span></summary><div class="energy-details-body">${dailyOpsHtml}</div></details>`;
 
@@ -3259,8 +3268,6 @@ async function renderEnergi(){
 
   h+=`<details class="det energy-secondary" id="energy-advanced" ${state.detClosed["energy-advanced"]===true?"":"open"}><summary><h3>Fördjupning</h3><span class="note">Energikort och fler diagram</span></summary><div class="energy-details-body" id="energy-advanced-body">${state.energyAdvancedKey===`${state.prop}|${R.s}|${R.e}|${state.unit}`?state.energyAdvancedHtml:'<div class="note">Läser in energikort och fördjupande diagram.</div>'}</div></details>`;
   if(hasDayTrend)h+=`<details class="det energy-secondary energy-hourly" id="energy-hourly" ${state.detClosed["energy-hourly"]===true?"":"open"}><summary><h3>Timtrend under dagen</h3><span class="note">Sekundär vy · längst ned</span></summary><div class="energy-details-body" id="energy-hourly-body">${state.energyHourlyKey===`${state.prop}|${R.s}|${R.e}`?state.energyHourlyHtml:'<div class="note">Läser in timvärden per timme.</div>'}</div></details>`;
-  h+=trendHtml;
-
   $("#p-energi").innerHTML=h;
   const c=$("#cmp");if(c)c.value=state.cmp;
   const adv=$("#energy-advanced"),advKey=`${state.prop}|${R.s}|${R.e}|${state.unit}`;
