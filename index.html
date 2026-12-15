@@ -4228,6 +4228,26 @@ async function energySwitchDetails(k,R){
  const valid=rows.filter(Boolean);if(!valid.length)return "";
  return '<section class="grp"><h3>Loggad påslagstid</h3><div class="card compact-details">'+tableHtml({head:["Enhet","På (h)","Loggtäckning (%)","Observerade påslag"],body:valid})+'</div><div class="note">Baserat på loggade brytarlägen. Påslag är inte samma sak som maskinprogram; loggupplösning kan missa korta växlingar.</div></section>';
 }
+function estimateMachineRuns(entries,from,to,threshold=30){
+ const points=entries.filter(x=>x.v!=null&&Number.isFinite(Number(x.v))).map(x=>({t:Date.parse(x.t),w:Number(x.v)})).filter(x=>Number.isFinite(x.t)&&x.t>=from&&x.t<to).sort((a,b)=>a.t-b.t);
+ let runs=0,start=null,last=null,low=null,armed=false;
+ for(const p of points){
+ if(last!==null&&p.t-last>10*60000){start=null;low=null;armed=false;}
+ if(p.w>=threshold){if(start===null&&armed)start=p.t;low=null;}
+ else {if(low===null)low=p.t;if(p.t-low>=15*60000){if(start!==null&&low-start>=10*60000)runs++;start=null;armed=true;}}
+ last=p.t;
+ }
+ return {runs,points:points.length};
+}
+async function laundryRunsHtml(k,R){
+ const ids={tvm:cfg.ids.tvm,tkt:cfg.ids.tkt,tsk:cfg.ids.tsk},keys=k==="tvtork"?Object.keys(ids):[k];
+ if(!keys.every(x=>x in ids)||isDemo())return "";
+ const from=energyDayStart(R.s),to=Math.min(Date.now(),energyDayStart(addDays(R.e,1)));
+ if(to<=from||Date.now()-from>86400000)return '<div class="note">Uppskattade maskinprogram kräver detaljerad effektlogg inom senaste 24 timmarna.</div>';
+ const rows=await Promise.all(keys.map(async key=>{const d=state.devices[ids[key]];if(!d?.capabilitiesObj?.measure_power)return null;
+ try{const x=estimateMachineRuns(await logEntries(d.id,"measure_power","last24Hours"),from,to);return [devName(d),x.points>1?String(x.runs):"–",String(x.points)];}catch{return null;}}));
+ return '<section class="grp"><h3>Uppskattade avslutade maskinprogram</h3>'+tableHtml({head:["Enhet","Identifierade program","Mätpunkter"],body:rows.filter(Boolean)})+'<div class="note">Preliminär metod: 30 W, minst 10 min aktivitet, 15 min låg effekt före och efter. Luckor över 10 min bryter identifieringen. Kan underskatta antal program; ej kalibrerad.</div></section>';
+}
 function energyModalSummary(k,T,R,c){
  const pair=(label,a,b,unit,pct)=>{const comparable=R.ps&&comparableTotals(a,b,R),max=Math.max(a.v||0,comparable?b.v||0:0,0);
  const bar=(name,v,color)=>'<div class="note">'+name+' · '+fmt(v,2)+' '+unit+'</div><div style="height:12px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;background:'+color+';width:'+(max>0&&Number.isFinite(v)?Math.max(0,Math.min(100,100*v/max)):0)+'%"></div></div>';
@@ -4314,8 +4334,8 @@ async function renderModal(){
     const k=m.t==="daily"?mainKey():m.k;if(k==="tvtork")c0.S.tvtork=combinedLaundrySeries(c0.S);const name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tvtork:"Tvätt och tork",tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
     const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber):null;if(state.modal!==m)return;
-    const switchDetails=await energySwitchDetails(k,c0.R);if(state.modal!==m)return;
-    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate)+switchDetails;
+    const [switchDetails,runDetails]=await Promise.all([energySwitchDetails(k,c0.R),laundryRunsHtml(k,c0.R)]);if(state.modal!==m)return;
+    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate)+switchDetails+runDetails;
     const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
   }
   const c0=await kortCtx(addDays(todayStr(),-400));
