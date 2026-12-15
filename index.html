@@ -1075,7 +1075,8 @@ function readComparisonHistory(id){
  comparisonHistory.set(id,{raw,value});
  return value;
 }
-const DEC14_ESTIMATES_235={"2026-12-14T21:15:00.000Z":{"total":0.542313724872289,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T21:30:00.000Z":{"total":0.3953906205499551,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T21:45:00.000Z":{"total":0.3953906205499551,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T22:00:00.000Z":{"total":0.8086333984951979,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"}};
+const DEC14_ESTIMATES_235={"2026-12-14T21:15:00.000Z":{"minutes":15,"estimated":true,"total":0.542313724872289,"heat":0.379651460310031,"house":0.16266226456225802,"ev":0,"other":0,"tesla":0,"zoe":0,"vent":0.01915134163891481,"floor":0,"entrance":0,"tractor":0,"mv":0,"vp1":0.1260965372603152,"vp2":0.11605741959409775,"vp3":0.11834616181670321},"2026-12-14T21:30:00.000Z":{"minutes":15,"estimated":true,"total":0.3953906205499551,"heat":0.16235599298112155,"house":0.23303462756883359,"ev":0,"other":0,"tesla":0,"zoe":0,"vent":0.018501659790874397,"floor":0,"entrance":0,"tractor":0,"mv":0,"vp1":0.05372529661006971,"vp2":0.04462701829011277,"vp3":0.0455020182900647},"2026-12-14T21:45:00.000Z":{"minutes":15,"estimated":true,"total":0.3953906205499551,"heat":0.16235599298112155,"house":0.23303462756883359,"ev":0,"other":0,"tesla":0,"zoe":0,"vent":0.018501659790874397,"floor":0,"entrance":0,"tractor":0,"mv":0,"vp1":0.05372529661006971,"vp2":0.04462701829011277,"vp3":0.0455020182900647},"2026-12-14T22:00:00.000Z":{"minutes":15,"estimated":true,"total":0.8086333984951979,"heat":0.16762238304704974,"house":0.6410110154481482,"ev":0,"other":0,"tesla":0,"zoe":0,"vent":0.017812018965933638,"floor":0,"entrance":0,"tractor":0,"mv":0,"vp1":0.056150168507867936,"vp2":0.04647887910608784,"vp3":0.04718131646716036}};
+const DEC14_DAILY_235={"tibber":{"kwh":29.530328219855104,"kr":99.70866997605272,"estimated":true},"hushall":{"kwh":14.603326052406322,"kr":52.947697032640825,"estimated":true},"uppv":{"kwh":14.899002167448792,"kr":46.7015300364082,"estimated":true},"ovrigt":{"kwh":0.028000000000002245,"kr":0.05944290700362707,"estimated":true},"elbil":{"kwh":0,"kr":0,"estimated":true},"tesla":{"kwh":0,"kr":0,"estimated":true},"zoe":{"kwh":0,"kr":0,"estimated":true},"golv":{"kwh":0,"kr":0,"estimated":true},"entre":{"kwh":0,"kr":0,"estimated":true},"vp":{"kwh":13.085269163410295,"kr":40.1669458558291,"estimated":true},"trm":{"kwh":0,"kr":0,"estimated":true}};
 function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{},q={...(state.v2Quarters?.[prop]||{}),...live};if(prop==="235")for(const [k,v] of Object.entries(DEC14_ESTIMATES_235))if(!(q[k]?.minutes>=14.25))q[k]=v;return q;}
 function comparisonRate(prices,t,prop){const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate))return rate;if(prop==="235"&&DEC14_ESTIMATES_235[t])return t<"2026-12-14T22:00:00.000Z"?2.968:2.238;return null;}
 async function loadV2Quarters(){
@@ -1109,7 +1110,7 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
  const key=T?.comparisonKey,prop=["d236","vp236"].includes(key)?"236":"235",prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
  const q=comparisonQuarters(prop),hours=key==="vp"?readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").hours||{}:{};
  const value=(t,m)=>{
-  const row=q[t],rate=prices[t]?.["rate"+prop];
+  const row=q[t],rate=comparisonRate(prices,t,prop);
   if(key==="vp"){
    const h=hours[t]||hours[t.slice(0,16)+"Z"];
    if(!(h?.minutes>=57)||!Number.isFinite(h?.e)||h.e<0)return null;
@@ -2505,7 +2506,7 @@ async function loadDagbok(){
     state.historyV2Error=errors.join(", ");
     if(!v)throw Error("Dygnshistorik saknas");
   }
-  state.dagbok={t:Date.now(),v};return v;
+  if(!isDemo()){v=v||{};v["2026-12-14"]={...v["2026-12-14"],...DEC14_DAILY_235};}state.dagbok={t:Date.now(),v};return v;
 }
 async function dagbokHtml(full){
   const asCard=full==="card";if(asCard)full=false;
