@@ -1022,12 +1022,12 @@ function shiftComparisonMonth(day,offset){
  return addDays(first.toISOString().slice(0,10),Math.min(date,last)-1);
 }
 function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
- const len=diffDays(s,e)+1,partial=s===e&&e===today&&["day","week","month"].includes(kind);
+ const len=diffDays(s,e)+1,partial=s===e&&e===today;
  let ce=e>=today&&!partial?addDays(today,-1):e;
  if(mode==="none"||ce<s)return {s,e,len,ce,ps:null,pe:null,partial:false};
  const annualRange=s===s.slice(0,4)+"-01-01"&&e===s.slice(0,4)+"-12-31",yearToDate=s===e.slice(0,4)+"-01-01"&&e<=today;
  const periodKind=kind==="year"||annualRange||yearToDate?"year":kind;
- const offset=mode==="lastyear"?-12:periodKind==="month"?-1:periodKind==="quarter"?-3:periodKind==="year"?-12:0;
+ const offset=periodKind==="month"?-1:periodKind==="quarter"?-3:periodKind==="year"?-12:0;
  const prior=day=>offset?shiftComparisonMonth(day,offset):addDays(day,periodKind==="week"?-7:-len);
  const ps=prior(s),next=s.slice(0,8)+"01";
  const fullMonth=periodKind==="month"&&ce===e&&s===next&&e===addDays(shiftComparisonMonth(next,1),-1);
@@ -3190,7 +3190,7 @@ async function renderEnergi(){
   const presets=[["idag","Idag"],["igar","Igår"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["ar","År"],["senaste7","Senaste 7 dagar"],["senaste30","Senaste 30 dagar"],["halvar","Halvår"],["valfri","Valfri period"]];
   let h=energiSw()+`<div class="bar">${presets.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}</div>`;
   if(state.preset==="valfri")h+=`<div class="bar"><label>Från <input type="date" id="from" value="${state.from||R.s}"></label><label>Till <input type="date" id="to" value="${state.to||R.e}"></label></div>`;
-  h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="lastyear">Samma period föregående år</option><option value="none">Ingen jämförelse</option></select></label></div>`;
+  h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="none">Ingen jämförelse</option></select></label></div>`;
   h+=`<div class="note" style="margin:-2px 0 14px">${R.s===R.e?R.s:R.s+" till "+R.e}${R.ps?" · "+esc(comparisonLabel(R)):""} · ${PROPS.find(p=>p.k===state.prop).name}</div>`;
   let dailyOpsHtml="";
   if(!S){h+=`<div class="warn">Kunde inte läsa historiken från Homey: ${esc(serr)}</div>`;$("#p-energi").innerHTML=h;const c0=$("#cmp");if(c0)c0.value=state.cmp;return;}
@@ -4290,7 +4290,7 @@ function presetBar(R,compare=true){
  const span=(a,b)=>a===b?a:a+" – "+b;
  let h='<div class="card period-toolbar"><div class="period-caption">Vald period <strong>'+esc(span(R.s,R.e))+'</strong></div><div class="bar" role="group" aria-label="Välj period">'+presets.map(([k,l])=>'<button class="chip" data-p="'+k+'" aria-pressed="'+(state.preset===k)+'">'+l+'</button>').join("")+'</div>';
  if(state.preset==="valfri")h+='<div class="bar"><label>Från <input type="date" id="from" value="'+esc(state.from||R.s)+'"></label><label>Till <input type="date" id="to" value="'+esc(state.to||R.e)+'"></label></div>';
- if(compare)h+='<div class="bar"><label>Jämför med <select id="cmp"><option value="prev">Föregående period</option><option value="lastyear">Samma period föregående år</option><option value="none">Ingen jämförelse</option></select></label></div><div class="note">'+esc(comparisonLabel(R))+'</div>';
+ if(compare)h+='<div class="bar"><label>Jämför med <select id="cmp"><option value="prev">Föregående period</option><option value="none">Ingen jämförelse</option></select></label></div><div class="note">'+esc(comparisonLabel(R))+'</div>';
  return h+'</div>';
 }
 function kpiRow(cur,prv,u,extra){
