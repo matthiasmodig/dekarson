@@ -4248,6 +4248,21 @@ async function laundryRunsHtml(k,R){
  try{const x=estimateMachineRuns(await logEntries(d.id,"measure_power","last24Hours"),from,to);return [devName(d),x.points>1?String(x.runs):"–",String(x.points)];}catch{return null;}}));
  return '<section class="grp"><h3>Uppskattade avslutade maskinprogram</h3>'+tableHtml({head:["Enhet","Identifierade program","Mätpunkter"],body:rows.filter(Boolean)})+'<div class="note">Preliminär metod: 30 W, minst 10 min aktivitet, 15 min låg effekt före och efter. Luckor över 10 min bryter identifieringen. Kan underskatta antal program; ej kalibrerad.</div></section>';
 }
+function hpModalPeriod(R,now=Date.now()){
+ const ph=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28"),rows=[];
+ for(let d=R.s;d<=R.e&&energyDayStart(d)<now;d=addDays(d,1)){
+ const start=energyDayStart(d),end=energyDayStart(addDays(d,1));
+ if(end<=now&&ph.days?.[d])rows.push(hpoRow(ph.days[d],null,(end-start)/60000,d,true));
+ else for(let t=start;t+3600000<=Math.min(end,now);t+=3600000){const key=new Date(t).toISOString();rows.push(hpoRow(ph.hours?.[key],null,60,key,true));}
+ }
+ const valid=rows.filter(x=>Number.isFinite(x.production)&&Number.isFinite(x.e));
+ return {...hpoTotals(rows),production:valid.length?valid.reduce((n,x)=>n+x.production,0):null,productionMinutes:valid.reduce((n,x)=>n+x.minutes,0)};
+}
+function hpModalSpecial(R){
+ const a=hpModalPeriod(R),p=R.ps?hpModalPeriod({...R,s:R.ps,e:R.pe},R.partial?energyDayStart(R.ps)+Math.max(0,Date.now()-energyDayStart(R.s)):Infinity):null;
+ const item=(name,key,unit)=>tile(name,fmt(a[key],2),unit,p&&Number.isFinite(p[key])?"Föregående: "+fmt(p[key],2)+" "+unit:"");
+ return '<section class="grp"><h3>Värmepumpens periodanalys</h3><div class="grid">'+item("COP","cop","")+item("Producerad energi","production","kWh")+item("El till uppvärmning","heat","kWh")+item("El till varmvatten","water","kWh")+'</div><div class="note">Produktion och COP använder samma giltiga mätintervall. Produktionsunderlag: '+fmt(a.productionMinutes/60,1)+' h. Föregående värden visas med tillgänglig täckning; kontrollera denna innan slutsatser.</div></section>';
+}
 function energyModalSummary(k,T,R,c){
  const pair=(label,a,b,unit,pct)=>{const comparable=R.ps&&comparableTotals(a,b,R),max=Math.max(a.v||0,comparable?b.v||0:0,0);
  const bar=(name,v,color)=>'<div class="note">'+name+' · '+fmt(v,2)+' '+unit+'</div><div style="height:12px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;background:'+color+';width:'+(max>0&&Number.isFinite(v)?Math.max(0,Math.min(100,100*v/max)):0)+'%"></div></div>';
@@ -4265,6 +4280,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   const c=detailComparison(T,R);
   h+=energyModalSummary(k,T,R,c);
   h+=energyActivityHtml(k,R);
+  if(k==="vp")h+=hpModalSpecial(R);
   const total=detailLiveTotal(k),rows=detailLiveRows(k),nowLabel=k==="tibber"||k==="d236"?"Fastighetens huvudmätare":k==="hush"?"Beräknad restpost":k==="trl"||k==="trm"?"Beräknad fördelning":"Aktuell effekt";
   h+='<section class="grp"><h3>1 · Last just nu</h3><div class="grid">'+tile("Total effekt",fmt(total,0),"W",nowLabel)+'</div>';
   if(rows.length)h+='<div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Enhet","Effekt","Källa"],body:rows.map(x=>[esc(x.name),Number.isFinite(x.w)?fmt(x.w,0)+" W":"–",x.source])})+'</div>';
