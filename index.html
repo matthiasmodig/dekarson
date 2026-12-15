@@ -6318,6 +6318,118 @@ async function fireAnalysisHtml(){
 }
 function fireAnalysisBind(el){el.querySelectorAll("[data-fire-day]").forEach(b=>b.onclick=()=>{fireAnalysisDay=b.dataset.fireDay;renderDriftOptimization();});}
 
+
+/* Gemensam periodanalys: observerade värden, inga styrkommandon. */
+let firePeriod="today",fireMetric="energy",fireAnchor="";
+const firePeriods=[["today","Idag"],["yesterday","Igår"],["1","1 dygn"],["3","3 dagar"],["7","7 dagar"],["14","14 dagar"],["30","30 dagar"],["90","90 dagar"],["week","Vecka"],["month","Månad"],["season","Säsong"]];
+function fireWindow(now){
+ const today=hpoDay(now),end=fireAnchor&&fireAnchor<=today?fireAnchor:today;
+ if(firePeriod==="today"||firePeriod==="yesterday") {const d=firePeriod==="today"?today:addDays(today,-1);return {from:energyDayStart(d),to:Math.min(now,energyDayStart(addDays(d,1)))};}
+ if(/^\d+$/.test(firePeriod)&&!fireAnchor){const to=Math.floor(now/3600000)*3600000;return {from:to-Number(firePeriod)*86400000,to};}
+ let start;
+ if(firePeriod==="season"){const y=Number(end.slice(0,4))-(end.slice(5,7)<"09"?1:0);start=y+"-09-01";}
+ else if(firePeriod==="week"||firePeriod==="month")start=hpoRange(firePeriod,end,today).s;
+ else start=addDays(end,1-Number(firePeriod));
+ return {from:energyDayStart(start),to:Math.min(now,energyDayStart(addDays(end,1)))};
+}
+const fireHour=3600000;
+function fireSpan(h){return Number.isFinite(h)?fmt(h,1)+" h":"–";}
+function fireColor(value,low,high,reverse=false){
+ if(!Number.isFinite(value)||!Number.isFinite(low)||!Number.isFinite(high))return "var(--line)";
+ const p=high===low?.5:(value-low)/(high-low),x=reverse?1-p:p;
+ return x>=.75?"#287849":x>=.5?"#6b8c36":x>=.25?"#af8429":"#ad5144";
+}
+function fireStats(a){
+ const complete=a.filter(r=>r.complete&&r.gd>0&&Number.isFinite(r.heat)),priced=complete.filter(r=>Number.isFinite(r.hc)),comfort=a.filter(r=>Number.isFinite(r.delta)),verified=a.filter(r=>Number.isFinite(r.step));
+ const mean=(b,k)=>b.length?b.reduce((n,r)=>n+r[k],0)/b.length:null;
+ return {n:a.length,energy:hpoRatio(hpoSum(complete,"heat"),hpoSum(complete,"gd")),cost:hpoRatio(hpoSum(priced,"hc"),hpoSum(priced,"gd")),comfort:comfort.length?100*comfort.filter(r=>Math.abs(r.delta)<=.5&&r.safe===true).length/comfort.length:null,delta:mean(comfort,"delta"),step:mean(verified,"step"),out:mean(a.filter(r=>Number.isFinite(r.out)),"out"),energyN:complete.length,costN:priced.length,comfortN:comfort.length,verifiedN:verified.length};
+}
+function fireHourPhase(samples,t){
+ // Require exact quarter samples and a complete 6-hour lookback. No assumption of no fire during gaps.
+ const q=900000,window=Array.from({length:28},(_,i)=>samples.get(t-24*q+i*q));
+ if(window.some(r=>!r||!Number.isFinite(r.v?.matplats)||!Number.isFinite(r.v?.kok)))return "unknown";
+ const pulse=i=>i>=2&&window[i].v.matplats-window[i-2].v.matplats>=.6&&(window[i].v.kok-window[i-2].v.kok>=.3||Number.isFinite(window[i].v.hall)&&Number.isFinite(window[i-2].v.hall)&&window[i].v.hall-window[i-2].v.hall>=.2);
+ if(window.slice(24).some((r,i)=>pulse(i+24)))return "pulse";
+ if(window.some((r,i)=>pulse(i)))return "after";
+ // High local temperature can remain after a pulse outside the lookback.
+ const target=window[24]?.target;
+ if(!Number.isFinite(target)||window.slice(24).some(r=>r.v.matplats>target+.7))return "unknown";
+ return "quiet";
+}
+function fireStepDurations(history,from,to){
+ const stats=new Map();
+ for(const r of history){const lo=Math.max(from,r.from),hi=Math.min(to,r.to);if(hi<=lo)continue;
+ const old=stats.get(r.step)||{ms:0,n:0,longest:0,last:null,run:0};
+ if(old.last===lo)old.run+=hi-lo;else{old.n++;old.run=hi-lo;}
+ old.ms+=hi-lo;old.last=hi;old.longest=Math.max(old.longest,old.run);stats.set(r.step,old);}
+ return stats;
+}
+async function fireExtendedHtml(){
+ const now=Date.now(),w=fireWindow(now),from=Math.ceil(w.from/fireHour)*fireHour,to=Math.floor(w.to/fireHour)*fireHour,prevFrom=from-(to-from);
+ const hist=hpoRead(CLIMATE_HISTORY_ID),command=hpoRead(CLIMATE_COMMAND_ID),history=climateVerifiedHistory(command,now);
+ const samples=new Map((hist.samples||[]).filter(r=>Number.isFinite(r.t)).map(r=>[r.t,r]));
+ const ph=hpoRead("73c10670-23b0-4a84-a56e-aa421b770f28"),prices=hpoRead("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
+ const hourMap=Object.fromEntries(Object.entries(ph.hours||{}).filter(([k])=>Number.isFinite(Date.parse(k))).map(([k,v])=>[new Date(k).toISOString(),v]));
+ const build=(a,b)=>{const rows=[];for(let t=a;t<b;t+=fireHour){
+ const key=new Date(t).toISOString(),er=hpoRow(hourMap[key],hpoPriceAverage(prices,t,t+fireHour),60,key,true);
+ const ss=Array.from({length:4},(_,i)=>samples.get(t+i*900000));
+ const ready=ss.every(r=>r&&Number.isFinite(r.actual)&&Number.isFinite(r.target)&&Number.isFinite(r.coverage)&&r.coverage>=80);
+ const average=k=>ss.every(r=>Number.isFinite(r?.[k]))?ss.reduce((n,r)=>n+r[k],0)/4:null;
+ const room=k=>ss.every(r=>Number.isFinite(r?.v?.[k]))?ss.reduce((n,r)=>n+r.v[k],0)/4:null;
+ // Do not infer individual historical min limits from current configuration.
+ const delta=ready?ss.reduce((n,r)=>n+r.actual-r.target,0)/4:null;
+ const step=climateStepAt(history,t),covered=Number.isInteger(step)&&history.some(r=>r.step===step&&r.from<=t&&r.to>=t+fireHour);
+ rows.push({...er,t,label:hpoDay(t).slice(5)+" "+hpoClock.format(t),actual:ready?average("actual"):null,target:ready?average("target"):null,delta,safe:null,mat:room("matplats"),kok:room("kok"),hall:room("hall"),sov:room("sovrum"),step:covered?step:null,phase:fireHourPhase(samples,t)});
+ }return rows;};
+ const rows=build(from,to),prev=build(prevFrom,from),a=fireStats(rows),p=fireStats(prev);
+ // Daily archive remains available when hourly retention is exhausted. No attribution to a curve or step.
+ const dayRows=[];for(let d=hpoDay(from);d<=hpoDay(Math.max(from,to-1));d=addDays(d,1)){
+  const s=energyDayStart(d),e=energyDayStart(addDays(d,1));if(s<from||e>to)continue;
+  dayRows.push(hpoRow(ph.days?.[d],hpoPriceAverage(prices,s,e),(e-s)/60000,d,true));
+ }
+ const da=fireStats(dayRows);
+ const chosen=fireMetric==="cost"?"cost":"energy",unit=chosen==="cost"?"kr/GD":"kWh/GD";
+ const val=v=>Number.isFinite(v)?fmt(v,2):"–";
+ const sign=v=>Number.isFinite(v)?(v>0?"+":"")+fmt(v,2):"–";
+ const duration=fireStepDurations(history,from,to),elapsed=to-from,verified=[...duration.values()].reduce((n,r)=>n+r.ms,0);
+ const phases=[["quiet","Ingen upptäckt puls, konservativt urval"],["pulse","Sannolik värmepuls"],["after","Möjlig eftervärme"],["unknown","Okänd"]];
+ const bins=[[-Infinity,-20],[-20,-15],[-15,-10],[-10,-5],[-5,0],[0,5],[5,10],[10,Infinity]],label=([l,h])=>!Number.isFinite(l)?"Under "+h+"°":!Number.isFinite(h)?l+"° och över":l+" till "+h+"°";
+ const steps=[-5,-4,-3,-2,-1,0,1,2],matches=(r,b)=>Number.isFinite(r.out)&&r.out>=b[0]&&r.out<b[1];
+ const eligible=rows.filter(r=>r.phase==="quiet"&&Number.isFinite(r.step)&&Number.isFinite(r.delta)&&Math.abs(r.delta)<=.5);
+ const mat=bins.map(b=>steps.map(s=>fireStats(eligible.filter(r=>matches(r,b)&&r.step===s))));
+ const metricCount=s=>chosen==="cost"?s.costN:s.energyN;
+ const comparable=s=>metricCount(s)>=6&&Number.isFinite(s[chosen]);
+ const cells=mat.flat().filter(comparable).map(s=>s[chosen]),low=cells.length?Math.min(...cells):null,high=cells.length?Math.max(...cells):null;
+ const dayLabel=(x,y)=>esc(climateStamp(x))+" – "+esc(climateStamp(y));
+ let h='<section class="grp"><h3>Värmekurva, komfort och effektivitet</h3><div class="seg" style="flex-wrap:wrap">'+firePeriods.map(([k,n])=>'<button data-fire-period="'+k+'" aria-pressed="'+(firePeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>Slutdatum <input type="date" data-fire-anchor max="'+hpoDay(now)+'" value="'+esc(fireAnchor)+'"></label><button class="btn sm" data-fire-reset>Återställ till nu</button></div><p class="note"><b>Vald tid:</b> '+dayLabel(from,to)+' · '+fireSpan(elapsed/fireHour)+' avslutade timmar.<br><b>Föregående lika långa period:</b> '+dayLabel(prevFrom,from)+'</p><div class="rowN" style="--c:4">'+tile("El till värme",val(a.energy),"kWh/GD",a.energyN+" timmar med matchade värden")+tile("Kostnad",val(a.cost),"kr/GD",a.costN+" timmar med matchade värden")+tile("Inne mot mål",sign(a.delta),"°C",a.comfortN+" timmar med minst 80 % rumstäckning")+tile("Verifierad stegtid",fireSpan(verified/fireHour),"",fmt(elapsed?verified/elapsed*100:0,1)+" % av perioden")+'</div><p class="note">Dagsarkiv för hela avslutade dygn i urvalet: '+val(da.energy)+' kWh/GD · '+val(da.cost)+' kr/GD. Arkivvärden tillskrivs inte ett reglersteg eller en eldningsfas.</p></section>';
+ const keys=[["energy","El till värme","kWh/GD"],["cost","Kostnad","kr/GD"],["delta","Temperaturavvikelse","°C"],["step","Genomsnittligt verifierat steg","steg"]];
+ h+='<section class="grp"><h3>Jämför föregående lika långa period</h3><div class="card hp-table-scroll"><table><thead><tr><th>Mått</th><th>Vald</th><th>Föregående</th><th>Skillnad</th><th>Timmar med underlag</th></tr></thead><tbody>'+keys.map(([k,n,u])=>{const count=k==="energy"?"energyN":k==="cost"?"costN":k==="delta"?"comfortN":"verifiedN";const ok=a[count]===rows.length&&p[count]===prev.length&&rows.length>0&&Number.isFinite(a[k])&&Number.isFinite(p[k]);return '<tr><td>'+n+' ('+u+')</td><td>'+val(a[k])+'</td><td>'+val(p[k])+'</td><td>'+(ok?sign(a[k]-p[k]):"Ej jämförbart")+'</td><td>'+a[count]+' / '+p[count]+'</td></tr>';}).join("")+'</tbody></table><p class="note">Skillnad visas bara när båda perioderna har komplett underlag för måttet.</p></div></section>';
+ h+='<section class="grp"><h3>Kurva 4 eller 5?</h3><div class="card"><div class="rowN" style="--c:2">'+tile("Kurva 4","Pågående test","","Enligt uppgiven inställning; inte verifierad kurvhistorik")+tile("Kurva 5","Historisk referens","","Inga tidsstämplade kurvvärden i detta underlag")+'</div><p class="note"><b>Ingen vinnare ännu.</b> Verifierad kurvförskjutning är inte samma sak som grundkurvans nummer. För en faktisk 4/5-jämförelse krävs tidsstämplad grundkurva och jämförbar komfort, utetemperatur samt eldning. Inga teoretiska värden presenteras som mätt drift.</p><div class="hp-table-scroll"><table><thead><tr><th>Ute</th><th>Urval utan upptäckt puls/eftervärme</th><th>Snittsteg</th><th>Inne mot mål</th><th>Indikation</th></tr></thead><tbody>'+bins.map(b=>{const s=fireStats(rows.filter(r=>r.phase==="quiet"&&matches(r,b)&&Number.isFinite(r.step)&&Number.isFinite(r.delta)));const info=s.n<12?"För lite underlag":s.step>=.75&&s.delta<-.2?"Behöver mer värme":s.step<=-.75&&s.delta>.2?"Behöver mindre värme":"Följ upp";return '<tr><td>'+label(b)+'</td><td>'+fireSpan(s.n)+'</td><td>'+sign(s.step)+'</td><td>'+sign(s.delta)+'</td><td>'+info+'</td></tr>';}).join("")+'</tbody></table></div></div></section>';
+ h+='<section class="grp"><h3>Effektivitetsmatris · utetemperatur × verifierat steg</h3><div class="card"><div class="seg"><button data-fire-metric="energy" aria-pressed="'+(chosen==="energy")+'">Energi</button><button data-fire-metric="cost" aria-pressed="'+(chosen==="cost")+'">Kostnad</button></div><div class="hp-table-scroll"><table><thead><tr><th>Ute / steg</th>'+steps.map(s=>'<th>'+climateStep(s)+'</th>').join("")+'</tr></thead><tbody>'+mat.map((row,i)=>'<tr><th>'+label(bins[i])+'</th>'+row.map(s=>'<td style="text-align:center;'+(comparable(s)?'background:'+fireColor(s[chosen],low,high,true)+';color:white;':'background:var(--line);')+'" title="'+esc(metricCount(s)+' timmar; '+unit)+'">'+(comparable(s)?val(s[chosen])+'<br><small>'+metricCount(s)+' h</small>':'–')+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><p class="note">Grönt = lägre värde, rött = högre inom visat urval; grått = färre än 6 matchade timmar. Urval: stabilt verifierat steg, ingen upptäckt eldning/eftervärme, viktad temperatur inom ±0,5 °C. Individuella historiska min-gränser saknas; färg är inte ett komfortgodkännande. Jämför främst inom samma utetemperaturintervall.</p></div></section>';
+ const phaseTable=phases.map(([k,n])=>{const s=fireStats(rows.filter(r=>r.phase===k));return '<tr><td>'+n+'</td><td>'+fireSpan(s.n)+'</td><td>'+val(s.energy)+'</td><td>'+val(s.cost)+'</td><td>'+sign(s.step)+'</td><td>'+sign(s.delta)+'</td></tr>';}).join("");
+ h+='<section class="grp"><h3>Eldningspåverkan, energi och temperatur</h3><div class="card hp-table-scroll"><table><thead><tr><th>Fas</th><th>Tid</th><th>kWh/GD</th><th>kr/GD</th><th>Steg</th><th>Inne mot mål °C</th></tr></thead><tbody>'+phaseTable+'</tbody></table><p class="note">Historiska faser bedöms med kvartsmätningar och sex timmars tillbakablick. Möjlig eftervärme är inte en verifierad släcktid. Okänd fas räknas aldrig som ingen eldning.</p></div></section>';
+ h+='<section class="grp"><h3>Tid på varje reglersteg</h3><div class="card hp-table-scroll"><table><thead><tr><th>Steg</th><th>Tid</th><th>Andel</th><th>Perioder</th><th>Snitt</th><th>Längsta</th></tr></thead><tbody>'+steps.map(s=>{const d=duration.get(s)||{ms:0,n:0,longest:0};return '<tr><td>'+climateStep(s)+'</td><td>'+fireSpan(d.ms/fireHour)+'</td><td>'+fmt(elapsed?d.ms/elapsed*100:0,1)+' %</td><td>'+d.n+'</td><td>'+fireSpan(d.n?d.ms/d.n/fireHour:null)+'</td><td>'+fireSpan(d.n?d.longest/fireHour:null)+'</td></tr>';}).join("")+'<tr><td>Ej verifierat</td><td colspan="5">'+fireSpan(Math.max(0,elapsed-verified)/fireHour)+'</td></tr></tbody></table></div></section>';
+ const hourly=Array.from({length:24},(_,i)=>{const group=rows.filter(r=>Number(hpoClock.format(r.t).slice(0,2))===i),before=prev.filter(r=>Number(hpoClock.format(r.t).slice(0,2))===i),s=fireStats(group),p=fireStats(before);return {key:String(i),label:String(i).padStart(2,"0"),step:s.step,prev:p.step,energy:s.energy,cost:s.cost,n:metricCount(s),delta:s.delta};});
+ const hourEligible=hourly.filter(r=>r.n>=3&&Number.isFinite(r[chosen])&&Number.isFinite(r.delta)&&Math.abs(r.delta)<=.5).sort((a,b)=>a[chosen]-b[chosen]);
+ const best=hourEligible[0],worst=hourEligible.length>1?hourEligible.at(-1):null;
+ h+='<section class="grp"><h3>Dygnsprofil och effektivaste klockslag</h3><div class="card"><div class="rowN" style="--c:2">'+tile("Lägsta "+unit,best?best.label+":00":"–","",best?val(best[chosen])+" "+unit+" · "+best.n+" timmar":"Minst 3 timmar per klockslag behövs")+tile("Högsta "+unit,worst?worst.label+":00":"–","",worst?val(worst[chosen])+" "+unit+" · "+worst.n+" timmar":"Otillräckligt jämförelseunderlag")+'</div>'+ksLegend([hpoSeries(hourly,"step","Vald period","steg","#9064c6"),hpoSeries(hourly,"prev","Föregående period","steg","#718096")])+hpoChart(hourly,[hpoSeries(hourly,"step","Vald period","steg","#9064c6"),hpoSeries(hourly,"prev","Föregående period","steg","#718096")])+'<p class="note">Klockslagsjämförelsen är beskrivande, inte ett mått på orsak eller samma väder. Komfort baseras på viktat mål.</p></div></section>';
+ // Keep chart point count bounded and preserve gaps; long periods use actual daily hourly aggregates.
+ const groups=new Map();for(const r of rows){const key=rows.length<=192?r.key:hpoDay(r.t);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+ const chartRows=[...groups].map(([key,g])=>{const avg=k=>g.every(r=>Number.isFinite(r[k]))?g.reduce((n,r)=>n+r[k],0)/g.length:null;return {key,label:g.length===1?g[0].label:key.slice(5),actual:avg("actual"),target:avg("target"),out:avg("out"),step:avg("step"),mat:avg("mat"),kok:avg("kok"),hall:avg("hall"),sov:avg("sov")};});
+ const temp=[["actual","Viktad inne","#269b68"],["target","Mål","#718096"],["mat","Matplats","#ad658c"],["kok","Kök","#e69a40"],["hall","Hall","#4388d4"],["sov","Sovrum","#1a9caa"]].map(([k,n,col])=>hpoSeries(chartRows,k,n,"°C",col));
+ h+='<section class="grp"><h3>Gemensam tidslinje · '+(rows.length<=192?"timme":"dygn")+'</h3><div class="card">'+ksLegend(temp)+hpoChart(chartRows,temp,{leftTemp:true})+ksLegend([hpoSeries(chartRows,"out","Ute","°C","#4388d4")])+hpoChart(chartRows,[hpoSeries(chartRows,"out","Ute","°C","#4388d4")],{leftTemp:true})+ksLegend([hpoSeries(chartRows,"step","Verifierat medelsteg","steg","#9064c6")])+hpoChart(chartRows,[hpoSeries(chartRows,"step","Verifierat medelsteg","steg","#9064c6")])+'<p class="note">Alla diagram använder samma tidsintervall. Saknade mätningar lämnas tomma.</p></div></section>';
+ if(firePeriod==="today"||firePeriod==="yesterday"){fireAnalysisDay=firePeriod;h+=await fireAnalysisHtml();}
+ return h;
+}
+function fireExtendedBind(el){
+ fireAnalysisBind(el);
+ el.querySelectorAll("[data-fire-period]").forEach(b=>b.onclick=()=>{firePeriod=b.dataset.firePeriod;renderDriftOptimization();});
+ el.querySelectorAll("[data-fire-metric]").forEach(b=>b.onclick=()=>{fireMetric=b.dataset.fireMetric;renderDriftOptimization();});
+ const anchor=el.querySelector("[data-fire-anchor]");if(anchor)anchor.onchange=()=>{fireAnchor=anchor.value;if(firePeriod==="today"||firePeriod==="yesterday")firePeriod="1";renderDriftOptimization();};
+ const reset=el.querySelector("[data-fire-reset]");if(reset)reset.onclick=()=>{fireAnchor="";renderDriftOptimization();};
+ el.querySelectorAll("[data-fire-day]").forEach(b=>b.onclick=()=>{firePeriod=b.dataset.fireDay;fireAnchor="";renderDriftOptimization();});
+}
+
 let ksDriftMode="analysis";
 async function renderDriftOptimization(){
  const el=$("#p-driftoptimering"),run=++hpoRun,mode=ksDriftMode;
@@ -6326,9 +6438,9 @@ async function renderDriftOptimization(){
  if(!el.querySelector("[data-hpo-period]")||mode==="simulation"){el.innerHTML=heading+'<div class="note">Hämtar mätvärden…</div>';bind();}
  await loadVars();
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- const analysis=await (mode==="fire"?fireAnalysisHtml():mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
+ const analysis=await (mode==="fire"?fireExtendedHtml():mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else if(mode==="fire")fireAnalysisBind(el);else hpoBind(el);
+ el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else if(mode==="fire")fireExtendedBind(el);else hpoBind(el);
 }
 
 function hpMatchedPeriod(rows){
