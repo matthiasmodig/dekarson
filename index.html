@@ -2898,6 +2898,30 @@ function observedPricePerformance(rows){
  const average=a.p/a.t,paid=a.c/a.e,reference=a.e*average;
  return {average,paid,saved:reference-a.c,index:average>0?100*paid/average:null,minutes:a.t,count:valid.length};
 }
+function periodPricePerformance(R,prop,now=Date.now()){
+ const prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
+ const quarters=comparisonQuarters(prop),rows=[];
+ for(const [t,r] of Object.entries(quarters)){
+   const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+900000>now)continue;
+   const d=energyLocalTime.format(ts).slice(0,10);
+   if(d<R.s||d>R.e||!Number.isFinite(r.minutes)||r.minutes<14.25)continue;
+   rows.push({e:prop==="235"?r.total:r.e,m:r.minutes,rate:prices[t]?.["rate"+prop]});
+ }
+ return observedPricePerformance(rows);
+}
+function periodPriceCards(v,expectedMinutes){
+ const delta=v&&v.average!==0?100*(v.paid-v.average)/Math.abs(v.average):null;
+ const coverage=v&&expectedMinutes>0?100*v.minutes/expectedMinutes:null;
+ return '<section class="grp"><h3>Prisutfall · vald period</h3><div class="grid">'+
+ tile("Betalat genomsnittspris",fmt(v?.paid,2),"kr/kWh","Energivägt pris")+
+ tile("Genomsnittspris",fmt(v?.average,2),"kr/kWh","Tidsvägt referenspris")+
+ tile("Prisavvikelse",fmt(delta,1),"%","Negativt = lägre pris")+
+ tile(v?.saved<0?"Merkostnad":"Besparing",fmt(v?Math.abs(v.saved):null,2),"kr","Mot jämn förbrukning")+
+ '</div><div class="note">'+(v?fmt(v.minutes/60,1)+' av '+fmt(expectedMinutes/60,1)+' timmar · '+fmt(coverage,1)+' % täckning. '+(coverage<99.9?'Ofullständigt prisunderlag: utfallet gäller endast matchade intervall. ':''):'Prisunderlag saknas för vald period. ')+'Fasta avgifter ingår inte.</div></section>';
+}
+function priceExpectedMinutes(R,now=Date.now()){
+ return Math.max(0,(Math.min(energyDayStart(addDays(R.e,1)),Math.floor(now/900000)*900000)-energyDayStart(R.s))/60000);
+}
 function energyPriceExposure(rows){
   const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&r.m>0);
   if(!valid.length)return null;
@@ -3085,17 +3109,7 @@ async function renderEnergyCheck(){
   h+=`<section class="grp"><h3>Energifördelning, utetemperatur och kWh/GD</h3><div class="card"><div class="bar"><button class="btn sm" data-act="eaSelect" data-v="all">Alla grupper</button>${is235?'<button class="btn sm" data-act="eaSelect" data-v="heat">Bara uppvärmning + temperatur</button>':""}<button class="btn sm" data-act="eaSelect" data-v="none">Inga grupper</button></div><div class="bar">${names.map((n,i)=>`<label><input type="checkbox" data-eagroup="${i}" ${state.eaGroups?.[prop]?.[i]!==false?"checked":""}>${esc(n)}</label>`).join("")}<label><input type="checkbox" id="eaTemperature" ${state.eaTemperature!==false?"checked":""}>Utetemperatur</label></div><div id="eaChartHost">${energyAnalysisChart(series,names,colors)}</div></div>
     <div class="note">I samma diagram: staplar = el per kategori i kWh, röda/lila linjer = utetemperatur i °C, grön linje = uppvärmning i kWh/GD på sin egen högerskala. kWh/GD visas när energi och temperatur täcker minst 80 % av perioden. Streckad stapel visar ofullständigt underlag eller kategoriavvikelse. Ej kategoriserad energi visas separat; saknade värden räknas inte som noll. Utetemperaturen är gemensam för 235 och 236.</div>
     </section>`;
-  // Price performance uses only matched, priced intervals; never infer missing prices.
-  if(!dailyMode){
-    const v=observedPricePerformance(selected);
-    const delta=v&&v.average!==0?100*(v.paid-v.average)/Math.abs(v.average):null;
-    h+='<section class="grp"><h3>Prisutfall · vald period</h3><div class="grid">'+
-      tile("Betalat genomsnittspris",fmt(v?.paid,2),"kr/kWh","Energivägt pris")+
-      tile("Genomsnittspris",fmt(v?.average,2),"kr/kWh","Tidsvägt referenspris")+
-      tile("Prisavvikelse",fmt(delta,1),"%","Negativt = lägre pris")+
-      tile(v?.saved<0?"Merkostnad":"Besparing",fmt(v?Math.abs(v.saved):null,2),"kr","Mot jämn förbrukning")+
-      '</div><div class="note">'+fmt(v?v.minutes/60:null,1)+' prissatta mättimmar · '+coverage+'. Rörliga avgifter på samma grund; fasta avgifter ingår inte.</div></section>';
-  }
+  h+=periodPriceCards(periodPricePerformance(R,prop,now),priceExpectedMinutes(R,now));
   if(R.ps)h+=observedCostBridgeHtml(compared,prev);
   h+=`<details class="det energy-secondary" id="ea-period-details" ${state.detClosed["ea-period-details"]===true?"":"open"}><summary><h3>Detaljerat mätunderlag</h3><span class="note">Periodvärden, kostnadsbalans och kategoriutveckling</span></summary><div class="energy-details-body">`;
   h+=`<section class="grp"><div class="bar"><h3 style="margin:0">Periodvärden</h3><span class="grow"></span><button class="btn sm" data-act="eaExport">Exportera CSV (Excel)</button></div><div class="card ea-period" style="overflow:auto"><table><thead><tr><th>Period</th><th>Status</th><th>kWh</th>${names.map(n=>`<th>${esc(n)} kWh</th>`).join("")}<th>Rörlig kr</th><th>kr/kWh</th><th>Mätminuter</th><th>Prissatta minuter</th></tr></thead><tbody>
@@ -3187,6 +3201,7 @@ async function renderEnergi(){
     dailyOpsHtml+=grp("Igår",dualTile('data-daily="kr"',"Igår",{v:lk,un:"kr",sub:"Hela gårdagen"},{v:lw,un:"kWh",sub:"00:00–24:00"},"sm")+'<div id="daily-dagbok-placeholder"></div>',2,"Klicka för att öppna dygnets mätvärden och diagram. Kronor avser rörlig kostnad.");}
   if(state.historyV2Error)h+='<div class="note" role="status">Delar av dygnshistoriken kunde inte hämtas. Tillgängliga mätvärden visas.</div>';
   h+=energyOutcomeHtml(cur,prv,R,avg,pavg);
+  h+=periodPriceCards(periodPricePerformance(R,state.prop),priceExpectedMinutes(R));
 
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
