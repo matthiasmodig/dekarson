@@ -6287,6 +6287,16 @@ function climateControlHtml(){
 }
 
 let ksDriftMode="analysis";
+async function climateSavingsOverview(){
+ const today=todayStr(),start="2026-12-11",base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
+ const ctx=await climateDailyContext({s:start,e:today},"235"),ref=climateReference(ctx,{s:start,e:today},base);
+ const q=comparisonQuarters("235"),nibe=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},now=Date.now();
+ let e=0,g=0,c=0,n=0,priced=0;for(const [t,r] of Object.entries(q)){const ts=Date.parse(t),o=nibe[t]?.stats?.["4"],v=energyQuarterValue("uppv",r),rate=prices[t]?.rate235;if(!Number.isFinite(ts)||ts<energyDayStart(today)||ts+900000>now||!(r.minutes>=14.25)||!Number.isFinite(v)||!(o?.minutes>=14.25)||!Number.isFinite(o.sum))continue;e+=v;g+=Math.max(0,base-o.sum/o.minutes)*15/1440;n++;if(Number.isFinite(rate)){c+=v*rate;priced++;}}
+ const expected=n&&Number.isFinite(ref.rate)?ref.rate*g:null,saved=expected===null?null:expected-e;
+ const card=(label,x,kr,pct,note)=>'<div class="card"><b>'+label+'</b><div class="v" style="font-size:22px;color:var('+(x>=0?"--good":"--bad")+')">'+fmt(x,1)+' kWh</div><div class="s">'+fmt(pct,1)+' % · '+fmt(kr,2)+' kr</div><div class="note">'+note+'</div></div>';
+ const past=(label,from)=>{const a=climateReference(ctx,{s:from<start?start:from,e:addDays(today,-1)},base);return card(label,a.saved,a.costCoverage===1?a.savedKr:null,a.pct,a.actualCount+" avslutade dygn med underlag");};
+ return '<section class="grp"><h3>Beräknad besparing mot referens</h3><div class="grid">'+card("Idag",saved,priced===n&&e>0&&saved!==null?saved*c/e:null,expected>0?100*saved/expected:null,fmt(n/4,2)+" h matchad mättid")+past("Senaste 7 avslutade dygn",addDays(today,-7))+past("Senaste 30 avslutade dygn",addDays(today,-30))+past("Sedan start · avslutade dygn",start)+'</div><div class="note">Referens 11 nov–10 dec · '+ref.count+' av 30 dygn · '+fmt(ref.rate,2)+' kWh/GD · bas '+fmt(base,1)+' °C. Uppskattning mot väderkorrigerad referens, inte isolerad effekt av klimatstyrningen. Eldning, varmvatten och komfort påverkar. Kronor värderas till periodens rörliga värmepris.</div></section>';
+}
 async function renderDriftOptimization(){
  const el=$("#p-driftoptimering"),run=++hpoRun,mode=ksDriftMode;
  const heading='<section class="grp"><h2>Värme och elpris</h2><div class="seg" style="flex-wrap:wrap"><button data-ks-mode="analysis" aria-pressed="'+(mode==="analysis")+'">El och kostnad</button><button data-ks-mode="simulation" aria-pressed="'+(mode==="simulation")+'">Prova med historiska värden</button><button data-ks-mode="control" aria-pressed="'+(mode==="control")+'">Aktuell temperaturstyrning</button></div><p class="note">Välj eller håll över en tidpunkt för värden. Varje diagram anger enheten vid axeln; skalor med olika enheter hålls isär. Temperaturdiagram kan ha en vänd utetemperaturskala, vilket markeras med en nedåtpil.</p></section>';
@@ -6294,7 +6304,7 @@ async function renderDriftOptimization(){
  if(!el.querySelector("[data-hpo-period]")||mode==="simulation"){el.innerHTML=heading+'<div class="note">Hämtar mätvärden…</div>';bind();}
  await loadVars();
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- const analysis=await (mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
+ const analysis=await (mode==="control"?(async()=>climateControlHtml()+await climateSavingsOverview().catch(()=>'<div class="note">Referensbesparing kunde inte läsas.</div>'))():mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
  el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else hpoBind(el);
 }
