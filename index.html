@@ -1470,7 +1470,7 @@ function tempBar(overview=false){
   const sw=(id,n)=>{const d=dv(id);if(!d||!hasOnoff(d))return "";const on=!!capVal(d,"onoff");return `<span data-onoff="${esc(id)}" data-nm="${n}" tabindex="0" role="button" title="Visa och styr" style="cursor:pointer;white-space:nowrap"><span class="dot ${on?"on":""}"></span> ${n} <b>${on?"På":"Av"}</b></span>`;};
   const lkp=lk?(()=>{const ok=!!capVal(lk,"locked");return `<span data-status="locks" tabindex="0" role="button" title="Lås eller lås upp" style="cursor:pointer;white-space:nowrap"><span class="dot ${ok?"ok":"bad"}"></span> Ytterdörr <b style="color:var(--${ok?"good":"bad"})">${ok?"Låst":"OLÅST"}</b></span>`;})():"";
   const tz=dv(cfg.ids.tesla),tzp=tz?(()=>{const ch=capVal(tz,"charging_on")===true,kw=evPower("tesla")==null?null:evPower("tesla")/1000,soc=capVal(tz,"measure_soc_level");return `<span data-goto="status" tabindex="0" role="button" title="${soc!=null?fmt(soc,0)+" % batteri":"Tesla"}" style="cursor:pointer;white-space:nowrap"><span class="dot ${ch?"on":""}"></span> Tesla <b>${ch?"Laddar"+(kw!=null?" "+fmt(kw,1)+" kW":""):"Laddar inte"}</b>${soc!=null?` <span style="color:var(--mut)">${fmt(soc,0)} %</span>`:""}</span>`;})():"";
-  const rest=[overview?"":lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp,!overview&&state.prop==="235"?climateTopStatus():""].filter(Boolean);
+  const rest=[overview?"":lkp,sw(cfg.ids.ventilation,"Ventilation"),sw(cfg.ids.avlopp,"Avloppsbrunn"),tzp,overview&&state.prop==="235"?phaseStatusHtml():"",!overview&&state.prop==="235"?climateTopStatus():""].filter(Boolean);
   return parts.length||rest.length?`<div class="bar" style="margin:8px 0 0;gap:6px 10px;font-size:13px;flex-wrap:nowrap;overflow-x:auto">${parts.length?`<span style="color:var(--mut)">Temperatur</span>${parts.join("")}`:""}${rest.length?`<span style="width:1px;height:16px;background:var(--line,#ccc)"></span>${rest.join("")}`:""}</div>`:"";}
 /* ---- Sök enhet (Översikt, Just nu) ---- */
 /* Sökindex: enheter + alla mätvärden/egenskaper (framledning, returledning, BT-givare, effekt, temperatur …) + Homey-variabler */
@@ -2208,6 +2208,8 @@ async function tpAvgModalHtml(){
   days.sort((a,b)=>a.day<b.day?-1:1);
   if(note)h+=`<div class="warn">${esc(note)}</div>`;
   if(!days.length)return h+`<div class="note">Ingen prishistorik hittades ännu. Dagarna sparas i workern från och med att Tibber-hämtningen startade.</div>`;
+  await loadVars();await loadV2Quarters();
+  const today=todayStr(),paid={};for(const d of days){if(d.day>today)continue;const R={s:d.day,e:d.day},p=periodPricePerformance(R,"235"),expected=priceExpectedMinutes(R);if(p&&expected>0&&p.minutes>=expected*.95)paid[d.day]=p;}
   const v=x=>(x.avg+tariffMarkup(x.day+"T12:00:00+01:00"))*100,vals=days.map(v),mx=Math.max(...vals,1),W=1000,H=200,L=40,B=26,T=10,R=6,bw=(W-L-R)/days.length,sc=signedChartScale(vals),y=q=>chartY(q,sc,T,H-B);
   const lo=Math.min(...vals),hi=Math.max(...vals),col=q=>`hsl(${Math.round(135-135*Math.min(1,Math.max(0,(q-lo)/Math.max(hi-lo,1))))} 62% ${state.dark?58:46}%)`;
   let g="";for(const q of sc.ticks){const yy=y(q);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end">${chartTick(q,sc.step)}</text>`;}
@@ -2216,7 +2218,7 @@ async function tpAvgModalHtml(){
   const tot=vals.reduce((a,b)=>a+b,0)/vals.length;
   h+=`<div class="card"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Snittpris per dag">${g}</svg><div class="note" id="tpd" style="min-height:19px;color:var(--ink)">Håll över en stapel för att se dagens snitt. Genomsnitt för ${days.length} dagar: ${fmt(tot,2)} öre/kWh.</div></div>`;
   const WDn=["söndag","måndag","tisdag","onsdag","torsdag","fredag","lördag"];
-  h+=`<div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Veckodag</th><th style="text-align:right">Snitt</th><th style="text-align:right">Lägst</th><th style="text-align:right">Högst</th><th style="text-align:right">Intervall</th></tr>${days.slice().reverse().map(d=>`<tr><td>${d.day}</td><td>${WDn[new Date(d.day+"T12:00:00").getDay()]}</td><td style="text-align:right"><b>${fmt((d.avg+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</b></td><td style="text-align:right">${fmt((d.min+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${fmt((d.max+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${d.n}</td></tr>`).join("")}</table></div><div class="note">Alla värden i öre/kWh. Historiken sparas i Cloudflare-workern från och med att Tibber-hämtningen startade.</div>`;
+  h+=`<div class="card" style="overflow:auto"><table><tr><th>Datum</th><th>Veckodag</th><th style="text-align:right">Snitt</th><th style="text-align:right">Betalat snitt</th><th style="text-align:right">Avvikelse</th><th style="text-align:right">Lägst</th><th style="text-align:right">Högst</th><th style="text-align:right">Intervall</th></tr>${days.slice().reverse().map(d=>`<tr><td>${d.day}</td><td>${WDn[new Date(d.day+"T12:00:00").getDay()]}</td><td style="text-align:right"><b>${fmt((d.avg+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</b></td><td style="text-align:right">${fmt(paid[d.day]?.paid*100,2)}</td><td style="text-align:right;color:var(${paid[d.day]?.paid<=paid[d.day]?.average?"--good":"--bad"})">${paid[d.day]&&paid[d.day].average!==0?fmt(100*(paid[d.day].paid-paid[d.day].average)/Math.abs(paid[d.day].average),1)+" %":"–"}</td><td style="text-align:right">${fmt((d.min+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${fmt((d.max+tariffMarkup(d.day+"T12:00:00+01:00"))*100,2)}</td><td style="text-align:right">${d.n}</td></tr>`).join("")}</table></div><div class="note">Alla värden i öre/kWh. Historiken sparas i Cloudflare-workern från och med att Tibber-hämtningen startade.</div>`;
   return h;}
 async function tibberHtml(){
   if(state.prop!=="235")return {html:"",ok:true};
@@ -4414,6 +4416,7 @@ async function renderModal(){
   if(m.t==="billforecast"){const h=await billForecastModalHtml(state.prop);if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="elnu"){body.innerHTML=elNuHtml();return;}
   if(m.t==="now"){body.innerHTML=nowModalHtml();return;}
+  if(m.t==="phase"){const h=await phaseModalHtml();if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="tpavg"){body.innerHTML=await tpAvgModalHtml();return;}
   if(m.t==="onoff"){body.innerHTML=await onoffModalHtml(m.k);return;}
   if(m.t==="advent"){body.innerHTML=adventModalHtml();return;}
@@ -4440,6 +4443,17 @@ async function renderModal(){
   try{state.unit="kr";MODAL_PASS=1;h1=await bld({...c0,u:"kr"});state.unit="kwh";MODAL_PASS=2;h2=await bld({...c0,u:"kwh"});}finally{state.unit=u0;MODAL_PASS=0;}
   h=h1===MODAL_HEAD+h2?h1:h1+`<h3 style="margin:22px 0 6px">Energi (kWh)</h3>`+h2;
   body.innerHTML=h;const mc=$("#mcmp");if(mc)mc.value=state.cmp;
+}
+function phaseStatusHtml(){
+ const d=state.devices[cfg.ids.live235],v=[1,2,3].map(i=>capVal(d,"measure_current.l"+i));
+ return '<span data-phase="1" tabindex="0" role="button" style="cursor:pointer;white-space:nowrap"><b>Fasbalans</b> '+v.map((a,i)=>'L'+(i+1)+' <b style="color:var('+(a>=16?"--bad":a>=12?"--on":"--ink")+')">'+fmt(a,1)+' A</b>').join(' · ')+'</span>';
+}
+async function phaseModalHtml(){
+ const caps=[1,2,3].map(i=>"measure_current.l"+i),res=await Promise.allSettled(caps.map(c=>logEntries(cfg.ids.live235,c,"last24Hours")));
+ const maps=res.map(r=>new Map((r.status==="fulfilled"?r.value:[]).filter(x=>Number.isFinite(x.v)&&Number.isFinite(Date.parse(x.t))).map(x=>[Date.parse(x.t),x.v])));
+ const times=[...new Set(maps.flatMap(m=>[...m.keys()]))].sort((a,b)=>a-b),labels=times.map(t=>energyLocalTime.format(t).slice(-5)),series=maps.map((m,i)=>({name:"L"+(i+1),color:["#4388d4","#e69a40","#269b68"][i],unit:"A",vals:times.map(t=>m.get(t)??null)}));
+ const spread=times.map(t=>maps.map(m=>m.get(t))).filter(v=>v.every(Number.isFinite)).map(v=>Math.max(...v)-Math.min(...v));
+ return modalHead("Fasbalans · senaste 24 timmar")+'<div class="card">'+phaseStatusHtml()+'<div class="grid">'+maps.map((m,i)=>tile("Högsta L"+(i+1),fmt(m.size?Math.max(...m.values()):null,1),"A","Registrerade värden")).join("")+tile("Största fasskillnad",fmt(spread.length?Math.max(...spread):null,1),"A","Samma mättid")+'</div>'+multiLine([...series,{name:"Huvudsäkring 16 A",color:"#dc5757",unit:"A",vals:times.map(()=>16)}],labels)+'<div class="note">Homey Insights · ström per fas. Saknade mätvärden visas som luckor. Högsta värde avser loggade intervall, inte momentana toppar.</div></div>';
 }
 async function openModal(t,k){const error=$("#dlgControlError");if(error){error.textContent="";error.classList.add("hide");}state.modal={t,k};$("#dlgBody").innerHTML="<div class='note'>Hämtar…</div>";const d=$("#dlg");if(!d.open)d.showModal();try{await renderModal();}catch(e){$("#dlgBody").innerHTML=`<div class="warn">${esc(e.message)}</div><button class="btn" data-close="1">Stäng</button>`;}}
 
@@ -5974,6 +5988,7 @@ async function hpOptimizationHtml(){
  const dayCost=hpoFinite(recorded.c)?recorded:total;
  const reported={...recorded,c:dayCost.c,pe:dayCost.pe,hc:dayCost.hc,wc:dayCost.wc};
  const priceAvg=total.ref,weighted=total.matchedAvg;
+ const todayHours=[];for(let t=energyDayStart(today);t+3600000<=now;t+=3600000){const k=new Date(t).toISOString();todayHours.push(hpoRow(hourMap[k],hpoPriceAverage(prices,t,t+3600000),60,k,true));}const todayTotal=hpoTotals(todayHours);
  const unitOfTime=range.mode==="hour"?"timme":range.mode==="day"?"dag":"månad";
  const get=(k,n,u,c,x={})=>hpoSeries(rows,k,n,u,c,x),heat=get("heat","El till uppvärmning","kWh","#4388d4",{bar:true}),water=get("water","El till varmvatten","kWh","#e69a40",{bar:true}),price=get("price","Elpris per "+unitOfTime,"kr/kWh","#dc5757",{axis:"right"});
  const intervalVp=get("vpRate","Värmepumpens elpris per "+unitOfTime,"kr/kWh","#8069bd",{axis:"right",vals:rows.map(r=>r.hpPrice)});
@@ -5984,7 +5999,7 @@ async function hpOptimizationHtml(){
  const basis=hpoTimeBasis(assessmentRows.filter(r=>r.matched),range.mode);
  const comparisonTime=(basis.size&&!basis.extra.length?basis.size+" · ":"")+hpoBasisHtml(basis);
  const priceDiff=hpoFinite(weighted)&&hpoFinite(priceAvg)?weighted-priceAvg:null;
- let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>'+ (range.mode==="hour"?"Datum":"Till och med")+' <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note"><b>Vald tid i diagrammen</b> '+esc(dates)+' · Värden per '+unitOfTime+'. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning",fmt(reported.e,2),"kWh","Mätt el till hela värmepumpen")+tile("Värmepumpens elkostnad",fmt(reported.c,2),"kr",hpoFinite(reported.pe)?"För "+hpoValue(reported.pe,"kWh")+" med känt elpris":"Kostnaden visas när elpriset finns")+tile("Elpris i genomsnitt",fmt(priceAvg,3),"kr/kWh","Över tiden som anges nedanför")+tile("Värmepumpens pris i genomsnitt",fmt(weighted,3),"kr/kWh",hpoFinite(priceDiff)?(Math.abs(priceDiff)<1e-8?"Samma som elprisets genomsnitt":hpoChangeText(priceDiff,"kr/kWh",3)+" än elprisets genomsnitt"):"Beräknas för samma tid som elprisets genomsnitt")+'</div><div class="note"><b>Tid bakom båda genomsnitten</b> '+comparisonTime+'</div></section>';
+ let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>'+ (range.mode==="hour"?"Datum":"Till och med")+' <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note"><b>Vald tid i diagrammen</b> '+esc(dates)+' · Värden per '+unitOfTime+'. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning idag",fmt(todayTotal.e,2),"kWh","Midnatt till senaste avslutade timme")+tile("Värmepumpens elkostnad idag",fmt(todayTotal.c,2),"kr","Rörlig kostnad hittills")+tile("Elpris i genomsnitt idag",fmt(todayTotal.ref,3),"kr/kWh","Matchade timmar idag")+tile("Värmepumpens pris idag",fmt(todayTotal.matchedAvg,3),"kr/kWh","Energivägt · samma timmar")+'</div><div class="note"><b>Nyckeltal idag</b> '+fmt(todayTotal.minutes/60,1)+' h mättid. Diagrammen följer vald period.'+'</div></section>';
  const economics=[heat,water,price,avg,vpavg,...(range.mode==="hour"?[]:[intervalVp])];
  const graphHelp='<p class="note">Staplarna visar elanvändning och linjerna visar elpris. Välj en tid i diagrammet för att se elkostnaden.</p><div class="note"><b>Genomsnittslinjerna gäller</b> '+comparisonTime+'</div><p class="note">En '+(range.mode==="hour"?"timme":"dag")+' räknas med när elpriset går att koppla till mätvärden för minst 95 % av tiden.</p>'+(range.mode==="hour"?'<p class="note"><span class="hpo-key shower" aria-hidden="true"></span> Vanlig duschtid kl. 20–23. Kommande timmar visar elpriset när det finns.</p>':"");
  const graphNote="Elens fördelning mellan uppvärmning och varmvatten är beräknad."+(reported.unknown>=.005?" I värmepumpens totala el ingår "+hpoValue(reported.unknown,"kWh")+" el utan uppdelning.":"");
@@ -6888,6 +6903,7 @@ document.addEventListener("click",async e=>{
   {const h2=e.target.closest("[data-h236]");if(h2){openModal("h236","");return;}}
   {const jump=e.target.closest("[data-go-tab]");if(jump){if(jump.dataset.period){state.preset=jump.dataset.period;state.cmp="prev";}showTab(jump.dataset.goTab);return;}}
   const nw=e.target.closest("[data-nowmodal]");if(nw){openModal("now","");return;}
+  const phase=e.target.closest("[data-phase]");if(phase){openModal("phase","");return;}
   const tpa=e.target.closest("[data-tpavg]");if(tpa){openModal("tpavg","");return;}
   const sb=e.target.closest("[data-status]");if(sb){openModal("status",sb.dataset.status);return;}
   const hp=e.target.closest("[data-hphistory]");if(hp){state.hpDetailPeriod="week";openModal("hphistory",hp.dataset.hphistory);return;}
