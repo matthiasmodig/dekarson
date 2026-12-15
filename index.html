@@ -1075,7 +1075,9 @@ function readComparisonHistory(id){
  comparisonHistory.set(id,{raw,value});
  return value;
 }
-function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{};return {...(state.v2Quarters?.[prop]||{}),...live};}
+const DEC14_ESTIMATES_235={"2026-12-14T21:15:00.000Z":{"total":0.542313724872289,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T21:30:00.000Z":{"total":0.3953906205499551,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T21:45:00.000Z":{"total":0.3953906205499551,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"},"2026-12-14T22:00:00.000Z":{"total":0.8086333984951979,"minutes":15,"estimated":true,"estimateMethod":"Measured partial plus neighbouring quarter mean for missing minutes"}};
+function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{},q={...(state.v2Quarters?.[prop]||{}),...live};if(prop==="235")for(const [k,v] of Object.entries(DEC14_ESTIMATES_235))if(!(q[k]?.minutes>=14.25))q[k]=v;return q;}
+function comparisonRate(prices,t,prop){const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate))return rate;if(prop==="235"&&DEC14_ESTIMATES_235[t])return t<"2026-12-14T22:00:00.000Z"?2.968:2.238;return null;}
 async function loadV2Quarters(){
  if(isDemo()||!isCloud()||!cfg.session)return;
  const prop=state.prop==="236"?"236":"235";
@@ -1630,7 +1632,7 @@ async function monthlyBillOverviewHtml(){
  const prop=state.prop,x=monthlyBillData(),summary=(cost,energy,rate)=>'<div class="v" style="font-size:clamp(20px,3vw,30px);white-space:normal">'+fmt(cost,0)+' <small>kr</small></div><div class="s">'+fmt(energy,1)+' kWh · '+fmt(rate,2)+' kr/kWh rörligt</div>';
  await loadVars();await loadV2Quarters();
  const R={s:todayStr().slice(0,7)+"-01",e:todayStr()},p=periodPricePerformance(R,prop),expected=priceExpectedMinutes(R),coverage=p&&expected>0?100*p.minutes/expected:0;
- const avgComparison=p?'<div class="note" style="margin-top:5px"><b>Verifierbart prisutfall · matchade intervall</b><br>Betalat '+fmt(p.paid,3)+' kr/kWh · referens '+fmt(p.average,3)+' kr/kWh<br><span style="color:var('+(p.saved>=0?"--good":"--bad")+')">'+(p.saved>=0?"Besparing ":"Merkostnad ")+fmt(Math.abs(p.saved),2)+' kr · '+fmt(p.average!==0?100*(p.paid-p.average)/Math.abs(p.average):null,1)+' %</span><br>'+fmt(coverage,1)+' % tidsmässig täckning · '+fmt(p.minutes/60,1)+' av '+fmt(expected/60,1)+' h. '+(coverage<99.9?"Avser endast matchade intervall, inte hela månaden. ":"")+'Fasta avgifter exkluderade.</div>':'<div class="note">Matchat prisunderlag saknas. Ingen besparing beräknas.</div>';
+ const avgComparison=p?'<div class="note" style="margin-top:5px"><b>Verifierbart prisutfall · matchade intervall</b><br>Betalat '+fmt(p.paid,3)+' kr/kWh · referens '+fmt(p.average,3)+' kr/kWh<br><span style="color:var('+(p.saved>=0?"--good":"--bad")+')">'+(p.saved>=0?"Besparing ":"Merkostnad ")+fmt(Math.abs(p.saved),2)+' kr · '+fmt(p.average!==0?100*(p.paid-p.average)/Math.abs(p.average):null,1)+' %</span><br>'+fmt(coverage,1)+' % tidsmässig täckning · '+fmt(p.minutes/60,1)+' av '+fmt(expected/60,1)+' h. '+(coverage<99.9?"Avser endast matchade intervall, inte hela månaden. ":"")+''+(p.estimated?' '+p.estimated+' uppskattade kvartar ingår. ':'')+'Fasta avgifter exkluderade.</div>':'<div class="note">Matchat prisunderlag saknas. Ingen besparing beräknas.</div>';
  const y=await previousBillData(prop).catch(()=>null);
  const forecastDelta=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&b>0?((a-b)>=0?"+":"")+fmt(100*(a/b-1),1)+" %":"–";
  const prevRate=y?.energy>0&&Number.isFinite(y?.variable)?y.variable/y.energy:null;
@@ -2933,7 +2935,7 @@ function observedPricePerformance(rows){
  const a=valid.reduce((x,r)=>({e:x.e+r.e,c:x.c+r.e*r.rate,t:x.t+r.m,p:x.p+r.rate*r.m}),{e:0,c:0,t:0,p:0});
  if(!a.t||!a.e)return null;
  const average=a.p/a.t,paid=a.c/a.e,reference=a.e*average;
- return {average,paid,saved:reference-a.c,index:average>0?100*paid/average:null,minutes:a.t,count:valid.length};
+ return {average,paid,saved:reference-a.c,index:average>0?100*paid/average:null,minutes:a.t,count:valid.length,estimated:valid.filter(r=>r.estimated).length};
 }
 function energyQuarterValue(key,r){
  const sum=(...keys)=>keys.every(k=>Number.isFinite(r[k]))?keys.reduce((a,k)=>a+r[k],0):null;
@@ -2963,7 +2965,7 @@ function periodPricePerformance(R,prop,now=Date.now(),key=prop==="235"?"tibber":
    const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+900000>now)continue;
    const d=energyLocalTime.format(ts).slice(0,10);
    if(d<R.s||d>R.e||!Number.isFinite(r.minutes)||r.minutes<14.25)continue;
-   rows.push({e:energyQuarterValue(key,r),m:r.minutes,rate:prices[t]?.["rate"+prop]});
+   rows.push({e:energyQuarterValue(key,r),m:r.minutes,rate:comparisonRate(prices,t,prop),estimated:r.estimated});
  }
  return observedPricePerformance(rows);
 }
