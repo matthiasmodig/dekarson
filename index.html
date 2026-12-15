@@ -4276,7 +4276,7 @@ async function submeterHourlyHtml(k,R){
   return m;}catch{return new Map();}
  }));
  const rows=[],priced=[[],[]],prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};let expected=0;
- for(let t=Math.ceil(start/step)*step,p=prior+(Math.ceil(start/step)*step-start);t+step<=end&&p+step<=priorEnd;t+=step,p+=step){
+ for(let t=Math.ceil(start/step)*step,p=Math.ceil(prior/step)*step;t+step<=end&&p+step<=priorEnd;t+=step,p+=step){
   expected++;
   const values=[t,p].map(z=>maps.map(m=>m.has(z)&&m.has(z+step)?m.get(z+step)-m.get(z):null));
   if(values.every(a=>a.every(v=>Number.isFinite(v)&&v>=0))){const pair=values.map(a=>a.reduce((n,v)=>n+v,0));rows.push(pair);if(!long){const rates=[t,p].map(z=>Array.from({length:4},(_,i)=>prices[new Date(z+i*900000).toISOString()]?.rate235));if(rates.every(a=>a.every(Number.isFinite)))rates.forEach((a,i)=>priced[i].push({e:pair[i],m:60,rate:a.reduce((n,v)=>n+v,0)/4}));}}
@@ -4284,7 +4284,7 @@ async function submeterHourlyHtml(k,R){
  if(!rows.length)return '<div class="note">Inga matchade mätintervall för vald jämförelse.</div>';
  const [a,b]=[0,1].map(i=>rows.reduce((n,x)=>n+x[i],0));
  const v=observedPricePerformance(priced[0]),priceHtml=v?'<div class="grid">'+tile("Uppskattat betalat pris",fmt(v.paid,2),"kr/kWh")+tile("Referenspris",fmt(v.average,2),"kr/kWh")+tile("Uppskattad besparing",fmt(v.saved,2),"kr")+tile("Prisavvikelse",fmt(v.average!==0?100*(v.paid-v.average)/Math.abs(v.average):null,1),"%")+'</div><div class="note">Timenergi × medelpris för fyra kvartar; uppskattning, inte faktiskt kvartsvägt pris. '+priced[0].length+' matchade pristimmar.</div>':'';
- return '<section class="grp"><h3>'+(long?"Sextimmarsjämförelse":"Timjämförelse")+' · individuella energimätare</h3><div class="grid">'+tile("Vald period",fmt(a,3),"kWh")+tile("Föregående period",fmt(b,3),"kWh")+tile("Förändring",fmt(a-b,3),"kWh",b>0?fmt(100*(a/b-1),1)+" %":"")+tile("Matchade timmar",rows.length*step/3600000+" / "+expected*step/3600000,"h")+'</div>'+priceHtml+'<div class="note">Differenser mellan tidsstämplade mätarvärden. Endast matchade timmar för samtliga valda mätare; ingen kvartsschablon. Homeys timvärden kan vara aggregerade. Separat från ordinarie kvartshistorik.</div></section>';
+ return '<section class="grp"><h3>'+(long?"Sextimmarsjämförelse":"Timjämförelse")+' · individuella energimätare</h3><div class="grid">'+tile("Vald period",fmt(a,3),"kWh")+tile("Föregående period",fmt(b,3),"kWh")+tile("Förändring",fmt(a-b,3),"kWh",b>0?fmt(100*(a/b-1),1)+" %":"")+tile("Matchade timmar",rows.length*step/3600000+" / "+expected*step/3600000,"h")+'</div>'+priceHtml+'<div class="note">Differenser mellan tidsstämplade mätarvärden. Endast matchade timmar för samtliga valda mätare; ingen kvartsschablon. Homeys värden kan vara aggregerade. Perioderna börjar vid respektive första hela mätintervall; vid sommartidsbyte kan lokal starttid skilja sig. Separat från ordinarie kvartshistorik.</div></section>';
 }
 async function laundryRunsHtml(k,R){
  const ids={tvm:cfg.ids.tvm,tkt:cfg.ids.tkt,tsk:cfg.ids.tsk},keys=k==="tvtork"?Object.keys(ids):[k];
