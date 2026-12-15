@@ -5547,7 +5547,7 @@ function hpoPeriodSummary(rows,range,total,today){
  }).join("");
  const todayOnly=range.s===today&&range.e===today;
  const dates=todayOnly?hpoTimeWords(today):hpoSelectedTime(range.s,range.e);
- const title=todayOnly?"Dagen hittills":range.mode==="hour"?"Hela dagen":"Summa för vald tid";
+ const title=todayOnly?"Vald period · dagen hittills":range.mode==="hour"?"Vald period · hela dagen":"Vald period · summering";
  const coverage=total.minutes>0?"Mätvärden för "+hpoValue(total.minutes/60,"timmar",1)+".":"Mätvärden saknas.";
  const partial=hpoFinite(total.pe)&&hpoFinite(total.e)&&total.pe<total.e-.005?" Elkostnaden täcker "+hpoValue(total.pe,"kWh")+" med känt pris.":"";
  const reference=sameBasis?'<div class="note"><b>Elprisets genomsnitt för kostnadsjämförelsen</b> '+(hpoFinite(whole.ref)?hpoValue(whole.ref,"kr/kWh",3)+' · ':"")+hpoBasisHtml(wholeBasis)+'</div>':"";
@@ -5818,10 +5818,12 @@ function hpoChart(rows,series,opts={}){
  const initialDetails=initial?details(initial.r,initial.i):{main:'<div class="note">Välj en tid i diagrammet.</div>'};
  const updateMore=opts.economy?"document.getElementById('"+rid+"More').innerHTML=this.dataset.more;":"";
  const step=Math.max(1,Math.ceil(n/12));rows.forEach((r,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-10)+'" text-anchor="middle">'+esc(r.label||r.key)+'</text>';
+ if(opts.economy)return;
  const info=details(r,i);
  const event="document.getElementById('"+rid+"').innerHTML=this.dataset.t;"+updateMore;
  const label=opts.economy?hpoTimeWords(r.key):r.label||r.key;
  g+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="currentColor" fill-opacity="0" data-hpo-point="1" tabindex="0" role="button" aria-label="'+esc(label)+'" data-t="'+esc(info.main)+'"'+(opts.economy?' data-more="'+esc(info.more)+'"':"")+' onmouseover="'+esc(event)+'" ontouchstart="'+esc(event)+'" onclick="'+esc(event)+'" onfocus="'+esc(event)+'"/>';});
+ if(opts.economy)return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Elanvändning och elpris">'+g+'</svg>'+summary;
  let more="";
  if(opts.economy){
   let open=true;try{open=localStorage.getItem(HPO_PRICE_MORE_KEY)!=="0";}catch{}
@@ -6001,7 +6003,7 @@ async function hpOptimizationHtml(){
  const priceDiff=hpoFinite(weighted)&&hpoFinite(priceAvg)?weighted-priceAvg:null;
  let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>'+ (range.mode==="hour"?"Datum":"Till och med")+' <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note"><b>Vald tid i diagrammen</b> '+esc(dates)+' · Värden per '+unitOfTime+'. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning idag",fmt(todayTotal.e,2),"kWh","Midnatt till senaste avslutade timme")+tile("Värmepumpens elkostnad idag",fmt(todayTotal.c,2),"kr","Rörlig kostnad hittills")+tile("Elpris i genomsnitt idag",fmt(todayTotal.ref,3),"kr/kWh","Matchade timmar idag")+tile("Värmepumpens pris idag",fmt(todayTotal.matchedAvg,3),"kr/kWh","Energivägt · samma timmar")+'</div><div class="note"><b>Nyckeltal idag</b> '+fmt(todayTotal.minutes/60,1)+' h mättid. Diagrammen följer vald period.'+'</div></section>';
  const economics=[heat,water,price,avg,vpavg,...(range.mode==="hour"?[]:[intervalVp])];
- const graphHelp='<p class="note">Staplarna visar elanvändning och linjerna visar elpris. Välj en tid i diagrammet för att se elkostnaden.</p><div class="note"><b>Genomsnittslinjerna gäller</b> '+comparisonTime+'</div><p class="note">En '+(range.mode==="hour"?"timme":"dag")+' räknas med när elpriset går att koppla till mätvärden för minst 95 % av tiden.</p>'+(range.mode==="hour"?'<p class="note"><span class="hpo-key shower" aria-hidden="true"></span> Vanlig duschtid kl. 20–23. Kommande timmar visar elpriset när det finns.</p>':"");
+ const graphHelp='<p class="note">Staplarna visar elanvändning och linjerna visar elpris. Summeringen nedanför gäller hela vald period, inte en enskild timme.</p><div class="note"><b>Genomsnittslinjerna gäller</b> '+comparisonTime+'</div><p class="note">En '+(range.mode==="hour"?"timme":"dag")+' räknas med när elpriset går att koppla till mätvärden för minst 95 % av tiden.</p>'+(range.mode==="hour"?'<p class="note"><span class="hpo-key shower" aria-hidden="true"></span> Vanlig duschtid kl. 20–23. Kommande timmar visar elpriset när det finns.</p>':"");
  const graphNote="Elens fördelning mellan uppvärmning och varmvatten är beräknad."+(reported.unknown>=.005?" I värmepumpens totala el ingår "+hpoValue(reported.unknown,"kWh")+" el utan uppdelning.":"");
  const summary=hpoPeriodSummary(assessmentRows,range,reported,today);
  h+=hpoPanel("economy","Elanvändning och elpris över tid",economics,graphHelp+hpoChart(rows,select("economy",economics),{shower:range.mode==="hour",summary,economy:{ref:priceAvg,vp:weighted,basis,selectedTime:dates}}),graphNote);
