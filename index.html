@@ -4212,6 +4212,22 @@ function energyActivityHtml(k,R){
  tile("Kostnad per aktiv timme",fmt(a.active&&a.pricedActive===a.active?a.cost/(a.active/60):null,2),"kr/h","Full prisdata krävs")+
  '</div><div class="note">'+fmt(a.minutes/60,1)+' timmar med giltig kvartsmätning. Aktiv tid är en intervallbaserad uppskattning, inte verifierad på/av-drifttid.</div></section>';
 }
+function summarizeSwitchSegments(segments,from,to){
+ let covered=0,on=0,starts=0,previous=null,end=from;
+ for(const x of segments){const s=Math.max(from,x.s),e=Math.min(to,x.e);if(!(e>s)||s<end)continue;
+ if(s===end&&previous===false&&x.on===true)starts++;
+ covered+=e-s;if(x.on)on+=e-s;previous=x.on;end=e;}
+ return {covered:covered/3600000,on:on/3600000,starts,expected:(to-from)/3600000};
+}
+async function energySwitchDetails(k,R){
+ const D=cfg.ids,ids={entre:D.entre,golv:D.floor,vent:D.ventilation,trm:D.trHeat,tvm:D.tvm,tkt:D.tkt,tsk:D.tsk};
+ const keys=k==="tvtork"?["tvm","tkt","tsk"]:[k],from=energyDayStart(R.s),to=Math.min(Date.now(),energyDayStart(addDays(R.e,1)));
+ if(to<=from||isDemo())return "";
+ const rows=await Promise.all(keys.map(async key=>{const d=state.devices[ids[key]];if(!d?.capabilitiesObj?.onoff)return null;
+ try{const x=summarizeSwitchSegments(await onoffSegs(d.id,from,to,"onoff"),from,to);return [devName(d),fmt(x.covered?x.on:null,2),fmt(x.expected?100*x.covered/x.expected:null,1),x.covered?String(x.starts):"–"];}catch{return null;}}));
+ const valid=rows.filter(Boolean);if(!valid.length)return "";
+ return '<section class="grp"><h3>Loggad påslagstid</h3><div class="card compact-details">'+tableHtml({head:["Enhet","På (h)","Loggtäckning (%)","Observerade påslag"],body:valid})+'</div><div class="note">Baserat på loggade brytarlägen. Påslag är inte samma sak som maskinprogram; loggupplösning kan missa korta växlingar.</div></section>';
+}
 function energyModalSummary(k,T,R,c){
  const pair=(label,a,b,unit,pct)=>{const comparable=R.ps&&comparableTotals(a,b,R),max=Math.max(a.v||0,comparable?b.v||0:0,0);
  const bar=(name,v,color)=>'<div class="note">'+name+' · '+fmt(v,2)+' '+unit+'</div><div style="height:12px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;background:'+color+';width:'+(max>0&&Number.isFinite(v)?Math.max(0,Math.min(100,100*v/max)):0)+'%"></div></div>';
@@ -4298,7 +4314,8 @@ async function renderModal(){
     const k=m.t==="daily"?mainKey():m.k;if(k==="tvtork")c0.S.tvtork=combinedLaundrySeries(c0.S);const name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tvtork:"Tvätt och tork",tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
     const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber):null;if(state.modal!==m)return;
-    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate);
+    const switchDetails=await energySwitchDetails(k,c0.R);if(state.modal!==m)return;
+    body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate)+switchDetails;
     const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
   }
   const c0=await kortCtx(addDays(todayStr(),-400));
