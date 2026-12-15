@@ -3212,7 +3212,7 @@ async function renderEnergi(){
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>comparisonAxisDate(R,i*b));
-  const hasDayTrend=R.len===1&&(is235||R.partial);
+  const hasDayTrend=R.len===1;
 
   // The main view leads with one comparable trend, while device-level details stay available below.
   let trendHtml="";
@@ -3270,13 +3270,13 @@ async function renderEnergi(){
   }
 
   h+=`<details class="det energy-secondary" id="energy-advanced" ${state.detClosed["energy-advanced"]===true?"":"open"}><summary><h3>Fördjupning</h3><span class="note">Energikort och fler diagram</span></summary><div class="energy-details-body" id="energy-advanced-body">${state.energyAdvancedKey===`${state.prop}|${R.s}|${R.e}|${state.unit}`?state.energyAdvancedHtml:'<div class="note">Läser in energikort och fördjupande diagram.</div>'}</div></details>`;
-  if(hasDayTrend)h+=`<details class="det energy-secondary energy-hourly" id="energy-hourly" ${state.detClosed["energy-hourly"]===true?"":"open"}><summary><h3>Timtrend under dagen</h3><span class="note">Sekundär vy · längst ned</span></summary><div class="energy-details-body" id="energy-hourly-body">${state.energyHourlyKey===`${state.prop}|${R.s}|${R.e}`?state.energyHourlyHtml:'<div class="note">Läser in timvärden per timme.</div>'}</div></details>`;
+  if(hasDayTrend)h+=`<details class="det energy-secondary energy-hourly" id="energy-hourly" ${state.detClosed["energy-hourly"]===true?"":"open"}><summary><h3>Timtrend under dagen</h3><span class="note">Sekundär vy · längst ned</span></summary><div class="energy-details-body" id="energy-hourly-body">${state.energyHourlyKey===`${state.prop}|${R.s}|${R.e}|${R.ps}|${R.pe}`?state.energyHourlyHtml:'<div class="note">Läser in timvärden per timme.</div>'}</div></details>`;
   $("#p-energi").innerHTML=h;
   const c=$("#cmp");if(c)c.value=state.cmp;
   const adv=$("#energy-advanced"),advKey=`${state.prop}|${R.s}|${R.e}|${state.unit}`;
   if(adv)adv.ontoggle=async()=>{state.energyAdvancedOpen=adv.open;if(!adv.open)return;const body=$("#energy-advanced-body");if(state.energyAdvancedKey===advKey&&state.energyAdvancedHtml){body.innerHTML=state.energyAdvancedHtml;return;}body.innerHTML='<div class="note">Läser in fördjupningen…</div>';try{let html;if(is235){html=await kortSections(R,S);html+=`<section class="grp"><h3>Effekt och fasbalans</h3>${await medelEffektHtml()}${(()=>{const f=faseHtml();return f?detBox("fas", "Fasbalans",f,true,husPhases().map(([n,a])=>n+" "+fmt(a,1)+" A").join(" · ")):"";})()}</section>`;const ms=monthsInRange(R);if(ms.length)html+=fullMonthReportsHtml(T,ms,state.prop);}else{html=heatPump236Html()+await dagbokHtml(false)+`<section class="grp"><h3>Energikort</h3><div class="grid kgrid">${kCard("d236","Dekarsön 236",S,R,state.unit)}</div></section>`;try{html+=await hist236Html();}catch(e){html+=`<div class="note">Timhistorik kunde inte läsas: ${esc(e.message)}</div>`;}const ms=monthsInRange(R);if(ms.length)html+=fullMonthReportsHtml(T,ms,state.prop);}if(!adv.isConnected||!adv.open)return;state.energyAdvancedKey=advKey;state.energyAdvancedHtml=html;body.innerHTML=html;}catch(e){body.innerHTML=`<div class="note">Fördjupningen kunde inte läsas in: ${esc(e.message)}</div>`;}};
   const daily=$("#energy-daily");if(daily)daily.ontoggle=async()=>{state.energyDailyOpen=daily.open;if(!daily.open)return;const slot=$("#daily-dagbok-placeholder");if(!slot||slot.dataset.loaded)return;slot.innerHTML='<div class="note">Läser in driftdagboken…</div>';try{slot.innerHTML=await dagbokHtml("card");slot.dataset.loaded="1";}catch(e){slot.innerHTML=`<div class="note">Driftdagboken kunde inte läsas: ${esc(e.message)}</div>`;}};
-  const hourly=$("#energy-hourly"),hourlyKey=`${state.prop}|${R.s}|${R.e}`;
+  const hourly=$("#energy-hourly"),hourlyKey=`${state.prop}|${R.s}|${R.e}|${R.ps}|${R.pe}`;
   if(hourly)hourly.ontoggle=async()=>{state.energyHourlyOpen=hourly.open;if(!hourly.open)return;const body=$("#energy-hourly-body");if(state.energyHourlyKey===hourlyKey&&state.energyHourlyHtml){body.innerHTML=state.energyHourlyHtml;return;}body.innerHTML='<div class="note">Läser in timvärden…</div>';try{const html=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);if(!hourly.isConnected||!hourly.open)return;state.energyHourlyKey=hourlyKey;state.energyHourlyHtml=html;body.innerHTML=html;}catch(e){body.innerHTML=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}};
   if(adv?.open)adv.ontoggle();if(hourly?.open)hourly.ontoggle();if(daily?.open)daily.ontoggle();
 }
@@ -3464,6 +3464,23 @@ async function loadPriceHist(){
   state.priceH={t:Date.now(),v:h};return h;
 }
 async function hourlyBlock(u,R){
+  if(state.prop==="236"&&!R.partial){
+    const q=comparisonQuarters("236"),prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
+    const day=d=>{
+      if(!d)return [];
+      const start=energyDayStart(d),end=energyDayStart(addDays(d,1)),out=[];
+      for(let t=start;t<end;t+=3600000){
+        const values=Array.from({length:4},(_,i)=>{const k=new Date(t+i*900000).toISOString(),r=q[k],rate=prices[k]?.rate236;return r?.minutes>=14.25&&Number.isFinite(r.e)&&r.e>=0?(u==="kr"?(Number.isFinite(rate)?r.e*rate:null):r.e):null;});
+        out.push({label:energyLocalTime.format(t).slice(-5),value:values.every(Number.isFinite)?values.reduce((a,b)=>a+b,0):null});
+      }return out;
+    };
+    const a=day(R.s),b=day(R.ps),seen=new Map(),lookup=new Map();
+    for(const x of b){const n=seen.get(x.label)||0;seen.set(x.label,n+1);lookup.set(x.label+"/"+n,x.value);}
+    seen.clear();
+    const prev=R.ps?a.map(x=>{const n=seen.get(x.label)||0;seen.set(x.label,n+1);return lookup.get(x.label+"/"+n)??null;}):null;
+    const cur=a.map(x=>x.value);
+    return '<div class="card"><h3>'+(u==="kr"?"Kostnad":"Energi")+' per timme</h3>'+legendCP(R)+barChart(cur,prev,a.map(x=>x.label),unitName(u))+'<div class="note">236 · endast timmar med fyra giltiga kvartsvärden. Saknade timmar visas som luckor.</div></div>';
+  }
   if(R.partial){
     const {matched,minutes,expected,missing}=partialEnergyPairs({comparisonKey:state.prop==="236"?"d236":"tibber"},R,u),daily=[Array(24).fill(null),Array(24).fill(null)],labels=Array.from({length:24},(_,i)=>pad(i));
     for(const {times,values} of matched)times.forEach((time,i)=>{
