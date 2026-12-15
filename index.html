@@ -1038,7 +1038,7 @@ function comparisonPeriod(s,e,kind,mode="prev",today=todayStr()){
  if(!full&&pe>limit){pe=limit;ce=addDays(s,diffDays(ps,pe));}
  return {s,e,len,ce,ps,pe,partial,full,kind:periodKind};
 }
-const comparisonKind=preset=>({idag:"day",vecka:"week",manad:"month",kvartal:"quarter",ar:"year"})[preset]||"custom";
+const comparisonKind=preset=>({idag:"day",igar:"day",vecka:"week",manad:"month",kvartal:"quarter",ar:"year"})[preset]||"custom";
 function comparisonDays(R){return R.ps&&R.pe?Math.max(0,diffDays(R.ps,R.pe)+1):0;}
 function energyComparisonLabel(R){const tail=energyTail(R);return comparisonLabel(R)+(tail?" + "+tail.s+" till senaste matchade mätintervall mot "+tail.ps:"");}
 function comparisonLabel(R){
@@ -1153,6 +1153,9 @@ function calcRange(){
   const t=todayStr();let s,e=t;
   switch(state.preset){
     case "idag":s=t;break;
+    case "igar":s=e=addDays(t,-1);break;
+    case "senaste7":s=addDays(t,-6);break;
+    case "senaste30":s=addDays(t,-29);break;
     case "vecka":{const dow=(new Date(t+"T00:00:00Z").getUTCDay()+6)%7;s=addDays(t,-dow);break;}
     case "manad":s=t.slice(0,8)+"01";break;
     case "kvartal":s=t.slice(0,4)+"-"+String(Math.floor((Number(t.slice(5,7))-1)/3)*3+1).padStart(2,"0")+"-01";break;case "halvar":s=addDays(t,-182);break;
@@ -3184,7 +3187,7 @@ async function renderEnergi(){
   let S=null,serr=null;try{await loadVars();S=await loadSeries(minDate);}catch(e){serr=e.message;}
   const u=state.unit,un=unitName(u);
   const is235=state.prop==="235",T=S?(is235?S.tibber:S.d236):null;
-  const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
+  const presets=[["idag","Idag"],["igar","Igår"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["ar","År"],["senaste7","Senaste 7 dagar"],["senaste30","Senaste 30 dagar"],["halvar","Halvår"],["valfri","Valfri period"]];
   let h=energiSw()+`<div class="bar">${presets.map(([k,l])=>`<button class="chip" data-p="${k}" aria-pressed="${state.preset===k}">${l}</button>`).join("")}</div>`;
   if(state.preset==="valfri")h+=`<div class="bar"><label>Från <input type="date" id="from" value="${state.from||R.s}"></label><label>Till <input type="date" id="to" value="${state.to||R.e}"></label></div>`;
   h+=`<div class="bar"><label>Jämför mot <select id="cmp"><option value="prev">Föregående period${state.preset==="manad"?" (från den 1:a)":""}</option><option value="none">Ingen jämförelse</option></select></label></div>`;
@@ -3209,7 +3212,7 @@ async function renderEnergi(){
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
   const b=R.len<=45?1:(R.len<=200?7:30);
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>comparisonAxisDate(R,i*b));
-  const hasDayTrend=is235&&R.len===1;
+  const hasDayTrend=R.len===1&&(is235||R.partial);
 
   // The main view leads with one comparable trend, while device-level details stay available below.
   let trendHtml="";
@@ -3462,7 +3465,7 @@ async function loadPriceHist(){
 }
 async function hourlyBlock(u,R){
   if(R.partial){
-    const {matched,minutes,expected,missing}=partialEnergyPairs({comparisonKey:"tibber"},R,u),daily=[Array(24).fill(null),Array(24).fill(null)],labels=Array.from({length:24},(_,i)=>pad(i));
+    const {matched,minutes,expected,missing}=partialEnergyPairs({comparisonKey:state.prop==="236"?"d236":"tibber"},R,u),daily=[Array(24).fill(null),Array(24).fill(null)],labels=Array.from({length:24},(_,i)=>pad(i));
     for(const {times,values} of matched)times.forEach((time,i)=>{
       const h=Number(energyLocalTime.format(Date.parse(time)).slice(11,13));
       daily[i][h]=(daily[i][h]||0)+values[i];
@@ -4266,7 +4269,7 @@ function chartBlock(title,T,R,u,opts={}){
     <div class="legend"><span><i style="background:var(--cur)"></i>Vald period</span>${R.ps?`<span><i style="background:var(--prev)"></i>Jämförelse</span>`:""}</div>${barChart(cb,pb,labels,un,R.ps?cb.map((_,i)=>i*b<comparisonDays(R)?labelDate(addDays(R.ps,i*b)):""):null)}<div class="note">${esc(comparisonLabel(R))}. ${[...cb,...(pb||[])].some(v=>Number.isFinite(v)&&v<0)?"Negativa värden visas under noll och bör kontrolleras mot mätunderlaget. ":""}${b>1?"Staplar visar summan per intervall, inte dygnsmedel. ":""}Saknade värden visas som luckor.</div></div>`};
 }
 function presetBar(R,compare=true){
- const presets=[["idag","Idag"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["halvar","Halvår"],["ar","År"],["valfri","Valfri period"]];
+ const presets=[["idag","Idag"],["igar","Igår"],["vecka","Vecka"],["manad","Månad"],["kvartal","Kvartal"],["ar","År"],["senaste7","Senaste 7 dagar"],["senaste30","Senaste 30 dagar"],["halvar","Halvår"],["valfri","Valfri period"]];
  const span=(a,b)=>a===b?a:a+" – "+b;
  let h='<div class="card period-toolbar"><div class="period-caption">Vald period <strong>'+esc(span(R.s,R.e))+'</strong></div><div class="bar" role="group" aria-label="Välj period">'+presets.map(([k,l])=>'<button class="chip" data-p="'+k+'" aria-pressed="'+(state.preset===k)+'">'+l+'</button>').join("")+'</div>';
  if(state.preset==="valfri")h+='<div class="bar"><label>Från <input type="date" id="from" value="'+esc(state.from||R.s)+'"></label><label>Till <input type="date" id="to" value="'+esc(state.to||R.e)+'"></label></div>';
