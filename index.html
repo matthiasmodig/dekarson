@@ -4416,6 +4416,7 @@ async function renderModal(){
   if(m.t==="billforecast"){const h=await billForecastModalHtml(state.prop);if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="elnu"){body.innerHTML=elNuHtml();return;}
   if(m.t==="now"){body.innerHTML=nowModalHtml();return;}
+  if(m.t==="hpoKpi"){const h=await hpoKpiModalHtml();if(state.modal!==m)return;body.innerHTML=h;body.querySelectorAll("[data-hpo-kpi-period]").forEach(b=>b.onclick=()=>{hpoKpiPeriod=b.dataset.hpoKpiPeriod;renderModal();});return;}
   if(m.t==="phase"){const h=await phaseModalHtml();if(state.modal===m)body.innerHTML=h;return;}
   if(m.t==="tpavg"){body.innerHTML=await tpAvgModalHtml();return;}
   if(m.t==="onoff"){body.innerHTML=await onoffModalHtml(m.k);return;}
@@ -5969,6 +5970,21 @@ function ksBind(el,refresh=()=>renderHeatPump()){
  };
 }
 
+let hpoKpiKey="",hpoKpiPeriod="week";
+function hpoKpiTile(key,label,value,unit,sub){return tile(label,value,unit,sub+" · Visa historik").replace('<div class="card tile ','<div role="button" tabindex="0" data-hpo-kpi="'+key+'" style="cursor:pointer" class="card tile ');}
+async function hpoKpiModalHtml(){
+ const now=Date.now(),today=hpoDay(now),range=hpoRange(hpoKpiPeriod,"",today),ph=hpoRead("73c10670-23b0-4a84-a56e-aa421b770f28"),prices=hpoRead("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},history=range.mode==="hour"?{}:await hpoPriceHistory(),rows=[];
+ const hours=ph.hours||{},getHour=k=>hpoRow(hours[k]||hours[k.replace(".000Z","Z")],hpoPriceAverage(prices,Date.parse(k),Date.parse(k)+3600000),60,k,true);
+ for(let d=range.s;d<=range.e;d=addDays(d,1)){
+ const t=energyDayStart(d),end=energyDayStart(addDays(d,1)),rr=[];for(let x=t;x+3600000<=Math.min(end,now);x+=3600000)rr.push(getHour(new Date(x).toISOString()));
+ if(range.mode==="hour"){for(const a of rr)rows.push({...hpoTotals([a]),key:a.key,label:energyLocalTime.format(Date.parse(a.key)).slice(-5)});continue;}
+ let p=hpoPriceAverage(prices,t,end);const old=history[d];if(p==null&&old&&[(end-t)/900000,(end-t)/3600000].includes(old.n))p=old.avg+tariffMarkup(t);
+ const daily=hpoRow(ph.days?.[d],p,(end-t)/60000,d,d<today),total=hpoTotals(d<today&&daily.minutes>=hpoTotals(rr).minutes?[daily]:rr);rows.push({...total,key:d,label:d.slice(5)});
+ }
+ const meta={e:["Värmepumpens elanvändning","kWh","#4388d4"],c:["Värmepumpens elkostnad","kr","#269b68"],ref:["Elpris i genomsnitt","kr/kWh","#747f90"],matchedAvg:["Värmepumpens betalda snittpris","kr/kWh","#269b68"]}[hpoKpiKey];if(!meta)return "";
+ const series=[hpoSeries(rows,hpoKpiKey,meta[0],meta[1],meta[2],{bar:["e","c"].includes(hpoKpiKey)})];if(hpoKpiKey==="matchedAvg")series.push(hpoSeries(rows,"ref","Elpris i genomsnitt","kr/kWh","#747f90"));
+ return modalHead(meta[0])+'<div class="card"><div class="seg" style="flex-wrap:wrap">'+[["today","Idag"],["yesterday","Igår"],["week","Vecka"],["month","Månad"],["year","År"]].map(([k,n])=>'<button data-hpo-kpi-period="'+k+'" aria-pressed="'+(k===hpoKpiPeriod)+'">'+n+'</button>').join("")+'</div>'+hpoChart(rows,series,{})+'<div class="note">Avslutade timmar eller dygn med tillgängliga mätvärden. Pågående dygn till senaste avslutade timme. Prisjämförelser använder matchad mättid.</div></div>';
+}
 async function hpOptimizationHtml(){
  const now=Date.now(),today=hpoDay(now),range=hpoRange(hpoPeriod,hpoDate,today),ph=hpoRead("73c10670-23b0-4a84-a56e-aa421b770f28"),prices=hpoRead("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},history=range.mode!=="hour"?await hpoPriceHistory():{};
  const hourMap=Object.fromEntries(Object.entries(ph.hours||{}).map(([k,r])=>[new Date(k).toISOString(),r]));
@@ -6001,7 +6017,7 @@ async function hpOptimizationHtml(){
  const basis=hpoTimeBasis(assessmentRows.filter(r=>r.matched),range.mode);
  const comparisonTime=(basis.size&&!basis.extra.length?basis.size+" · ":"")+hpoBasisHtml(basis);
  const priceDiff=hpoFinite(weighted)&&hpoFinite(priceAvg)?weighted-priceAvg:null;
- let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>'+ (range.mode==="hour"?"Datum":"Till och med")+' <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note"><b>Vald tid i diagrammen</b> '+esc(dates)+' · Värden per '+unitOfTime+'. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+tile("Värmepumpens elanvändning idag",fmt(todayTotal.e,2),"kWh","Midnatt till senaste avslutade timme")+tile("Värmepumpens elkostnad idag",fmt(todayTotal.c,2),"kr","Rörlig kostnad hittills")+tile("Elpris i genomsnitt idag",fmt(todayTotal.ref,3),"kr/kWh","Matchade timmar idag")+tile("Värmepumpens pris idag",fmt(todayTotal.matchedAvg,3),"kr/kWh","Energivägt · samma timmar")+'</div><div class="note"><b>Nyckeltal idag</b> '+fmt(todayTotal.minutes/60,1)+' h mättid. Diagrammen följer vald period.'+'</div></section>';
+ let h='<section class="grp"><h3>Välj tid</h3><div class="seg" style="flex-wrap:wrap">'+periods.map(([k,n])=>'<button data-hpo-period="'+k+'" aria-pressed="'+(hpoPeriod===k)+'">'+n+'</button>').join("")+'</div><div class="bar"><label>'+ (range.mode==="hour"?"Datum":"Till och med")+' <input type="date" id="hpoDate" max="'+today+'" value="'+esc(range.e)+'"></label><button class="btn sm" id="hpoReset">Återställ diagramval</button></div><p class="note"><b>Vald tid i diagrammen</b> '+esc(dates)+' · Värden per '+unitOfTime+'. Fasta avgifter visas i Elfaktura.</p><div class="rowN" style="--c:4">'+hpoKpiTile("e","Värmepumpens elanvändning idag",fmt(todayTotal.e,2),"kWh","Midnatt till senaste avslutade timme")+hpoKpiTile("c","Värmepumpens elkostnad idag",fmt(todayTotal.c,2),"kr","Rörlig kostnad hittills")+hpoKpiTile("ref","Elpris i genomsnitt idag",fmt(todayTotal.ref,3),"kr/kWh","Matchade timmar idag")+hpoKpiTile("matchedAvg","Värmepumpens pris idag",fmt(todayTotal.matchedAvg,3),"kr/kWh","Energivägt · samma timmar")+'</div><div class="note"><b>Nyckeltal idag</b> '+fmt(todayTotal.minutes/60,1)+' h mättid. Diagrammen följer vald period.'+'</div></section>';
  const economics=[heat,water,price,avg,vpavg,...(range.mode==="hour"?[]:[intervalVp])];
  const graphHelp='<p class="note">Staplarna visar elanvändning och linjerna visar elpris. Summeringen nedanför gäller hela vald period, inte en enskild timme.</p><div class="note"><b>Genomsnittslinjerna gäller</b> '+comparisonTime+'</div><p class="note">En '+(range.mode==="hour"?"timme":"dag")+' räknas med när elpriset går att koppla till mätvärden för minst 95 % av tiden.</p>'+(range.mode==="hour"?'<p class="note"><span class="hpo-key shower" aria-hidden="true"></span> Vanlig duschtid kl. 20–23. Kommande timmar visar elpriset när det finns.</p>':"");
  const graphNote="Elens fördelning mellan uppvärmning och varmvatten är beräknad."+(reported.unknown>=.005?" I värmepumpens totala el ingår "+hpoValue(reported.unknown,"kWh")+" el utan uppdelning.":"");
@@ -6039,6 +6055,7 @@ async function hpOptimizationHtml(){
 }
 function hpoBind(el){
  const refresh=()=>renderDriftOptimization();
+ el.querySelectorAll("[data-hpo-kpi]").forEach(b=>{b.onclick=()=>{hpoKpiKey=b.dataset.hpoKpi;hpoKpiPeriod="week";openModal("hpoKpi",hpoKpiKey);};b.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();b.click();}};});
  const save=el.querySelector("#hpoComfortSave"),resetComfort=el.querySelector("#hpoComfortReset");
  const more=el.querySelector("[data-hpo-price-more]");
  if(more)more.ontoggle=()=>{try{localStorage.setItem(HPO_PRICE_MORE_KEY,more.open?"1":"0");}catch{}};
