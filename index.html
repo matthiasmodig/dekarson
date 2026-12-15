@@ -4303,6 +4303,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   h+='<div class="note">'+COST_COMPARISON_NOTE+'</div>';
   const c=detailComparison(T,R);
   h+=energyModalSummary(k,T,R,c);
+  if(["tvtork","tvm","tkt","tsk","kok","spot","avl"].includes(k))h+='<div class="note">Separat kvartshistorik saknas i det gemensamma arkivet. Avslutade dygn visas från enhetens historik; jämförelse av pågående dygn och kvartsvägt prisutfall visas inte utan verifierade mätvärden.</div>';
   const children={tibber:[["uppv","Uppvärmning"],["hush","Hushållsström"],["elbil","ELBIL"],["ovr","Övrigt"]],uppv:[["vp","Värmepump"],["vent","Ventilation"],["golv","Golvvärme uterum"]],hush:[["tvtork","Tvätt och tork"],["kok","Köksfläkt"],["spot","Spot köksbänk"],["avl","Avlopp"]],ovr:[["entre","Entréplatta"],["trl","Traktor laddning"],["trm","Traktor motorvärmare"]],traktor:[["trl","Traktor laddning"],["trm","Traktor motorvärmare"]],tvtork:[["tvm","Tvättmaskin"],["tkt","Torktumlare"],["tsk","Torkskåp"]],elbil:[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]]};
   if(children[k]){
     const subS={...S,tvtork:combinedLaundrySeries(S)};
