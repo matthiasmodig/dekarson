@@ -3210,7 +3210,9 @@ async function renderEnergi(){
   h+=periodPriceCards(periodPricePerformance(R,state.prop),priceExpectedMinutes(R));
 
   const curA=comparisonCurrentArray(T,u,R),prvA=comparisonArray(T,u,R);
-  const b=R.len<=45?1:(R.len<=200?7:30);
+  const resolution=state.energyOverviewResolution||"auto";
+  const b=({day:1,week:7,month:30,quarter:91,year:365})[resolution]||(R.len<=45?1:R.len<=200?7:30);
+  if(R.len>1)h+='<div class="bar"><label>Diagramintervall <select id="energy-overview-resolution">'+[["auto","Automatiskt"],["day","1 dygn"],["week","7 dygn"],["month","30 dygn"],["quarter","91 dygn"],["year","365 dygn"]].map(([k,l])=>'<option value="'+k+'" '+(resolution===k?'selected':'')+'>'+l+'</option>').join("")+'</select></label><span class="note">Intervallen räknas från vald periods start.</span></div>';
   const cb=bucketize(curA,b),pb=prvA?bucketize(prvA,b):null,labels=cb.map((_,i)=>comparisonAxisDate(R,i*b));
   const hasDayTrend=R.len===1;
 
@@ -3277,7 +3279,7 @@ async function renderEnergi(){
   if(adv)adv.ontoggle=async()=>{state.energyAdvancedOpen=adv.open;if(!adv.open)return;const body=$("#energy-advanced-body");if(state.energyAdvancedKey===advKey&&state.energyAdvancedHtml){body.innerHTML=state.energyAdvancedHtml;return;}body.innerHTML='<div class="note">Läser in fördjupningen…</div>';try{let html;if(is235){html=await kortSections(R,S);html+=`<section class="grp"><h3>Effekt och fasbalans</h3>${await medelEffektHtml()}${(()=>{const f=faseHtml();return f?detBox("fas", "Fasbalans",f,true,husPhases().map(([n,a])=>n+" "+fmt(a,1)+" A").join(" · ")):"";})()}</section>`;const ms=monthsInRange(R);if(ms.length)html+=fullMonthReportsHtml(T,ms,state.prop);}else{html=heatPump236Html()+await dagbokHtml(false)+`<section class="grp"><h3>Energikort</h3><div class="grid kgrid">${kCard("d236","Dekarsön 236",S,R,state.unit)}</div></section>`;try{html+=await hist236Html();}catch(e){html+=`<div class="note">Timhistorik kunde inte läsas: ${esc(e.message)}</div>`;}const ms=monthsInRange(R);if(ms.length)html+=fullMonthReportsHtml(T,ms,state.prop);}if(!adv.isConnected||!adv.open)return;state.energyAdvancedKey=advKey;state.energyAdvancedHtml=html;body.innerHTML=html;}catch(e){body.innerHTML=`<div class="note">Fördjupningen kunde inte läsas in: ${esc(e.message)}</div>`;}};
   const daily=$("#energy-daily");if(daily)daily.ontoggle=async()=>{state.energyDailyOpen=daily.open;if(!daily.open)return;const slot=$("#daily-dagbok-placeholder");if(!slot||slot.dataset.loaded)return;slot.innerHTML='<div class="note">Läser in driftdagboken…</div>';try{slot.innerHTML=await dagbokHtml("card");slot.dataset.loaded="1";}catch(e){slot.innerHTML=`<div class="note">Driftdagboken kunde inte läsas: ${esc(e.message)}</div>`;}};
   const hourly=$("#energy-hourly"),hourlyKey=`${state.prop}|${R.s}|${R.e}|${R.ps}|${R.pe}`;
-  if(hourly)hourly.ontoggle=async()=>{state.energyHourlyOpen=hourly.open;if(!hourly.open)return;const body=$("#energy-hourly-body");if(state.energyHourlyKey===hourlyKey&&state.energyHourlyHtml){body.innerHTML=state.energyHourlyHtml;return;}body.innerHTML='<div class="note">Läser in timvärden…</div>';try{const html=await hourlyBlock("kr",R)+await hourlyBlock("kwh",R);if(!hourly.isConnected||!hourly.open)return;state.energyHourlyKey=hourlyKey;state.energyHourlyHtml=html;body.innerHTML=html;}catch(e){body.innerHTML=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}};
+  if(hourly)hourly.ontoggle=async()=>{state.energyHourlyOpen=hourly.open;if(!hourly.open)return;const body=$("#energy-hourly-body");if(state.energyHourlyKey===hourlyKey&&state.energyHourlyHtml){body.innerHTML=state.energyHourlyHtml;return;}body.innerHTML='<div class="note">Läser in timvärden…</div>';try{const html='<div class="energy-chart-pair">'+await hourlyBlock("kwh",R)+await hourlyBlock("kr",R)+'</div>';if(!hourly.isConnected||!hourly.open)return;state.energyHourlyKey=hourlyKey;state.energyHourlyHtml=html;body.innerHTML=html;}catch(e){body.innerHTML=`<div class="note">Timdata kunde inte läsas: ${esc(e.message)}</div>`;}};
   if(adv?.open)adv.ontoggle();if(hourly?.open)hourly.ontoggle();if(daily?.open)daily.ontoggle();
 }
 
@@ -6823,6 +6825,7 @@ document.addEventListener("change",async e=>{
     if(t.id==="styrzone"){state.styrZone=t.value;draw();return;}
     if(t.id==="climzone"){state.climZone=t.value;draw();return;}
     if(t.id==="mcmp"){state.cmp=t.value;draw();return;}
+    if(t.id==="energy-overview-resolution"){state.energyOverviewResolution=t.value;draw();return;}
     if(t.id==="cmp"){state.cmp=t.value;draw();return;}
     if(t.id==="h236d"){state.h236d=t.value;state.h236m=t.value.slice(0,7);draw();return;}
     if(t.id==="h236m"){state.h236m=t.value;draw();return;}
