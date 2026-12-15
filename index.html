@@ -2917,6 +2917,22 @@ function energyQuarterValue(key,r){
  return Number.isFinite(e)&&e>=0?e:null;
 }
 function periodPricePerformance(R,prop,now=Date.now(),key=prop==="235"?"tibber":"d236"){
+ if(key==="vp"){
+  const hours=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").hours||{},prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},rows=[];
+  for(const [t,h] of Object.entries(hours)){
+   const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+3600000>now||!(h.minutes>=57)||!Number.isFinite(h.e)||h.e<0||!Number.isFinite(h.priced)||Math.abs(h.priced-h.e)>1e-5||!Number.isFinite(h.c))continue;
+   const d=energyLocalTime.format(ts).slice(0,10);if(d<R.s||d>R.e)continue;
+   const rates=Array.from({length:4},(_,i)=>prices[new Date(ts+i*900000).toISOString()]?.rate235);
+   if(!rates.every(Number.isFinite))continue;
+   const rate=rates.reduce((a,b)=>a+b,0)/4;
+   rows.push({e:h.e,m:h.minutes,rate,cost:h.c});
+  }
+  const v=observedPricePerformance(rows);
+  if(!v)return v;
+  const e=rows.reduce((n,x)=>n+x.e,0),cost=rows.reduce((n,x)=>n+x.cost,0);
+  return e>0?{...v,paid:cost/e,saved:e*v.average-cost}:null;
+ }
+
  const prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
  const quarters=comparisonQuarters(prop),rows=[];
  for(const [t,r] of Object.entries(quarters)){
