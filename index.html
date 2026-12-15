@@ -4082,6 +4082,7 @@ function detailLiveRows(k){
   if(k==="tibber"||k==="d236"){const {on}=consumersNow(true);for(const x of on)dev(x.d.id);if(k==="tibber"&&rows.some(x=>x.id===D.trLoad)){for(let i=rows.length-1;i>=0;i--)if(rows[i].id===D.trLoad||rows[i].id===D.trHeat)rows.splice(i,1);tractor("both");}}
   else if(k==="uppv"){phases();dev(D.ventilation,"Ventilation");dev(D.floor,"Golvvärme uterum");}
   else if(k==="hush"){for(const key of ["tvm","tkt","tsk","kok","spot","avl"])dev(ids[key]);}
+  else if(k==="tvtork"){dev(D.tvm,"Tvättmaskin");dev(D.tkt,"Torktumlare");}
   else if(k==="ovr"){dev(D.entre,"Entréplatta");tractor("both");}
   else if(k==="vp")phases();
   else if(k==="elbil"){ev("tesla");ev("zoe");}
@@ -4182,6 +4183,14 @@ function heatingEnergyModal(T,R,S,climate){
   h+='</details>';
   return h;
 }
+function combinedLaundrySeries(S){
+ const result={kwh:{},kr:{},comparisonKey:"tvtork",est:!!(S.tvm?.est||S.tkt?.est)};
+ for(const metric of ["kwh","kr"]){
+ const a=S.tvm?.[metric]||{},b=S.tkt?.[metric]||{};
+ for(const d of Object.keys(a))if(Number.isFinite(a[d])&&Number.isFinite(b[d]))result[metric][d]=a[d]+b[d];
+ }
+ return result;
+}
 function energyModalSummary(k,T,R,c){
  const pair=(label,a,b,unit,pct)=>{const comparable=R.ps&&comparableTotals(a,b,R),max=Math.max(a.v||0,comparable?b.v||0:0,0);
  const bar=(name,v,color)=>'<div class="note">'+name+' · '+fmt(v,2)+' '+unit+'</div><div style="height:12px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;background:'+color+';width:'+(max>0&&Number.isFinite(v)?Math.max(0,Math.min(100,100*v/max)):0)+'%"></div></div>';
@@ -4216,6 +4225,8 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   h+='</div></section><section class="grp"><h3>4 · Högsta och lägsta dygn</h3><div class="grid">'+detailExtremes(T,R)+'</div><div class="note">Registrerade avslutade kalenderdygn inom vald period. Dagens ofullständiga värde är undantaget.</div></section>';
   if(T.calc)h+='<div class="note">Beräknad fördelning: när traktorns motorvärmare är på räknas upp till 15 W som laddning och resten som motorvärmare. Annars räknas allt som laddning.</div>';
   if(T.est)h+='<div class="note">Kostnader kan vara uppskattade från timpris eller dygnssnitt. Saknade priser visas inte som noll.</div>';
+  if(k==="hush")h+='<section class="grp"><h3>Tvätt och tork</h3><button class="btn" data-card="tvtork">Visa gemensam förbrukning</button></section>';
+  if(k==="tvtork")h+='<section class="grp"><h3>Separata förbrukare</h3><div class="grid">'+[["tvm","Tvättmaskin"],["tkt","Torktumlare"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+'</div><div class="note">Summan använder endast de två individuella mätarna. Den virtuella summaenheten räknas inte igen.</div></section>';
   if(k==="elbil")h+='<section class="grp"><h3>Elbilar separat</h3><div class="grid">'+[["tesla","Tesla Model Y"],["zoe","Renault ZOE"]].map(([key,n])=>kCard(key,n,S,R,state.unit)).join("")+teslaOldTile()+'</div></section>';
   const mk=monthKeys(12);
   if(k==="tibber"||k==="d236")h+=fullMonthReportsHtml(T,mk,k==="tibber"?"235":"236");
@@ -4262,7 +4273,7 @@ async function renderModal(){
   if(m.t==="card"&&m.k==="tesla_old"){body.innerHTML=modalHead("Tesla_OLD – Tessiehistorik")+`<div class="grid">${tile("2026 till 4 december","782,67","kWh","822,70 kr")}${tile("December till 4 december","25,70","kWh","37,78 kr")}${tile("Januari–november 2026","756,97","kWh","784,92 kr · differens från sparade värden")}</div><div class="note">Historiska Tessie-värden, avlästa 4 december 2026. Exakta månadsavslut och dygnsvärden saknas ännu. Följande återfunna loggpunkter är ackumulerade årsavläsningar, inte månadsförbrukning. Ingår aldrig i husets energisummering. Ny fysisk mätning från 5 december.</div><div class="card">${tableHtml({head:["Loggtid svensk tid","Ack. kWh","Ack. kr"],body:[["31 okt 19:00","292,87","276,92"],["30 nov 19:00","751,79","778,88"],["4 dec 07:00","782,67","822,70"]]})}</div>`;return;}
   if(m.t==="card"||m.t==="daily"){
     const c0=await kortCtx(addDays(todayStr(),-400));
-    const k=m.t==="daily"?mainKey():m.k,name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
+    const k=m.t==="daily"?mainKey():m.k;if(k==="tvtork")c0.S.tvtork=combinedLaundrySeries(c0.S);const name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tvtork:"Tvätt och tork",tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
     const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber):null;if(state.modal!==m)return;
     body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate);
