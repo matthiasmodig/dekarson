@@ -4191,6 +4191,27 @@ function combinedLaundrySeries(S){
  }
  return result;
 }
+function energyActivitySummary(k,R,now=Date.now()){
+ const prop=["d236","vp236"].includes(k)?"236":"235",q=comparisonQuarters(prop),prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
+ let minutes=0,active=0,energy=0,cost=0,pricedActive=0;
+ for(const [t,r] of Object.entries(q)){
+ const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+900000>now||!(r.minutes>=14.25))continue;
+ const d=energyLocalTime.format(ts).slice(0,10);if(d<R.s||d>R.e)continue;
+ const e=energyQuarterValue(k,r);if(e===null)continue;minutes+=r.minutes;
+ if(e<=0)continue;active+=r.minutes;energy+=e;
+ const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate)){cost+=e*rate;pricedActive+=r.minutes;}
+ }
+ return {minutes,active,energy,cost,pricedActive};
+}
+function energyActivityHtml(k,R){
+ if(!["entre","golv","vent","traktor","trl","trm","tesla","zoe","elbil"].includes(k))return "";
+ const a=energyActivitySummary(k,R);
+ return '<section class="grp"><h3>Förbrukningsaktivitet</h3><div class="grid">'+
+ tile("Tid med registrerad energi",fmt(a.minutes?a.active/60:null,2),"h","Kvart med positiv energi")+
+ tile("Medelenergi per aktiv timme",fmt(a.active?a.energy/(a.active/60):null,2),"kWh/h","Inte momentan effekt")+
+ tile("Kostnad per aktiv timme",fmt(a.active&&a.pricedActive===a.active?a.cost/(a.active/60):null,2),"kr/h","Full prisdata krävs")+
+ '</div><div class="note">'+fmt(a.minutes/60,1)+' timmar med giltig kvartsmätning. Aktiv tid är en intervallbaserad uppskattning, inte verifierad på/av-drifttid.</div></section>';
+}
 function energyModalSummary(k,T,R,c){
  const pair=(label,a,b,unit,pct)=>{const comparable=R.ps&&comparableTotals(a,b,R),max=Math.max(a.v||0,comparable?b.v||0:0,0);
  const bar=(name,v,color)=>'<div class="note">'+name+' · '+fmt(v,2)+' '+unit+'</div><div style="height:12px;background:var(--line);border-radius:4px;overflow:hidden"><div style="height:100%;background:'+color+';width:'+(max>0&&Number.isFinite(v)?Math.max(0,Math.min(100,100*v/max)):0)+'%"></div></div>';
@@ -4207,6 +4228,7 @@ function unifiedEnergyModal(k,T,R,name,S,climate=null){
   h+='<div class="note">'+COST_COMPARISON_NOTE+'</div>';
   const c=detailComparison(T,R);
   h+=energyModalSummary(k,T,R,c);
+  h+=energyActivityHtml(k,R);
   const total=detailLiveTotal(k),rows=detailLiveRows(k),nowLabel=k==="tibber"||k==="d236"?"Fastighetens huvudmätare":k==="hush"?"Beräknad restpost":k==="trl"||k==="trm"?"Beräknad fördelning":"Aktuell effekt";
   h+='<section class="grp"><h3>1 · Last just nu</h3><div class="grid">'+tile("Total effekt",fmt(total,0),"W",nowLabel)+'</div>';
   if(rows.length)h+='<div class="card compact-details" style="overflow:auto">'+tableHtml({head:["Enhet","Effekt","Källa"],body:rows.map(x=>[esc(x.name),Number.isFinite(x.w)?fmt(x.w,0)+" W":"–",x.source])})+'</div>';
