@@ -6248,17 +6248,87 @@ function climateControlHtml(){
  return h+'<details class="hpo-more card grp"><summary>Styrlogg och säkerhetskontroller</summary>'+climateActuatorHtml()+climateTrialHtml()+climateSafetyHtml()+climateModbusHtml()+'</details>';
 }
 
+
+/* Eldningsanalys: endast läsning av Homey Insights. Ingen påverkan på styrningen. */
+let fireAnalysisDay="today";
+function fireAnalysisPulses(rows){
+ const pulses=[];let active=null;
+ for(const r of rows){
+  const hasMat=Number.isFinite(r.mat30),hasKitchen=Number.isFinite(r.kok30);
+  const primary=hasMat?r.mat30:hasKitchen?r.kok30:null;
+  const corroborated=hasMat&&hasKitchen&&r.kok30>=.3||Number.isFinite(r.hall30)&&r.hall30>=.2;
+  const trigger=primary!==null&&primary>=.6;
+  if(!active&&trigger){active={from:r.t,peak:primary,peakAt:r.t,source:hasMat?"Matplats":"Kök",supported:!!corroborated,to:null};pulses.push(active);}
+  if(active){
+   if(primary===null){active.gap=true;active=null;continue;}
+   if(primary>active.peak){active.peak=primary;active.peakAt=r.t;}
+   active.supported=active.supported||!!corroborated;
+   if(primary<.2){active.to=r.t;active=null;}
+  }
+ }
+ return pulses;
+}
+async function fireAnalysisHtml(){
+ const now=Date.now(),day=fireAnalysisDay==="yesterday"?addDays(todayStr(),-1):todayStr(),from=energyDayStart(day),to=Math.min(now,energyDayStart(addDays(day,1))),q=300000;
+ const devices=Object.values(state.devices||{}),byName=(re,fallback)=>devices.find(d=>re.test(d.name||""))?.id||fallback;
+ const nibe=byName(/NIBE S1255/i,"b7797225-e55b-4bf0-9618-0d75cb2a7af3");
+ const defs=[
+ ["mat","Matplats",byName(/^Temperatursensor Matplats$/i,"eeeb9f7e-c204-4244-9c90-9d2062ef53ec"),"measure_temperature","#ad658c"],
+ ["kok","Kök",byName(/^Temperatursensor Kök$/i,"97c95291-0a6a-45eb-a7d5-39695c4fa655"),"measure_temperature","#e69a40"],
+ ["hall","Hall",byName(/^Temperatursensor Hall$/i,"c6bdcbd0-2ddc-4fcf-a0e8-3b0b2a9f1c5e"),"measure_temperature","#718096"],
+ ["all","Allrum",byName(/^Temperatursensor Allrum$/i,"2fd0cc0a-4ecd-4d78-a663-1cacbf13e252"),"measure_temperature","#269b68"],
+ ["sov","Sovrum",byName(/^Temperatursensor Sovrum$/i,"be8835dd-f35e-4fd9-b2bf-86a36f01455c"),"measure_temperature","#1a9caa"],
+ ["ute","Utetemperatur",nibe,"measure_temperature","#4388d4"],
+ ["fram","Framledning BT2",nibe,"measure_temperature.supply4","#dc5757"]];
+ const maps={};
+ if(!isDemo())for(let i=0;i<defs.length;i+=3)await Promise.all(defs.slice(i,i+3).map(async ([k,n,id,cap])=>{
+  const raw=await hpoCached("fire:"+day+":"+id+":"+cap,()=>logEntries(id,cap,fireAnalysisDay))||[];
+  const buckets=new Map();
+  for(const x of raw){const t=Date.parse(x.t);if(!Number.isFinite(t)||!Number.isFinite(x.v)||t<from||t+q>to)continue;const bin=Math.floor(t/q)*q;if(!buckets.has(bin))buckets.set(bin,[]);buckets.get(bin).push(x.v);}
+  maps[k]=new Map([...buckets].map(([t,v])=>[t,v.reduce((a,b)=>a+b,0)/v.length]));
+ }));
+ const rows=[];
+ for(let t=from;t+q<=to;t+=q){
+  const r={t,key:new Date(t).toISOString(),label:hpoClock.format(t)};
+  for(const [k] of defs){const a=maps[k]?.get(t),b=maps[k]?.get(t-6*q);r[k]=Number.isFinite(a)?a:null;r[k+"30"]=Number.isFinite(a)&&Number.isFinite(b)&&Array.from({length:7},(_,i)=>maps[k]?.has(t-i*q)).every(Boolean)?a-b:null;}
+  rows.push(r);
+ }
+ const pulses=fireAnalysisPulses(rows),last=rows.at(-1),first=pulses[0],primary=rows.filter(r=>Number.isFinite(r.mat)),coverage=rows.length?primary.length/rows.length*100:0;
+ const max=primary.length?Math.max(...primary.map(r=>r.mat)):null;
+ const clock=t=>Number.isFinite(t)?hpoClock.format(t):"–";
+ const sign=v=>Number.isFinite(v)?(v>0?"+":"")+fmt(v,2):"–";
+ const series=defs.map(([k,n,id,cap,color])=>hpoSeries(rows,k,n,"°C",color));
+ const trends=defs.slice(0,5).map(([k,n,id,cap,color])=>hpoSeries(rows,k+"30",n,"°C/30 min",color));
+ const threshold=hpoSeries(rows,"threshold","Testgräns","°C/30 min","#dc5757",{dash:"5 4",vals:rows.map(()=>.6)});
+ const history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID),now).filter(r=>r.to>from&&r.from<to).map(r=>({...r,from:Math.max(from,r.from),to:Math.min(to,r.to)}));
+ const duration=new Map();for(const r of history)duration.set(r.step,(duration.get(r.step)||0)+Math.max(0,r.to-r.from));
+ const total=[...duration.values()].reduce((a,b)=>a+b,0),elapsed=Math.max(0,to-from),hours=ms=>fmt(ms/3600000,2)+" h";
+ const steps=Array.from({length:8},(_,i)=>i-5);
+ for(const k of duration.keys())if(!steps.includes(k))steps.push(k);
+ const stepRows=rows.map(r=>({...r,step:climateStepAt(history,r.t)}));
+ const stepSeries=hpoSeries(stepRows,"step","Verifierad förskjutning från grundvärdet","steg","#9064c6",{intervals:history});
+ const note='<p class="note">Testgränser: matplats (reserv kök) +0,6 °C/30 min; stöd från kök +0,3 eller hall +0,2 °C/30 min. Ny puls avslutas när ökningen understiger +0,2 °C/30 min. Detta är värmeökningar, inte bekräftade upptändnings- eller släcktider. Stabil hög temperatur kan vara eldning eller eftervärme. Luckor bryter en puls. Ingen reglering påverkas.</p>';
+ let h='<section class="grp"><h3>Eldningsanalys · Dekarsön 235</h3><div class="seg"><button data-fire-day="today" aria-pressed="'+(fireAnalysisDay==="today")+'">Idag</button><button data-fire-day="yesterday" aria-pressed="'+(fireAnalysisDay==="yesterday")+'">Igår</button></div><p class="note">'+esc(day)+' · Homey Insights · 5-minutersintervall, avslutade intervall · svensk tid. Simulerad detektion utan klockslagsspärr.</p><div class="rowN" style="--c:4">'+tile("Första identifierade puls",first?clock(first.from):"–","","Inte exakt upptändning")+tile("Identifierade pulser",pulses.length,"st","Stödjande rum redovisas nedan")+tile("Högsta matplatstemperatur",fmt(max,1),"°C","Valt dygn")+tile("Matplatsens datatäckning",rows.length?fmt(coverage,0):"–","%","Av avslutade intervall")+'</div>'+note+'</section>';
+ h+='<section class="grp"><h3>Temperatur i rummen</h3><div class="card">'+ksLegend(series.slice(0,5))+hpoChart(rows,series.slice(0,5),{leftTemp:true})+'</div></section>';
+ h+='<section class="grp"><h3>Temperaturökning senaste 30 minuter</h3><div class="card">'+ksLegend([...trends,threshold])+hpoChart(rows,[...trends,threshold])+'<p class="note">Rullande differens med sju sammanhängande femminutersvärden. Ingen interpolering över luckor.</p></div></section>';
+ h+='<section class="grp"><h3>Identifierade värmepulser</h3><div class="card hp-table-scroll"><table><thead><tr><th>Tröskel passerad</th><th>Avtagande trend</th><th>Max °C/30 min</th><th>Max kl.</th><th>Primär givare</th><th>Stöd</th></tr></thead><tbody>'+(pulses.map(p=>'<tr><td>'+clock(p.from)+'</td><td>'+(p.gap?"Datalucka":p.to?clock(p.to):"Pågår/okänd")+'</td><td>'+sign(p.peak)+'</td><td>'+clock(p.peakAt)+'</td><td>'+esc(p.source)+'</td><td>'+(p.supported?"Andra rum":"Ej bekräftad")+'</td></tr>').join("")||'<tr><td colspan="6">Inga pulser i tillgängliga mätvärden.</td></tr>')+'</tbody></table></div></section>';
+ h+='<section class="grp"><h3>Utetemperatur och framledning</h3><div class="card">'+ksLegend(series.slice(5))+hpoChart(rows,series.slice(5),{leftTemp:true})+'<p class="note">BT2 kan påverkas av varmvattenproduktion. Värdet visar inte i sig hur mycket husvärme som producerats.</p></div></section>';
+ h+='<section class="grp"><h3>Verifierade klimatsteg under dygnet</h3><div class="card">'+ksLegend([stepSeries])+hpoChart(stepRows,[stepSeries])+'<div class="hp-table-scroll"><table><thead><tr><th>Steg</th><th>Tid</th><th>Andel av förfluten tid</th></tr></thead><tbody>'+steps.map(s=>'<tr><td>'+climateStep(s)+'</td><td>'+hours(duration.get(s)||0)+'</td><td>'+fmt(elapsed?(duration.get(s)||0)/elapsed*100:0,1)+' %</td></tr>').join("")+'<tr><td>Ej verifierat</td><td>'+hours(Math.max(0,elapsed-total))+'</td><td>'+fmt(elapsed?Math.max(0,elapsed-total)/elapsed*100:0,1)+' %</td></tr></tbody></table></div><p class="note">Tid beräknas från verifierade kommandointervall. Ej verifierad tid är inte steg 0. Grundkurvans nummer ändras inte av denna analys.</p></div></section>';
+ return h;
+}
+function fireAnalysisBind(el){el.querySelectorAll("[data-fire-day]").forEach(b=>b.onclick=()=>{fireAnalysisDay=b.dataset.fireDay;renderDriftOptimization();});}
+
 let ksDriftMode="analysis";
 async function renderDriftOptimization(){
  const el=$("#p-driftoptimering"),run=++hpoRun,mode=ksDriftMode;
- const heading='<section class="grp"><h2>Värme och elpris</h2><div class="seg" style="flex-wrap:wrap"><button data-ks-mode="analysis" aria-pressed="'+(mode==="analysis")+'">El och kostnad</button><button data-ks-mode="simulation" aria-pressed="'+(mode==="simulation")+'">Prova med historiska värden</button><button data-ks-mode="control" aria-pressed="'+(mode==="control")+'">Aktuell temperaturstyrning</button></div><p class="note">Välj eller håll över en tidpunkt för värden. Varje diagram anger enheten vid axeln; skalor med olika enheter hålls isär. Temperaturdiagram kan ha en vänd utetemperaturskala, vilket markeras med en nedåtpil.</p></section>';
+ const heading='<section class="grp"><h2>Värme och elpris</h2><div class="seg" style="flex-wrap:wrap"><button data-ks-mode="analysis" aria-pressed="'+(mode==="analysis")+'">El och kostnad</button><button data-ks-mode="simulation" aria-pressed="'+(mode==="simulation")+'">Prova med historiska värden</button><button data-ks-mode="control" aria-pressed="'+(mode==="control")+'">Aktuell temperaturstyrning</button><button data-ks-mode="fire" aria-pressed="'+(mode==="fire")+'">Eldningsanalys</button></div><p class="note">Välj eller håll över en tidpunkt för värden. Varje diagram anger enheten vid axeln; skalor med olika enheter hålls isär. Temperaturdiagram kan ha en vänd utetemperaturskala, vilket markeras med en nedåtpil.</p></section>';
  const bind=()=>el.querySelectorAll("[data-ks-mode]").forEach(b=>b.onclick=()=>{ksDriftMode=b.dataset.ksMode;renderDriftOptimization();});
  if(!el.querySelector("[data-hpo-period]")||mode==="simulation"){el.innerHTML=heading+'<div class="note">Hämtar mätvärden…</div>';bind();}
  await loadVars();
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- const analysis=await (mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
+ const analysis=await (mode==="fire"?fireAnalysisHtml():mode==="control"?Promise.resolve(climateControlHtml()):mode==="simulation"?ksHtml():hpOptimizationHtml()).catch(e=>'<div class="warn">Värdena kunde inte hämtas. '+esc(e.message)+'</div>');
  if(run!==hpoRun||state.tab!=="driftoptimering")return;
- el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else hpoBind(el);
+ el.innerHTML=heading+(state.periodError?'<p role="status">Äldre perioder kunde inte läsas. Visar tillgängliga värden från Homey.</p>':'')+analysis;bind();if(mode==="simulation")ksBind(el,renderDriftOptimization);else if(mode==="control")climateBind(el);else if(mode==="fire")fireAnalysisBind(el);else hpoBind(el);
 }
 
 function hpMatchedPeriod(rows){
