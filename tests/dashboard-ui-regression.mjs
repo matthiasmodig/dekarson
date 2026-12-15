@@ -85,3 +85,22 @@ assert.deepEqual(historyRows(combined,"climate","temperature").map(r=>r[2]),[19,
 assert.equal(historyRows(combined,"climate","decision")[1][2],null);
 assert(html.includes("data-climate-log")&&html.includes("data-climate-day"));
 console.log("Archive replay, empty queue, heat pump and climate passed");
+
+ // G5: execute actual dashboard comparison and price functions, not replicas.
+ const section=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i);return html.slice(i,j);};
+ const compare=new Function("const addDays=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),diffDays=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;"+section("function shiftComparisonMonth(","const comparisonKind=")+";return comparisonPeriod")();
+ for(const [s,e,kind,ps,pe] of [
+ ["2026-12-15","2026-12-15","day","2026-12-14","2026-12-14"],
+ ["2026-12-14","2026-12-14","day","2026-12-13","2026-12-13"],
+ ["2026-12-14","2026-12-15","week","2026-12-07","2026-12-07"],
+ ["2026-12-01","2026-12-15","month","2026-11-01","2026-11-14"],
+ ["2026-10-01","2026-12-15","quarter","2026-07-01","2026-09-13"],
+ ["2026-01-01","2026-12-15","year","2025-01-01","2025-12-14"],
+ ["2026-12-09","2026-12-15","custom","2026-12-02","2026-12-07"]
+ ]){const r=compare(s,e,kind,"prev","2026-12-15");assert.equal(r.ps,ps);assert.equal(r.pe,pe);}
+ const price=new Function(section("function observedPricePerformance(","function periodPricePerformance(")+";return observedPricePerformance")();
+ const p=price([{e:2,m:15,rate:1},{e:1,m:15,rate:3}]);
+ assert.equal(p.average,2);assert.ok(Math.abs(p.paid-5/3)<1e-10);assert.equal(p.saved,1);
+ assert.equal(price([{e:1,m:15,rate:null}]),null);
+ assert.equal(price([{e:1,m:15,rate:-2},{e:1,m:15,rate:2}]).index,null);
+ console.log("G5 comparison and price regression passed");
