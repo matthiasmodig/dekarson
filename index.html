@@ -898,6 +898,11 @@ async function loadSeriesUncached(minDate){
   await buildEvSeries(S,minDate,safe);
   try{applyCanonicalDayCategories(S,await loadDagbok());}catch(e){}
   validateCategoryDays(S);
+  // Preserve provenance independently of derived category rebuilding.
+  const daySources=state.dagbok?.v||{};
+  for(const [d,row] of Object.entries(daySources))for(const [dk,sk] of [...DAGBOK_MAP,["elbil","elbil"],["tesla","tesla"],["zoe","zoe"]]){
+   const v=row?.[dk],series=S[sk];if(series&&(v?.estimated||v?.costQuality))(series.historyQuality??={})[d]={estimated:v.estimated===true,source:v.source,costQuality:v.costQuality};
+  }
   return S;
 }
 function validateCategoryDays(S){
@@ -1075,7 +1080,12 @@ function readComparisonHistory(id){
  comparisonHistory.set(id,{raw,value});
  return value;
 }
-function comparisonQuarters(prop){const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{};return {...(state.v2Quarters?.[prop]||{}),...live};}
+function comparisonQuarters(prop){
+ const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{},archive=state.v2Quarters?.[prop]||{},q={...archive};
+ for(const [k,v] of Object.entries(live))if(v?.minutes>=14.25||!(archive[k]?.minutes>=14.25))q[k]={...archive[k],...v,estimated:v?.estimated===true};
+ return q;
+}
+function comparisonRate(prices,t,prop){const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate))return rate;const stored=state.v2Quarters?.[prop]?.[t]?.rate;return Number.isFinite(stored)?stored:null;}
 async function loadV2Quarters(){
  if(isDemo()||!isCloud()||!cfg.session)return;
  const prop=state.prop==="236"?"236":"235";
@@ -1107,7 +1117,7 @@ function partialEnergyPairs(T,R,metric,now=Date.now()){
  const key=T?.comparisonKey,prop=["d236","vp236"].includes(key)?"236":"235",prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
  const q=comparisonQuarters(prop),hours=key==="vp"?readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").hours||{}:{};
  const value=(t,m)=>{
-  const row=q[t],rate=prices[t]?.["rate"+prop];
+  const row=q[t],rate=comparisonRate(prices,t,prop);
   if(key==="vp"){
    const h=hours[t]||hours[t.slice(0,16)+"Z"];
    if(!(h?.minutes>=57)||!Number.isFinite(h?.e)||h.e<0)return null;
@@ -2643,8 +2653,8 @@ function dailyCompareResults(S,prop,R,p,today){
  }).join("");
  const head='<tr><th>Datum</th>'+cats.map(c=>'<th style="border-top:3px solid '+c[2]+';text-align:right">'+esc(c[1])+'</th>').join("")+'</tr>';
  const table=[...days].reverse().map(d=>'<tr><td style="white-space:nowrap"><b>'+esc(d)+'</b>'+(d===today?'<div class="note">Pågående*</div>':'')+'</td>'+cats.map(([k])=>{
-  const a=dailyCompareValue(S,k,"kwh",d),b=dailyCompareValue(S,k,"kr",d),partial=a===null||b===null;
-  return '<td style="text-align:right;white-space:nowrap"><b>'+energy(a)+' kWh</b>'+delta(k,"kwh",d,a)+'<div>'+money(b)+' kr</div>'+delta(k,"kr",d,b)+(partial?'<div class="note">Underlag saknas</div>':'')+'</td>';
+  const a=dailyCompareValue(S,k,"kwh",d),b=dailyCompareValue(S,k,"kr",d),partial=a===null||b===null,quality=S[k]?.historyQuality?.[d];
+  return '<td style="text-align:right;white-space:nowrap"><b>'+energy(a)+' kWh</b>'+delta(k,"kwh",d,a)+'<div>'+money(b)+' kr</div>'+delta(k,"kr",d,b)+(quality?.estimated?'<div class="note" title="'+esc(quality.source||"Uppskattning")+'">≈ Uppskattat</div>':quality?.costQuality=== "legacy-reported"?'<div class="note">Äldre rapporterad kostnad</div>':"")+(partial?'<div class="note">Underlag saknas</div>':'')+'</td>';
  }).join("")+'</tr>').join("");
  const foot='<tr><td><b>Summa</b></td>'+cats.map(([k])=>{const a=dailyCompareSum(S,k,"kwh",days),b=dailyCompareSum(S,k,"kr",days);return '<td style="text-align:right"><b>'+energy(a.v)+' kWh</b><div>'+money(b.v)+' kr</div><div class="note">'+a.n+'/'+days.length+' · '+b.n+'/'+days.length+' dygn</div></td>';}).join("")+'</tr>';
  const missing=cats.some(([k])=>days.some(d=>dailyCompareValue(S,k,"kwh",d)===null||dailyCompareValue(S,k,"kr",d)===null));
@@ -3041,7 +3051,7 @@ function periodPricePerformance(R,prop,now=Date.now(),key=prop==="235"?"tibber":
    const ts=Date.parse(t);if(!Number.isFinite(ts)||ts+900000>now)continue;
    const d=energyLocalTime.format(ts).slice(0,10);
    if(d<R.s||d>R.e||!Number.isFinite(r.minutes)||r.minutes<14.25)continue;
-   rows.push({e:energyQuarterValue(key,r),m:r.minutes,rate:prices[t]?.["rate"+prop]});
+   rows.push({e:energyQuarterValue(key,r),m:r.minutes,rate:comparisonRate(prices,t,prop)});
  }
  return observedPricePerformance(rows);
 }
@@ -3121,7 +3131,7 @@ async function renderEnergyCheck(){
       const ts=Date.parse(t),e=is235?r.total:r.e;
       if(!Number.isFinite(ts)||ts<now-ENERGY_DETAIL_WINDOW-ENERGY_QUARTER||ts+ENERGY_QUARTER>now||!Number.isFinite(r.minutes)||r.minutes<=0||!finiteEnergy(e))continue;
       const d=energyLocalTime.format(ts).slice(0,10),vals=is235?keys.map(k=>r[k]):r.hpMinutes===r.minutes?[r.hp,e-r.hp]:[null,null];
-      const rate=prices[t]?.["rate"+prop],hasPrice=Number.isFinite(rate),out=nibe[t]?.stats?.["4"];
+      const rate=comparisonRate(prices,t,prop),hasPrice=Number.isFinite(rate),out=nibe[t]?.stats?.["4"];
       rows.push({t,d,e,m:r.minutes,pm:hasPrice?r.minutes:0,cost:hasPrice?e*rate:null,rate,vals,
         bad:r.negativeMinutes>0||!validCategories(vals),temp:!is235&&r.tempMinutes>0?r.tempSum/r.tempMinutes:null,tm:r.tempMinutes||0,
         out:out?.minutes>0?out.sum/out.minutes:null,om:out?.minutes||0});
@@ -4366,7 +4376,7 @@ function energyActivitySummary(k,R,now=Date.now()){
  const d=energyLocalTime.format(ts).slice(0,10);if(d<R.s||d>R.e)continue;
  const e=energyQuarterValue(k,r);if(e===null)continue;minutes+=r.minutes;
  if(e<=0)continue;active+=r.minutes;energy+=e;
- const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate)){cost+=e*rate;pricedActive+=r.minutes;}
+ const rate=comparisonRate(prices,t,prop);if(Number.isFinite(rate)){cost+=e*rate;pricedActive+=r.minutes;}
  }
  return {minutes,active,energy,cost,pricedActive};
 }
