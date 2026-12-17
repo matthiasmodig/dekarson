@@ -2606,14 +2606,116 @@ function dualLine(ser,labels,units){
     g+=`<rect x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent" data-t="${esc(txt)}" onmouseover="document.getElementById('${rid}').textContent=this.dataset.t" ontouchstart="document.getElementById('${rid}').textContent=this.dataset.t"/>`;}
   return `<div class="legend">${ser.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}${two?` <span class="note" style="margin:0">(${["vänster","höger, streckad","vänster ytterst, prickad","höger ytterst, streck-prick"][s.ax]})</span>`:""}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg><div class="note" id="${rid}" style="min-height:19px;color:var(--ink)">Håll muspekaren över diagrammet för att se värdena.</div>`;
 }
+
+/* ---------- Dygnsjämförelse: återanvänder normaliserade dygnsserier ---------- */
+const DAILY_COMPARE_CATS=[["tibber","Totalt","#64748b"],["uppv","Uppvärmning","#e58b39"],["hush","Hushållsström","#3b82c4"],["elbil","ELBIL","#239e82"],["ovr","Övrigt","#a56bd6"]];
+const dailyCompareCategories=prop=>prop==="236"?[["d236","Totalt","#64748b"]]:DAILY_COMPARE_CATS;
+function dailyComparePrefs(){
+ if(state.dailyComparePrefs)return state.dailyComparePrefs;
+ let x={};try{x=JSON.parse(localStorage.getItem("dekarsonDailyCompare1")||"{}")||{};}catch(e){}
+ const valid=["7","14","30","month","custom"];
+ return state.dailyComparePrefs={period:valid.includes(x.period)?x.period:"7",today:x.today===true,delta:x.delta===true,from:typeof x.from==="string"?x.from:"",to:typeof x.to==="string"?x.to:"",selected:Array.isArray(x.selected)?x.selected.filter(k=>DAILY_COMPARE_CATS.some(c=>c[0]===k)):["tibber","uppv","hush"],selected236:x.selected236!==false};
+}
+function dailyCompareSave(){try{localStorage.setItem("dekarsonDailyCompare1",JSON.stringify(dailyComparePrefs()));}catch(e){}}
+function dailyCompareRange(p,today){
+ const end=p.today?today:addDays(today,-1),valid=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;
+ let s=p.period==="month"?today.slice(0,8)+"01":p.period==="custom"&&valid(p.from)?p.from:addDays(end,-(p.period==="custom"?7:Number(p.period)||7)+1);
+ let e=p.period==="custom"&&valid(p.to)?p.to:end;
+ if(e>end)e=end;
+ if(s>e)return {s,e,days:[],error:"Vald period innehåller inga dygn. Välj ett tidigare startdatum eller inkludera idag."};
+ if(diffDays(s,e)>365)return {s,e,days:[],error:"Välj högst 366 dygn i taget."};
+ const days=[];for(let d=s;d<=e;d=addDays(d,1))days.push(d);
+ return {s,e,days};
+}
+function dailyCompareValue(S,k,m,d){const v=S?.[k]?.[m]?.[d];return Number.isFinite(v)?v:null;}
+function dailyCompareSum(S,k,m,days){
+ const vals=days.map(d=>dailyCompareValue(S,k,m,d)).filter(Number.isFinite);
+ return {v:vals.length?vals.reduce((a,b)=>a+b,0):null,n:vals.length};
+}
+function dailyCompareNav(){return energiSw()+viewSw("dailycompareview",state.dailyCompareMode==="free"?"free":"daily",[["daily","Dygnsjämförelse"],["free","Valfri jämförelse"]]);}
+function dailyCompareChart(S,cats,days,metric,today){
+ const unit=metric==="kwh"?"kWh":"kr",labels=days.map(d=>labelDate(d)+(d===today?"*":""));
+ const series=cats.map(([k,n,c])=>({name:n,color:c,unit,dec:1,ax:0,vals:days.map(d=>dailyCompareValue(S,k,metric,d))}));
+ if(!series.some(x=>x.vals.some(Number.isFinite)))return '<div class="note">Inga mätvärden för valda kategorier och period.</div>';
+ if(days.length>30)return dualLine(series,labels,[unit]);
+ const W=1000,H=270,L=62,R=12,T=16,B=36,plot=W-L-R,slot=plot/days.length,bw=Math.min(35,slot*.82/cats.length);
+ const scale=signedChartScale(series.flatMap(x=>x.vals)),y=v=>chartY(v,scale,T,H-B),zero=y(0);
+ let g="";
+ for(const v of scale.ticks){const yy=y(v);g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)" stroke-width="'+(v===0?2:1)+'"/><text x="'+(L-7)+'" y="'+(yy+4)+'" text-anchor="end">'+esc(chartTick(v,scale.step))+'</text>';}
+ days.forEach((d,i)=>{
+  const cx=L+(i+.5)*slot;
+  series.forEach((z,j)=>{
+   const v=z.vals[i];if(!Number.isFinite(v))return;
+   const yy=y(v),x=cx+(j-(series.length-1)/2)*bw-bw/2;
+   g+='<rect x="'+x+'" y="'+Math.min(yy,zero)+'" width="'+Math.max(1,bw-2)+'" height="'+Math.max(v===0?1:0,Math.abs(yy-zero))+'" rx="1.5" fill="'+z.color+'"'+(d===today?' opacity=".55"':'')+'><title>'+esc(d+' · '+z.name+' · '+fmt(v,2)+' '+unit)+'</title></rect>';
+  });
+  if(i%Math.max(1,Math.ceil(days.length/12))===0||i===days.length-1)g+='<text x="'+cx+'" y="'+(H-10)+'" text-anchor="middle" font-size="12">'+esc(labels[i])+'</text>';
+ });
+ const legend='<div class="legend">'+series.map(z=>'<span><i style="background:'+z.color+'"></i>'+esc(z.name)+'</span>').join("")+'</div>';
+ return legend+'<div style="overflow:auto"><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:'+Math.min(900,Math.max(340,days.length*30))+'px" role="img" aria-label="'+esc(metric==="kwh"?"Förbrukning per dygn":"Rörlig kostnad per dygn")+'">'+g+'</svg></div>';
+}
+function dailyCompareResults(S,prop,R,p,today){
+ const cats=dailyCompareCategories(prop).filter(c=>prop==="236"?p.selected236:p.selected.includes(c[0])),days=R.days;
+ if(!cats.length)return '<div class="card note">Bocka i minst en kategori för att visa jämförelsen.</div>';
+ const dayToday=days.includes(today),complete=days.filter(d=>d!==today);
+ const money=v=>fmt(v,2),energy=v=>fmt(v,1);
+ const delta=(k,m,d,v)=>{
+  if(!p.delta||d===today)return "";
+  const prev=dailyCompareValue(S,k,m,addDays(d,-1));
+  if(!Number.isFinite(v)||!Number.isFinite(prev))return "";
+  const q=v-prev,unit=m==="kwh"?"kWh":"kr";
+  return '<span class="note" style="display:block;margin:0">'+(q>0?"+":"")+fmt(q,m==="kwh"?1:2)+' '+unit+' mot föreg. dygn</span>';
+ };
+ const totals=cats.map(([k,n,c])=>{
+  const a=dailyCompareSum(S,k,"kwh",days),b=dailyCompareSum(S,k,"kr",days);
+  return '<div class="card" style="border-top:3px solid '+c+';min-width:135px"><b>'+esc(n)+'</b><div style="font-size:23px;font-weight:700;margin:5px 0">'+energy(a.v)+' <small>kWh</small></div><b>'+money(b.v)+' kr</b><div class="note" style="margin:5px 0 0">'+a.n+'/'+days.length+' dygn energi · '+b.n+'/'+days.length+' dygn kostnad</div></div>';
+ }).join("");
+ const head='<tr><th>Datum</th>'+cats.map(c=>'<th style="border-top:3px solid '+c[2]+';text-align:right">'+esc(c[1])+'</th>').join("")+'</tr>';
+ const table=[...days].reverse().map(d=>'<tr><td style="white-space:nowrap"><b>'+esc(d)+'</b>'+(d===today?'<div class="note">Pågående*</div>':'')+'</td>'+cats.map(([k])=>{
+  const a=dailyCompareValue(S,k,"kwh",d),b=dailyCompareValue(S,k,"kr",d),partial=a===null||b===null;
+  return '<td style="text-align:right;white-space:nowrap"><b>'+energy(a)+' kWh</b>'+delta(k,"kwh",d,a)+'<div>'+money(b)+' kr</div>'+delta(k,"kr",d,b)+(partial?'<div class="note">Underlag saknas</div>':'')+'</td>';
+ }).join("")+'</tr>').join("");
+ const foot='<tr><td><b>Summa</b></td>'+cats.map(([k])=>{const a=dailyCompareSum(S,k,"kwh",days),b=dailyCompareSum(S,k,"kr",days);return '<td style="text-align:right"><b>'+energy(a.v)+' kWh</b><div>'+money(b.v)+' kr</div><div class="note">'+a.n+'/'+days.length+' · '+b.n+'/'+days.length+' dygn</div></td>';}).join("")+'</tr>';
+ const missing=cats.some(([k])=>days.some(d=>dailyCompareValue(S,k,"kwh",d)===null||dailyCompareValue(S,k,"kr",d)===null));
+ return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">'+totals+'</div>'+
+ '<section class="grp"><h3>Förbrukning per dygn · kWh</h3><div class="card">'+dailyCompareChart(S,cats,days,"kwh",today)+'</div></section>'+
+ '<section class="grp"><h3>Rörlig kostnad per dygn · kr</h3><div class="card">'+dailyCompareChart(S,cats,days,"kr",today)+'</div></section>'+
+ '<section class="grp"><h3>Dag för dag</h3><div class="card" style="overflow:auto"><table style="min-width:'+Math.max(320,cats.length*125+120)+'px"><thead>'+head+'</thead><tbody>'+table+'</tbody><tfoot>'+foot+'</tfoot></table></div></section>'+
+ '<div class="note">'+complete.length+' avslutade dygn'+(dayToday?' + idag (pågående, visas ljusare i stapeldiagrammet). Dagens värden är inte direkt jämförbara med hela dygn; därför visas ingen dygnsförändring för idag.':'.')+' Totalt innehåller kategorierna och ska inte adderas till dem. Fasta avgifter ingår inte. Kostnad återanvänder ordinarie energimodell; där exakt historiskt prisunderlag saknas kan kostnader vara uppskattade.'+(missing?' Saknade värden visas som streck, inte som noll. Summor omfattar endast tillgängliga värden.':'')+'</div>';
+}
+function dailyCompareRefresh(){
+ const host=$("#daily-compare-results"),rec=state.dailyCompareData;
+ if(host&&rec&&rec.prop===state.prop&&state.tab==="energi"&&state.energiView==="jamfor"&&state.dailyCompareMode!=="free"){
+  host.innerHTML=dailyCompareResults(rec.S,rec.prop,rec.R,dailyComparePrefs(),rec.today);return true;
+ }return false;
+}
+let dailyCompareRun=0;
+async function renderDailyCompare(){
+ const run=++dailyCompareRun,prop=state.prop,today=todayStr(),p=dailyComparePrefs(),R=dailyCompareRange(p,today),host=$("#p-energi");
+ state.dailyCompareData=null;
+ let h=dailyCompareNav()+'<section class="grp"><h2>Dygnsjämförelse</h2><div class="note">Välj period och bocka av eller på det du vill jämföra. Samma val används i båda diagrammen och tabellen.</div><div class="bar">'+[["7","7 dagar"],["14","14 dagar"],["30","30 dagar"],["month","Denna månad"],["custom","Valfri period"]].map(([k,n])=>'<button class="chip" data-daily-compare-period="'+k+'" aria-pressed="'+(p.period===k)+'">'+n+'</button>').join("")+'</div>';
+ if(p.period==="custom")h+='<div class="bar"><label>Från <input type="date" id="daily-compare-from" value="'+esc(p.from||R.s)+'" max="'+today+'"></label><label>Till <input type="date" id="daily-compare-to" value="'+esc(p.to||R.e)+'" max="'+today+'"></label></div>';
+ h+='<div class="bar" style="gap:15px"><label><input type="checkbox" id="daily-compare-today" '+(p.today?'checked':'')+'> Inkludera idag (pågående)</label><label><input type="checkbox" id="daily-compare-delta" '+(p.delta?'checked':'')+'> Visa skillnad mot föregående dygn</label></div>';
+ h+='<div class="card"><b>Visa kategorier</b><div class="bar" style="margin:10px 0 0;gap:12px">'+dailyCompareCategories(prop).map(([k,n,c])=>'<label style="display:inline-flex;align-items:center;gap:6px;border-bottom:3px solid '+c+';padding:6px 2px"><input type="checkbox" data-daily-compare-category="'+k+'" '+((prop==="236"?p.selected236:p.selected.includes(k))?'checked':'')+'>'+esc(n)+'</label>').join("")+'</div></div><div class="note">'+esc(PROPS.find(x=>x.k===prop)?.name||prop)+' · '+esc(R.s)+' – '+esc(R.e)+(prop==="236"?' · kategoriuppdelning visas inte för denna fastighet.':'')+'</div></section><div id="daily-compare-results" aria-live="polite">'+(R.error?'<div class="warn">'+esc(R.error)+'</div>':'<div class="card note">Läser dygnshistorik…</div>')+'</div>';
+ if(host)host.innerHTML=h;
+ if(R.error)return;
+ const active=()=>run===dailyCompareRun&&state.tab==="energi"&&state.prop===prop&&state.energiView==="jamfor"&&state.dailyCompareMode!=="free";
+ try{
+  await loadVars();const S=await loadSeries(addDays(R.s,-1));
+  if(!active())return;
+  state.dailyCompareData={S,prop,R,today};dailyCompareRefresh();
+ }catch(e){if(active()&&$("#daily-compare-results"))$("#daily-compare-results").innerHTML='<div class="warn">Kunde inte läsa dygnshistorik: '+esc(e.message)+'</div>';}
+}
+
 async function renderCompare(){
+  if(state.dailyCompareMode!=="free")return renderDailyCompare();
   const sel=cmpLoad(),m=CMP_M[state.cmpM]?state.cmpM:"energi";state.cmpM=m;
   await loadVars();
   const [f,t]=sensRange();
   const hasE=sel.some(x=>x.startsWith("e:"));
   let S=null;try{S=await loadSeries(f<addDays(todayStr(),-400)?f:addDays(todayStr(),-400));}catch(e){}
   state.lastS=S;
-  let h=energiSw()+`<div class="bar"><b>Visa val för</b>${Object.entries(CMP_M).map(([k,v])=>`<button class="chip" data-cmpm="${k}" aria-pressed="${m===k}">${ic(v.l)}${v.l}</button>`).join("")}</div>`;
+  let h=dailyCompareNav()+`<div class="bar"><b>Visa val för</b>${Object.entries(CMP_M).map(([k,v])=>`<button class="chip" data-cmpm="${k}" aria-pressed="${m===k}">${ic(v.l)}${v.l}</button>`).join("")}</div>`;
   h+=`<div class="bar">${SENSPER.map(([p,l])=>`<button class="chip" data-cmpper="${p}" aria-pressed="${state.sensPer===p}">${l}</button>`).join("")}${state.sensPer==="custom"?`<label>Från <input type="date" id="cmpfrom" value="${state.sensFrom||addDays(todayStr(),-7)}" max="${todayStr()}"></label><label>Till <input type="date" id="cmpto" value="${state.sensTo||todayStr()}" max="${todayStr()}"></label>`:""}</div>`;
   /* valda poster (bort med dem som inte längre finns) */
   const metas=sel.map(tok=>({tok,mt:cmpMeta(tok,S)})).filter(x=>x.mt);
@@ -3320,7 +3422,7 @@ async function renderEnergi(){
     h+=`</table></div>`;
     const notes=[];if(state.ctrlNote)notes.push(state.ctrlNote);
     if(cur[u].missing>0)notes.push(`${cur[u].missing} av ${R.len} dygn saknar data och är inte med i summan.`);
-    notes.push("Hushållsström = Hela huset − Uppvärmning − ELBIL − Övrigt. ELBIL = Kombiuttag L1–L3 + Vägguttag Fasad ovansida. Övrigt innefattar traktor, entréplatta och golvvärme uterum. Underposter adderas aldrig ovanpå huvudkategorierna.");
+    notes.push("Hushållsström = Hela huset − Uppvärmning − ELBIL − Övrigt. ELBIL = Kombiuttag L1–L3 + Vägguttag Fasad ovansida. Övrigt innefattar traktor och entréplatta. Golvvärme uterum ingår i Uppvärmning enligt modellen från 2026-12-05. Underposter adderas aldrig ovanpå huvudkategorierna.");
     if(notes.length)h+=`<div class="note">${notes.join(" ")}</div>`;
     h+=`</details>`;
   }else{
@@ -7205,6 +7307,7 @@ document.addEventListener("click",async e=>{
   const th=e.target.closest("#segTheme [data-theme]");if(th){setTheme(th.dataset.theme);return;}
   if(e.target.id==="panelBtn"){showTab("oversikt");setPanel(true);return;}
   if(e.target.id==="panelX"){setPanel(false);return;}
+  const dcp=e.target.closest("[data-daily-compare-period]");if(dcp){dailyComparePrefs().period=dcp.dataset.dailyComparePeriod;dailyCompareSave();draw();return;}
   const dpr=e.target.closest("[data-dagper]");if(dpr){state.dagPer=dpr.dataset.dagper;renderModal();return;}
   const dmo=e.target.closest("[data-dagmon]");if(dmo){if(dmo.dataset.dagmon){state.dagMon=dmo.dataset.dagmon;renderModal();}return;}
   {const cm=e.target.closest("[data-cmpm]");if(cm){state.cmpM=cm.dataset.cmpm;state.cmpWarn="";cmpLoad();cmpSave();draw();return;}
@@ -7267,6 +7370,7 @@ document.addEventListener("click",async e=>{
     else if(act==="adventtoggle"){const devices=adventDevices(),to=!devices.some(d=>capVal(d,"onoff")===true);if(!devices.length)return;b.setAttribute("aria-busy","true");const failed=await setGroupOnOff(devices.filter(d=>capVal(d,"onoff")!==to),to);await draw();reportGroupErrors(failed);}
     else if(act==="eaSelect"){state.eaGroups??={};state.eaGroups[state.prop]={};const n=state.prop==="235"?4:2;for(let i=0;i<n;i++)state.eaGroups[state.prop][i]=b.dataset.v==="all"||b.dataset.v==="heat"&&i===0;if(b.dataset.v==="heat")state.eaTemperature=true;if(!refreshEnergyChartOnly(true))draw();return;}
     else if(act==="energiview"){state.energiView=b.dataset.v;state.search="";draw();}
+    else if(act==="dailycompareview"){state.dailyCompareMode=b.dataset.v;draw();}
     else if(act==="vvball"){const to=b.dataset.to==="true";for(const id of (cfg.ids.vvb||[])){const d=state.devices[id];if(d&&hasOnoff(d))await setCap(id,"onoff",to);}draw();}
     else if(act==="dimset"){const did=b.dataset.dev,dd=state.devices[did];await setCap(did,"dim",Number(b.dataset.v)/100);if(dd&&capVal(dd,"onoff")===false)await setCap(did,"onoff",true);draw();}
     else if(act==="camall"){b.disabled=true;await camSnapAll(true);setTimeout(()=>{b.disabled=false;},5000);}
@@ -7349,6 +7453,10 @@ document.addEventListener("change",async e=>{
   if(t.matches("[data-room-temp-min],[data-room-temp-max],[data-room-temp-enabled],[data-room-temp-target],[data-room-temp-weight]")){updateRoomTempEditor(t.closest("[data-room-temp-row]"));return;}
   try{
     if(t.dataset.act==="dim"){const did=t.closest("[data-id]").dataset.id,dd=state.devices[did];await setCap(did,"dim",Number(t.value)/100);if(dd&&capVal(dd,"onoff")===false&&Number(t.value)>0)await setCap(did,"onoff",true);draw();return;}
+    if(t.dataset.dailyCompareCategory){const p=dailyComparePrefs(),k=t.dataset.dailyCompareCategory;if(k==="d236")p.selected236=t.checked;else p.selected=t.checked?[...new Set([...p.selected,k])]:p.selected.filter(x=>x!==k);dailyCompareSave();dailyCompareRefresh();return;}
+    if(t.id==="daily-compare-delta"){dailyComparePrefs().delta=t.checked;dailyCompareSave();dailyCompareRefresh();return;}
+    if(t.id==="daily-compare-today"){dailyComparePrefs().today=t.checked;dailyCompareSave();draw();return;}
+    if(t.id==="daily-compare-from"||t.id==="daily-compare-to"){const p=dailyComparePrefs();p[t.id.endsWith("from")?"from":"to"]=t.value;dailyCompareSave();draw();return;}
     if(t.id==="cmpfrom"||t.id==="cmpto"){state[t.id==="cmpfrom"?"sensFrom":"sensTo"]=t.value;draw();return;}
     if(t.id==="sensfrom"||t.id==="sensto"){state[t.id==="sensfrom"?"sensFrom":"sensTo"]=t.value;await renderModal();return;}
     if(t.dataset&&t.dataset.plan){cfg.plan=cfg.plan||{};cfg.plan[t.dataset.plan]=t.value;if(t.dataset.plan==="to"||t.dataset.plan==="from"){const sl=planSlots();if(cfg.plan.from&&cfg.plan.to&&cfg.plan.from>cfg.plan.to){if(t.dataset.plan==="from")cfg.plan.to=sl[sl.length-1].k;else cfg.plan.from=sl[0].k;}}persist();draw();return;}
