@@ -40,6 +40,21 @@ export function readEnergy(vars,source,period){
   if(prefix+r[0]!==key||!Number.isFinite(r[period==='day'?3:2])||byKey.has(r[0]))continue;
   byKey.set(r[0],r);
  }
+ // Non-destructive historical supplements; measured rows take precedence.
+ for(const x of list.filter(x=>x.name?.startsWith('Energiarkiv v2 – historikkomplettering '))){
+  const patch=JSON.parse(x.value);if(patch.version!==1)continue;
+  for(const item of patch.datasets?.[source]?.[period]||[]){
+   if(!Array.isArray(item.row))continue;
+   const r=[...item.row],key=r[0],energyIndex=period==='day'?3:2,costIndex=period==='day'?4:3;
+   if(typeof key!=='string'||!Number.isFinite(Date.parse(key))||!Number.isFinite(r[energyIndex])||r[energyIndex]<0)continue;
+   const prior=byKey.get(key);
+   const meta={estimated:item.estimated===true,source:item.source,extra:item.extra||null,costQuality:item.costQuality||null};
+   if(!prior){r[31]=meta;byKey.set(key,r);continue;}
+   if(period==='day'&&source==='236'&&item.costQuality==='legacy-reported'&&!Number.isFinite(prior[costIndex])&&Number.isFinite(r[costIndex])&&Math.abs(prior[energyIndex]-r[energyIndex])<=0.001){
+    const fixed=[...prior];fixed[costIndex]=r[costIndex];fixed[31]=meta;byKey.set(key,fixed);
+   }
+  }
+ }
  return {source,period,rows:[...byKey.values()]};
 }
 
