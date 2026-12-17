@@ -2595,7 +2595,7 @@ function dailyComparePrefs(){
  if(state.dailyComparePrefs)return state.dailyComparePrefs;
  let x={};try{x=JSON.parse(localStorage.getItem("dekarsonDailyCompare1")||"{}")||{};}catch(e){}
  const valid=["7","14","30","month","custom"];
- return state.dailyComparePrefs={period:valid.includes(x.period)?x.period:"7",today:x.today===true,delta:x.delta===true,from:typeof x.from==="string"?x.from:"",to:typeof x.to==="string"?x.to:"",selected:Array.isArray(x.selected)?x.selected.filter(k=>DAILY_COMPARE_CATS.some(c=>c[0]===k)):["tibber","uppv","hush"],selected236:x.selected236!==false};
+ return state.dailyComparePrefs={period:valid.includes(x.period)?x.period:"7",today:x.today===true,delta:x.delta===true,from:typeof x.from==="string"?x.from:"",to:typeof x.to==="string"?x.to:"",selected:Array.isArray(x.selected)?x.selected.filter(k=>DAILY_COMPARE_CATS.some(c=>c[0]===k)):["tibber","uppv","hush"],selected236:x.selected236!==false,weather:Array.isArray(x.weather)?x.weather.filter(k=>["ratio","degrees","out"].includes(k)):["ratio"]};
 }
 function dailyCompareSave(){try{localStorage.setItem("dekarsonDailyCompare1",JSON.stringify(dailyComparePrefs()));}catch(e){}}
 function dailyCompareRange(p,today){
@@ -2635,9 +2635,37 @@ function dailyCompareChart(S,cats,days,metric,today){
  const legend='<div class="legend">'+series.map(z=>'<span><i style="background:'+z.color+'"></i>'+esc(z.name)+'</span>').join("")+'</div>';
  return legend+'<div style="overflow:auto"><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:'+Math.min(900,Math.max(340,days.length*30))+'px" role="img" aria-label="'+esc(metric==="kwh"?"Förbrukning per dygn":"Rörlig kostnad per dygn")+'">'+g+'</svg></div>';
 }
-function dailyCompareResults(S,prop,R,p,today){
+const DAILY_WEATHER=[["ratio","Värmeeffektivitet","kWh/GD","#269b68",2],["degrees","Graddagar","GD","#9064c6",2],["out","Utetemperatur","°C","#dc5757",1]];
+function dailyWeatherSummary(rows,base){
+ const a=heatResultAggregate(rows,base);
+ return {...a,out:a.minutes>0?rows.reduce((n,r)=>n+r.out*r.m,0)/a.minutes:null};
+}
+async function dailyWeatherLoad(S,prop,R,today){
+ const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
+ const ctx=await climateDailyContext({...R,s:addDays(R.s,-1)},prop,S.uppv,S.tibber),rows={};
+ for(let d=addDays(R.s,-1);d<=R.e&&d<today;d=addDays(d,1))if(ctx.rows[d])rows[d]=[ctx.rows[d]];
+ if(prop==="235"&&R.days.includes(today)){
+  try{
+   await loadV2Quarters();
+   const q=comparisonQuarters("235"),nibe=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},start=energyDayStart(today),end=Math.min(Date.now(),energyDayStart(addDays(today,1))),matched=[];
+   for(let t=start;t+900000<=end;t+=900000){const r=heatResultQuarter(new Date(t).toISOString(),q,nibe,prices);if(r)matched.push(r);}
+   if(matched.length)rows[today]=matched;
+  }catch(e){}
+ }
+ return {rows,base};
+}
+function dailyWeatherResults(weather,days,p,today){
+ const metrics=DAILY_WEATHER.filter(([k])=>p.weather.includes(k));
+ if(!metrics.length)return "";
+ if(!weather)return '<section class="grp"><h3>Väderjusterad uppföljning</h3><div class="note">Väderunderlag kunde inte läsas.</div></section>';
+ const {rows,base}=weather,day=d=>dailyWeatherSummary(rows[d]||[],base),all=dailyWeatherSummary(days.flatMap(d=>rows[d]||[]),base),count=days.filter(d=>rows[d]?.length).length;
+ const series=metrics.map(([k,n,unit,color,dec],ax)=>({name:n,unit,color,dec,ax,vals:days.map(d=>day(d)[k])}));
+ const cell=(d,k,dec,unit)=>{const a=day(d),b=day(addDays(d,-1)),v=a[k],prev=b[k];return fmt(v,dec)+' '+unit+(p.delta&&d!==today&&Number.isFinite(v)&&Number.isFinite(prev)?'<div class="note">'+(v-prev>0?"+":"")+fmt(v-prev,dec)+' '+unit+' mot föreg. dygn</div>':"");};
+ return '<section class="grp"><h3>Väderjusterad uppföljning</h3><div class="grid">'+metrics.map(([k,n,u,c,dec])=>tile(n,fmt(all[k],dec),u,count+'/'+days.length+' dygn med underlag')).join("")+'</div><div class="card">'+dualLine(series,days.map(d=>labelDate(d)+(d===today?"*":"")),series.map(x=>x.unit))+'</div><div class="card" style="overflow:auto"><table><thead><tr><th>Datum</th>'+metrics.map(([k,n,u])=>'<th>'+esc(n)+' · '+esc(u)+'</th>').join("")+'<th>Underlag</th></tr></thead><tbody>'+[...days].reverse().map(d=>'<tr><td>'+esc(d)+(d===today?'*':'')+'</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+cell(d,k,dec,u)+'</td>').join("")+'<td>'+(!rows[d]?.length?'Saknas':fmt(day(d).minutes/60,1)+' h'+(day(d).legacy?' · äldre':day(d).estimated?' · uppskattat':''))+'</td></tr>').join("")+'</tbody><tfoot><tr><td>Period</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+fmt(all[k],dec)+' '+u+'</td>').join("")+'<td>'+count+'/'+days.length+' dygn</td></tr></tfoot></table></div><div class="note">Graddagsbas '+fmt(base,1)+' °C. Periodens kWh/GD = summa matchad värmeenergi / summa graddagar. Temperatur är tidsvägd. Saknat underlag räknas inte som noll. * Idag avser matchade avslutade kvartar där sådana finns; jämför inte direkt mot hela dygn.</div></section>';
+}
+function dailyCompareResults(S,prop,R,p,today,weather){
  const cats=dailyCompareCategories(prop).filter(c=>prop==="236"?p.selected236:p.selected.includes(c[0])),days=R.days;
- if(!cats.length)return '<div class="card note">Bocka i minst en kategori för att visa jämförelsen.</div>';
+ if(!cats.length)return p.weather.length?dailyWeatherResults(weather,days,p,today):'<div class="card note">Bocka i minst en kategori eller ett vädernyckeltal.</div>';
  const dayToday=days.includes(today),complete=days.filter(d=>d!==today);
  const money=v=>fmt(v,2),energy=v=>fmt(v,1);
  const delta=(k,m,d,v)=>{
@@ -2661,13 +2689,14 @@ function dailyCompareResults(S,prop,R,p,today){
  return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">'+totals+'</div>'+
  '<section class="grp"><h3>Förbrukning per dygn · kWh</h3><div class="card">'+dailyCompareChart(S,cats,days,"kwh",today)+'</div></section>'+
  '<section class="grp"><h3>Rörlig kostnad per dygn · kr</h3><div class="card">'+dailyCompareChart(S,cats,days,"kr",today)+'</div></section>'+
+ dailyWeatherResults(weather,days,p,today)+
  '<section class="grp"><h3>Dag för dag</h3><div class="card" style="overflow:auto"><table style="min-width:'+Math.max(320,cats.length*125+120)+'px"><thead>'+head+'</thead><tbody>'+table+'</tbody><tfoot>'+foot+'</tfoot></table></div></section>'+
  '<div class="note">'+complete.length+' avslutade dygn'+(dayToday?' + idag (pågående, visas ljusare i stapeldiagrammet). Dagens värden är inte direkt jämförbara med hela dygn; därför visas ingen dygnsförändring för idag.':'.')+' Totalt innehåller kategorierna och ska inte adderas till dem. Fasta avgifter ingår inte. Kostnad återanvänder ordinarie energimodell; där exakt historiskt prisunderlag saknas kan kostnader vara uppskattade.'+(missing?' Saknade värden visas som streck, inte som noll. Summor omfattar endast tillgängliga värden.':'')+'</div>';
 }
 function dailyCompareRefresh(){
  const host=$("#daily-compare-results"),rec=state.dailyCompareData;
  if(host&&rec&&rec.prop===state.prop&&state.tab==="energi"&&state.energiView==="jamfor"&&state.dailyCompareMode!=="free"){
-  host.innerHTML=dailyCompareResults(rec.S,rec.prop,rec.R,dailyComparePrefs(),rec.today);return true;
+  host.innerHTML=dailyCompareResults(rec.S,rec.prop,rec.R,dailyComparePrefs(),rec.today,rec.weather);return true;
  }return false;
 }
 let dailyCompareRun=0;
@@ -2678,13 +2707,15 @@ async function renderDailyCompare(){
  if(p.period==="custom")h+='<div class="bar"><label>Från <input type="date" id="daily-compare-from" value="'+esc(p.from||R.s)+'" max="'+today+'"></label><label>Till <input type="date" id="daily-compare-to" value="'+esc(p.to||R.e)+'" max="'+today+'"></label></div>';
  h+='<div class="bar" style="gap:15px"><label><input type="checkbox" id="daily-compare-today" '+(p.today?'checked':'')+'> Inkludera idag (pågående)</label><label><input type="checkbox" id="daily-compare-delta" '+(p.delta?'checked':'')+'> Visa skillnad mot föregående dygn</label></div>';
  h+='<div class="card"><b>Visa kategorier</b><div class="bar" style="margin:10px 0 0;gap:12px">'+dailyCompareCategories(prop).map(([k,n,c])=>'<label style="display:inline-flex;align-items:center;gap:6px;border-bottom:3px solid '+c+';padding:6px 2px"><input type="checkbox" data-daily-compare-category="'+k+'" '+((prop==="236"?p.selected236:p.selected.includes(k))?'checked':'')+'>'+esc(n)+'</label>').join("")+'</div></div><div class="note">'+esc(PROPS.find(x=>x.k===prop)?.name||prop)+' · '+esc(R.s)+' – '+esc(R.e)+(prop==="236"?' · kategoriuppdelning visas inte för denna fastighet.':'')+'</div></section><div id="daily-compare-results" aria-live="polite">'+(R.error?'<div class="warn">'+esc(R.error)+'</div>':'<div class="card note">Läser dygnshistorik…</div>')+'</div>';
+ h=h.replace('<div id="daily-compare-results"', '<div class="card"><b>Vädernyckeltal</b><div class="bar">'+DAILY_WEATHER.map(([k,n,u])=>'<label><input type="checkbox" data-daily-weather="'+k+'" '+(p.weather.includes(k)?'checked':'')+'> '+esc(n)+' ('+esc(u)+')</label>').join("")+'</div></div><div id="daily-compare-results"');
  if(host)host.innerHTML=h;
  if(R.error)return;
  const active=()=>run===dailyCompareRun&&state.tab==="energi"&&state.prop===prop&&state.energiView==="jamfor"&&state.dailyCompareMode!=="free";
  try{
   await loadVars();const S=await loadSeries(addDays(R.s,-1));
   if(!active())return;
-  state.dailyCompareData={S,prop,R,today};dailyCompareRefresh();
+  state.dailyCompareData={S,prop,R,today,weather:null};dailyCompareRefresh();
+  try{const weather=await dailyWeatherLoad(S,prop,R,today);if(active()){state.dailyCompareData.weather=weather;dailyCompareRefresh();}}catch(e){}
  }catch(e){if(active()&&$("#daily-compare-results"))$("#daily-compare-results").innerHTML='<div class="warn">Kunde inte läsa dygnshistorik: '+esc(e.message)+'</div>';}
 }
 
@@ -7390,6 +7421,7 @@ document.addEventListener("change",async e=>{
   if(t.matches("[data-room-temp-min],[data-room-temp-max],[data-room-temp-enabled],[data-room-temp-target],[data-room-temp-weight]")){updateRoomTempEditor(t.closest("[data-room-temp-row]"));return;}
   try{
     if(t.dataset.act==="dim"){const did=t.closest("[data-id]").dataset.id,dd=state.devices[did];await setCap(did,"dim",Number(t.value)/100);if(dd&&capVal(dd,"onoff")===false&&Number(t.value)>0)await setCap(did,"onoff",true);draw();return;}
+    if(t.dataset.dailyWeather){const p=dailyComparePrefs(),k=t.dataset.dailyWeather;p.weather=t.checked?[...new Set([...p.weather,k])]:p.weather.filter(x=>x!==k);dailyCompareSave();dailyCompareRefresh();return;}
     if(t.dataset.dailyCompareCategory){const p=dailyComparePrefs(),k=t.dataset.dailyCompareCategory;if(k==="d236")p.selected236=t.checked;else p.selected=t.checked?[...new Set([...p.selected,k])]:p.selected.filter(x=>x!==k);dailyCompareSave();dailyCompareRefresh();return;}
     if(t.id==="daily-compare-delta"){dailyComparePrefs().delta=t.checked;dailyCompareSave();dailyCompareRefresh();return;}
     if(t.id==="daily-compare-today"){dailyComparePrefs().today=t.checked;dailyCompareSave();draw();return;}
