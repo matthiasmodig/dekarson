@@ -55,25 +55,26 @@ async function loadDocument(id,definitions,headers,fetcher){
  if(eligible.reduce((n,x)=>n+x.rowCount*x.d.width,0)>100000){
   const tasks=[];
   for(const x of eligible){
-   x.parts=[];
+   x.parts=[];x.failed=false;
    const step=Math.max(1,Math.floor(50000/x.d.width));
    for(let start=1;start<=x.rowCount;start+=step){
     const end=Math.min(x.rowCount,start+step-1),i=x.parts.length;x.parts.push(null);
     tasks.push(async()=>{
+     if(x.failed)return;
      const params=valuesParams();params.append("ranges",quoteName(x.d.tab)+"!A"+start+":"+column(x.d.width)+end);
      try{
-      const data=await requestJson(url+"/values:batchGet?"+params,{headers},fetcher,60000);
+      const data=await requestJson(url+"/values:batchGet?"+params,{headers},fetcher,35000);
       const v=data.valueRanges?.[0],rows=v?.values??[];
-      if(data.valueRanges?.length!==1||!validRange(v,x.d,start,end)||!Array.isArray(rows)||rows.length>end-start+1||rows.some(r=>!Array.isArray(r)||r.length>x.d.width)){warn(x.d.id,"invalid-chunk");return;}
-      if(start===1&&!rows.length){warn(x.d.id,"empty-header");return;}
+      if(data.valueRanges?.length!==1||!validRange(v,x.d,start,end)||!Array.isArray(rows)||rows.length>end-start+1||rows.some(r=>!Array.isArray(r)||r.length>x.d.width)){x.failed=true;warn(x.d.id,"invalid-chunk");return;}
+      if(start===1&&!rows.length){x.failed=true;warn(x.d.id,"empty-header");return;}
       x.parts[i]=rows;
-     }catch(error){warn(x.d.id,readFailure(error));}
+     }catch(error){x.failed=true;warn(x.d.id,readFailure(error));}
     });
    }
   }
   let next=0;
   await Promise.all(Array.from({length:Math.min(4,tasks.length)},async()=>{while(next<tasks.length){const i=next++;await tasks[i]();}}));
-  for(const x of eligible)result[x.d.id]=x.parts.every(Array.isArray)?{rows:x.parts.flat(),complete:true}:{complete:false};
+  for(const x of eligible)result[x.d.id]=!x.failed&&x.parts.every(Array.isArray)?{rows:x.parts.flat(),complete:true}:{complete:false};
   return result;
  }
  const params=valuesParams();
@@ -104,11 +105,12 @@ export async function readGoogleSheets(env=process.env,fetcher=fetch){
 export async function runGoogleShadow({upstream,session,env=process.env,fetcher=fetch}){
  if(!verifierConfigured(env))return {status:503,body:{mode:"shadow-read-only",configured:false,error:"Privat läsbehörighet för Google Sheets saknas."}};
  const headers={Authorization:"Bearer "+session};
- let vars;
- try{vars=await requestJson(upstream+"/api/manager/logic/variable/",{headers},fetcher);}
- catch{return {status:503,body:{mode:"shadow-read-only",error:"Homeys verifieringskö kunde inte läsas."}};}
- let sheets;
- try{sheets=await readGoogleSheets(env,fetcher);}
- catch{return {status:503,body:{mode:"shadow-read-only",error:"Google Sheets kunde inte autentiseras."}};}
+ const [homeyRead,googleRead]=await Promise.allSettled([
+  requestJson(upstream+"/api/manager/logic/variable/",{headers},fetcher),
+  readGoogleSheets(env,fetcher)
+ ]);
+ if(homeyRead.status!=="fulfilled")return {status:503,body:{mode:"shadow-read-only",error:"Homeys verifieringskö kunde inte läsas."}};
+ if(googleRead.status!=="fulfilled")return {status:503,body:{mode:"shadow-read-only",error:"Google Sheets kunde inte autentiseras."}};
+ const vars=homeyRead.value,sheets=googleRead.value;
  return {status:200,body:{configured:true,...verifySnapshot(queueFromVariables(vars),sheets)}};
 }
