@@ -127,3 +127,6 @@ const sw=switchSummary([{s:0,e:3600000,on:false},{s:3600000,e:7200000,on:true}],
 assert.equal(sw.covered,2);assert.equal(sw.on,1);assert.equal(sw.starts,1);assert.equal(sw.expected,3);
 assert.equal(switchSummary([],0,3600000).covered,0);
 console.log("G6 laundry and switch coverage regression passed");
+
+
+await import("./energy-verifier.test.mjs");
