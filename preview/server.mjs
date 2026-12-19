@@ -1,8 +1,10 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { runGoogleShadow } from "./energy-verifier-google.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
+let shadowRunning=null,shadowCache=null;
 let page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 function replace(a,b){if(!page.includes(a))throw Error("Preview anchor missing: "+a);page=page.replace(a,b);}
 replace('let cfg=activeCfg();','let cfg=activeCfg();cfg.mode="cloud";cfg.workerUrl=location.origin+"/preview-api";cfg.demo=false;');
@@ -49,6 +51,21 @@ const server=http.createServer(async(req,res)=>{
   }
   const token=(req.headers.authorization||"").match(/^Bearer ([a-f0-9]{64})$/)?.[1],session=token&&sessions.get(token);
   if(!session)return json(res,401,{error:"Logga in i testmiljön"});
+  if(path==="/energy-verification"&&method==="GET"){
+   // Existing upstream administrator authentication is required. No command or write API.
+   const me=await fetch(upstream+"/me",{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(10000)});
+   if(!me.ok)return json(res,me.status===401?401:503,{error:"Inloggningen kunde inte verifieras."});
+   const identity=await me.json();
+   if(identity.role!=="admin"||identity.canAdmin!==true)return json(res,403,{error:"Endast administratör får starta energiverifieringen."});
+   if(shadowCache&&now-shadowCache.at<120000)return json(res,shadowCache.result.status,shadowCache.result.body);
+   if(shadowRunning)return json(res,429,{mode:"shadow-read-only",error:"Verifiering pågår redan."});
+   shadowRunning=runGoogleShadow({upstream,session:session.upstream});
+   try{
+    const result=await shadowRunning;
+    if(result.status===200)shadowCache={at:Date.now(),result};
+    return json(res,result.status,result.body);
+   }finally{shadowRunning=null;}
+  }
   if(path==="/logout"&&method==="POST"){sessions.delete(token);try{await fetch(upstream+"/logout",{method:"POST",headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(5000)});}catch{}return json(res,200,{ok:true});}
   if(path==="/account"&&method==="GET"){
    const r=await fetch(upstream+"/me",{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(10000)});
@@ -71,3 +88,4 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){if(!res.headersSent)json(res,502,{error:"Testmiljön kunde inte läsa datakällan"});else res.end();}
 });
 if(process.env.PREVIEW_TEST!=="1")server.listen(Number(process.env.PORT)||10000,"0.0.0.0");
+
