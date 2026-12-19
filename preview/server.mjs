@@ -1,7 +1,8 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { runGoogleShadow } from "./energy-verifier-google.mjs";
+import { runGoogleShadow, readGoogleSheets, verifierConfigured } from "./energy-verifier-google.mjs";
+import { datasets, verifySnapshot } from "./energy-verifier.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
 let shadowRunning=null,shadowCache=null;
@@ -13,7 +14,7 @@ replace('async function setCap(id,cap,value){','async function setCap(id,cap,val
 replace('async function runFlow(id){','async function runFlow(id){throw new Error("Testmiljö – endast läsning.");}\nasync function originalRunFlow(id){');
 replace('if(t.dataset.cfg){','if(t.dataset.cfg&&["mode","workerUrl","ip","key"].includes(t.dataset.cfg)){showErr("Anslutningen är låst i testmiljön.");draw();return;}\n    if(t.dataset.cfg){');
 replace('const need=isCloud()&&!cfg.session;','const need=!cfg.session;');
-replace('</body>','<div style="position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#9a5410;color:white;text-align:center;padding:5px;font:600 12px system-ui;pointer-events:none">TESTMILJÖ · ENDAST LÄSNING · INGA HOMEY-KOMMANDON</div></body>');
+replace('</body>',"<div style=\"position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#9a5410;color:white;display:flex;align-items:center;justify-content:center;gap:12px;padding:5px;font:600 12px system-ui;flex-wrap:wrap\">TESTMILJÖ · ENDAST LÄSNING <button id=\"previewShadowOpen\" style=\"border:1px solid white;border-radius:6px;padding:5px 9px;background:#fff;color:#6b3907;cursor:pointer;font:inherit\">Verifiera energiexport (test)</button></div><dialog id=\"previewShadowDialog\" style=\"max-width:min(91vw,640px);width:100%;border:1px solid #9a5410;border-radius:12px;padding:20px\"><h2>Skuggverifiering – Dekarsön 235 och 236</h2><p>Jämför Homeys köer med Google Sheets utan att skriva, återexportera eller ändra något i Homey.</p><div id=\"previewShadowResult\" role=\"status\" aria-live=\"polite\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto\"></div><p><button id=\"previewShadowRun\">Starta lästest</button> <button id=\"previewShadowClose\">Stäng</button></p></dialog><script>\n(function(){\nconst dialog=document.getElementById(\"previewShadowDialog\"),result=document.getElementById(\"previewShadowResult\"),run=document.getElementById(\"previewShadowRun\");\ndocument.getElementById(\"previewShadowOpen\").onclick=()=>{dialog.showModal();};\ndocument.getElementById(\"previewShadowClose\").onclick=()=>dialog.close();\nrun.onclick=async()=>{\n if(!cfg.session){result.textContent=\"Logga in i testmiljön som administratör först.\";return;}\n run.disabled=true;result.textContent=\"Läser verifieringsköer och energivärden…\";\n try{\n  const x=await api(\"/energy-verification\",{signal:AbortSignal.timeout(90000)});\n  const labels={verified:\"Exakta träffar\",verifiedPayload:\"Mätvärden matchar\",archived:\"Arkiverade (utan komplett rad)\",absent:\"Saknas\",pending:\"Inväntar verifiering\",conflict:\"Avvikelser\",duplicate:\"Dubbletter\",unavailable:\"Källa ej verifierbar\",blocked:\"Blockerade\",invalid:\"Ogiltiga\"};\n  result.textContent=\"Kontrollerad: \"+new Date(x.checkedAt).toLocaleString(\"sv-SE\")+\"\\nTillgängliga flikar: \"+x.summary.filter(s=>s.sheetAvailable).length+\"/\"+x.summary.length+\"\\nFullständigt lästa: \"+x.summary.filter(s=>s.complete).length+\"/\"+x.summary.length+\"\\n\\n\"+Object.entries(labels).map(([k,v])=>v+\": \"+(x.totals[k]||0)).join(\"\\n\")+\"\\n\\nIngen skrivning utförd. Arkiverade, blockerade och otillgängliga poster är inte nya verifierade träffar.\";\n }catch(e){result.textContent=String(e.message||\"Verifieringen misslyckades.\");}finally{run.disabled=false;}\n};\n})();\n</script></body>");
 for(const m of page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[1].trim())new Function(m[1]);
 const common={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"};
 function json(res,status,body){res.writeHead(status,{...common,"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));}
@@ -62,7 +63,10 @@ const server=http.createServer(async(req,res)=>{
    shadowRunning=runGoogleShadow({upstream,session:session.upstream});
    try{
     const result=await shadowRunning;
-    if(result.status===200)shadowCache={at:Date.now(),result};
+    if(result.status===200){
+     shadowCache={at:Date.now(),result};
+     console.log("ENERGY_SHADOW_RESULT "+JSON.stringify({checkedAt:result.body.checkedAt,totals:result.body.totals,available:result.body.summary.filter(s=>s.sheetAvailable).length,complete:result.body.summary.filter(s=>s.complete).length,queuesAvailable:result.body.summary.filter(s=>s.queueAvailable).length}));
+    }else console.log("ENERGY_SHADOW_RESULT_FAILED "+result.status);
     return json(res,result.status,result.body);
    }finally{shadowRunning=null;}
   }
@@ -87,5 +91,14 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(r.status,{...common,"Content-Type":r.headers.get("content-type")||"application/json"});res.end(Buffer.from(await r.arrayBuffer()));
  }catch(e){if(!res.headersSent)json(res,502,{error:"Testmiljön kunde inte läsa datakällan"});else res.end();}
 });
-if(process.env.PREVIEW_TEST!=="1")server.listen(Number(process.env.PORT)||10000,"0.0.0.0");
+async function googleStartupCheck(){
+ const configured=verifierConfigured();
+ if(!configured){console.log("ENERGY_SHADOW_GOOGLE_SMOKE "+JSON.stringify({configured:false}));return;}
+ try{
+  const sheets=await readGoogleSheets();
+  const report=verifySnapshot({},sheets);
+  console.log("ENERGY_SHADOW_GOOGLE_SMOKE "+JSON.stringify({configured:true,authenticated:true,available:report.summary.filter(s=>s.sheetAvailable).length,complete:report.summary.filter(s=>s.complete).length,total:datasets.length,datasets:report.summary.map(s=>({id:s.dataset,available:s.sheetAvailable,complete:s.complete,rows:s.sheetAvailable?Math.max(0,sheets[s.dataset].rows.length-1):0,unkeyed:s.unkeyed}))}));
+ }catch(e){const status=String(e?.message||"").match(/^Read source returned (\d{3})$/)?.[1];console.log("ENERGY_SHADOW_GOOGLE_SMOKE "+JSON.stringify({configured:true,authenticated:false,...(status?{httpStatus:Number(status)}:{})}));}
+}
+if(process.env.PREVIEW_TEST!=="1")server.listen(Number(process.env.PORT)||10000,"0.0.0.0",()=>{void googleStartupCheck();});
 
