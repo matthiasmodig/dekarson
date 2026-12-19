@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { runGoogleShadow, readGoogleSheets, verifierConfigured } from "./energy-verifier-google.mjs";
 import { datasets, verifySnapshot } from "./energy-verifier.mjs";
+import { exportFeedback } from "./energy-export-feedback.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
-let shadowRunning=null,shadowCache=null,lastScheduled=0;
+let shadowRunning=null,shadowCache=null,lastScheduled=0,scheduledFeedback=null;
 let page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 function replace(a,b){if(!page.includes(a))throw Error("Preview anchor missing: "+a);page=page.replace(a,b);}
 replace('let cfg=activeCfg();','let cfg=activeCfg();cfg.mode="cloud";cfg.workerUrl=location.origin+"/preview-api";cfg.demo=false;');
@@ -55,6 +56,8 @@ async function snapshotBody(req){
 async function processScheduled(queues){
  const sheets=await readGoogleSheets();
  const report=verifySnapshot(queues,sheets,{includeDetails:true});
+ scheduledFeedback=exportFeedback(queues,report,datasets);
+ console.log("ENERGY_EXPORT_FEEDBACK_READY "+JSON.stringify({checkedAt:scheduledFeedback.checkedAt,entries:Object.values(scheduledFeedback.feedback).reduce((n,q)=>n+Object.keys(q).length,0)}));
  const sourceSummary=report.summary.map(s=>({dataset:s.dataset,available:s.sheetAvailable,complete:s.complete,counts:s.counts}));
  const missing=report.details.filter(d=>d.status==="absent").map(d=>({dataset:d.dataset,key:d.key}));
  console.log("ENERGY_SHADOW_SCHEDULED_RESULT "+JSON.stringify({checkedAt:report.checkedAt,totals:report.totals,available:report.summary.filter(s=>s.sheetAvailable).length,complete:report.summary.filter(s=>s.complete).length,sourceSummary,missing:missing.slice(0,200),missingTruncated:missing.length>200}));
@@ -74,6 +77,11 @@ const server=http.createServer(async(req,res)=>{
    const js=readFileSync(new URL(".."+url.pathname,import.meta.url));
    res.writeHead(200,{...common,"Content-Type":"text/javascript; charset=utf-8"});return res.end(js);
   }
+  if(url.pathname==="/shadow-feedback"&&req.method==="GET"){
+   if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
+   if(shadowRunning||!scheduledFeedback||now-Date.parse(scheduledFeedback.checkedAt)>900000)return json(res,409,{error:"Fresh verification not ready"});
+   return json(res,200,scheduledFeedback);
+  }
   if(url.pathname==="/shadow-ingest"&&req.method==="POST"){
    if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
    if(!verifierConfigured())return json(res,503,{error:"Read source not configured"});
@@ -81,7 +89,7 @@ const server=http.createServer(async(req,res)=>{
    let queues;try{queues=parseShadowPayload(await snapshotBody(req));}catch{return json(res,400,{error:"Invalid or oversized snapshot"});}
    if(!queues)return json(res,400,{error:"Invalid snapshot"});
    if(shadowRunning||Date.now()-lastScheduled<300000)return json(res,429,{error:"Verification already running or recently accepted"});
-   lastScheduled=Date.now();
+   lastScheduled=Date.now();scheduledFeedback=null;
    console.log("ENERGY_SHADOW_SCHEDULED_START "+JSON.stringify({receivedAt:new Date(lastScheduled).toISOString(),entries:Object.values(queues).map(q=>Object.keys(q).length)}));
    shadowRunning=processScheduled(queues).catch(()=>console.log("ENERGY_SHADOW_SCHEDULED_FAILED")).finally(()=>{shadowRunning=null;});
    return json(res,202,{accepted:true,mode:"shadow-read-only"});

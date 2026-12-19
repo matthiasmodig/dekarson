@@ -130,3 +130,5 @@ console.log("G6 laundry and switch coverage regression passed");
 
 
 await import("./energy-verifier.test.mjs");
+
+await import("./energy-export-feedback.test.mjs");
