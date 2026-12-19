@@ -1,11 +1,11 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { runGoogleShadow, readGoogleSheets, verifierConfigured } from "./energy-verifier-google.mjs";
 import { datasets, verifySnapshot } from "./energy-verifier.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
-let shadowRunning=null,shadowCache=null;
+let shadowRunning=null,shadowCache=null,lastScheduled=0;
 let page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 function replace(a,b){if(!page.includes(a))throw Error("Preview anchor missing: "+a);page=page.replace(a,b);}
 replace('let cfg=activeCfg();','let cfg=activeCfg();cfg.mode="cloud";cfg.workerUrl=location.origin+"/preview-api";cfg.demo=false;');
@@ -19,6 +19,46 @@ for(const m of page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(m[
 const common={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"};
 function json(res,status,body){res.writeHead(status,{...common,"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));}
 async function body(req){let s="",n=0;for await(const chunk of req){n+=chunk.length;if(n>8192)throw Error("too large");s+=chunk;}return JSON.parse(s);}
+// Separate credential: only permits submitting a bounded copy for read-only comparison.
+const snapshotKeyMap=Object.freeze({
+ legacy:"Energiexport – verifieringskö 235 och 236",
+ v235:"Energi 235 v2 – verifieringskö",
+ v236:"Energi 236 v2 – verifieringskö"
+});
+export function shadowAuthorized(header,env=process.env){
+ const hash=env.ENERGY_SHADOW_INGEST_TOKEN_HASH||"";
+ const token=String(header||"").match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+ return !!(token&&/^[a-f0-9]{64}$/.test(hash)&&timingSafeEqual(createHash("sha256").update(token).digest(),Buffer.from(hash,"hex")));
+}
+export function parseShadowPayload(input){
+ if(!input||typeof input!=="object"||Array.isArray(input)||input.version!==1||Object.keys(input).sort().join(",")!=="legacy,v235,v236,version")return null;
+ const queues=Object.create(null);
+ for(const [alias,name] of Object.entries(snapshotKeyMap)){
+  const q=input[alias];
+  if(!q||typeof q!=="object"||Array.isArray(q)||Object.keys(q).length>6000)return null;
+  const prefixes=datasets.filter(d=>d.queue===name).map(d=>d.prefix);
+  for(const [key,item] of Object.entries(q)){
+   if(key.length>128||!prefixes.some(p=>key.startsWith(p))||!item||typeof item!=="object"||Array.isArray(item))return null;
+   if(typeof item.row==="string"&&item.row.length>65536)return null;
+  }
+  queues[name]=q;
+ }
+ return queues;
+}
+async function snapshotBody(req){
+ const max=2*1024*1024,length=Number(req.headers["content-length"]||0);
+ if(!Number.isFinite(length)||length<0||length>max)throw Error("size");
+ const chunks=[];let size=0;
+ for await(const chunk of req){size+=chunk.length;if(size>max)throw Error("size");chunks.push(chunk);}
+ return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+async function processScheduled(queues){
+ const sheets=await readGoogleSheets();
+ const report=verifySnapshot(queues,sheets,{includeDetails:true});
+ const sourceSummary=report.summary.map(s=>({dataset:s.dataset,available:s.sheetAvailable,complete:s.complete,counts:s.counts}));
+ const missing=report.details.filter(d=>d.status==="absent").map(d=>({dataset:d.dataset,key:d.key}));
+ console.log("ENERGY_SHADOW_SCHEDULED_RESULT "+JSON.stringify({checkedAt:report.checkedAt,totals:report.totals,available:report.summary.filter(s=>s.sheetAvailable).length,complete:report.summary.filter(s=>s.complete).length,sourceSummary,missing:missing.slice(0,200),missingTruncated:missing.length>200}));
+}
 export function readAllowed(method,path){
  if(method==="POST")return path==="/cal";
  return method==="GET"&&!/%2f|%5c|%2e|\\|\.\./i.test(path)&&[/^\/history-v2$/, /^\/api\/manager\/devices\/device\/?$/, /^\/api\/manager\/zones\/zone\/?$/, /^\/api\/manager\/logic\/variable\/?$/, /^\/api\/manager\/flow\/(flow|advancedflow)\/?$/, /^\/api\/manager\/insights\/log(?:\/[A-Za-z0-9_%:./-]*)?\/?$/, /^\/api\/manager\/images\/image\/?$/, /^\/api\/image\/[a-zA-Z0-9-]{8,64}$/, /^\/tibber$/, /^\/me$/].some(re=>re.test(path));
@@ -33,6 +73,18 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==="GET"&&["/archive-c.mjs","/energy-homey.mjs","/dashboard-history.mjs","/quarter-history-merge.mjs","/daily-history-merge.mjs","/history-client.mjs"].includes(url.pathname)){
    const js=readFileSync(new URL(".."+url.pathname,import.meta.url));
    res.writeHead(200,{...common,"Content-Type":"text/javascript; charset=utf-8"});return res.end(js);
+  }
+  if(url.pathname==="/shadow-ingest"&&req.method==="POST"){
+   if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
+   if(!verifierConfigured())return json(res,503,{error:"Read source not configured"});
+   if(shadowRunning||now-lastScheduled<300000)return json(res,429,{error:"Verification already running or recently accepted"});
+   let queues;try{queues=parseShadowPayload(await snapshotBody(req));}catch{return json(res,400,{error:"Invalid or oversized snapshot"});}
+   if(!queues)return json(res,400,{error:"Invalid snapshot"});
+   if(shadowRunning||Date.now()-lastScheduled<300000)return json(res,429,{error:"Verification already running or recently accepted"});
+   lastScheduled=Date.now();
+   console.log("ENERGY_SHADOW_SCHEDULED_START "+JSON.stringify({receivedAt:new Date(lastScheduled).toISOString(),entries:Object.values(queues).map(q=>Object.keys(q).length)}));
+   shadowRunning=processScheduled(queues).catch(()=>console.log("ENERGY_SHADOW_SCHEDULED_FAILED")).finally(()=>{shadowRunning=null;});
+   return json(res,202,{accepted:true,mode:"shadow-read-only"});
   }
   if(!url.pathname.startsWith(prefix+"/"))return json(res,404,{error:"Sidan finns inte"});
   const path=url.pathname.slice(prefix.length),method=req.method;
@@ -94,6 +146,7 @@ const server=http.createServer(async(req,res)=>{
 async function googleStartupCheck(){
  const configured=verifierConfigured();
  if(!configured){console.log("ENERGY_SHADOW_GOOGLE_SMOKE "+JSON.stringify({configured:false}));return;}
+ if(/^[a-f0-9]{64}$/.test(process.env.ENERGY_SHADOW_INGEST_TOKEN_HASH||"")){console.log("ENERGY_SHADOW_SCHEDULED_READY");return;}
  try{
   const sheets=await readGoogleSheets();
   const report=verifySnapshot({},sheets);
