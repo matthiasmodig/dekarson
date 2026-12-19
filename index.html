@@ -2534,7 +2534,7 @@ async function dagbokHtml(full){
 async function kortSections(R,S){
   const c=S?{S,R,u:state.unit}:await kortCtx(addDays(todayStr(),-400),R);
   await loadVars();
-  c.S.climate235=await climateDailyContext(R,"235",c.S.uppv,c.S.tibber);
+  c.S.climate235=await climateDailyContext(R,"235",c.S.uppv,c.S.tibber,true);
   let h=`<section class="grp" style="margin-top:18px"><h3>Energikort</h3><div class="note">Samtliga kort gäller vald period ${R.s} – ${R.e}${R.ps?" · Jämförelse: "+R.ps+" – "+R.pe:" · Ingen jämförelse"}. Aktuell effekt är ett ögonblicksvärde. ${COST_COMPARISON_NOTE}</div><div class="grid kgrid">${korts().map(([k,n])=>kCard(k,n,c.S,R,state.unit)).join("")}</div></section><section class="grp"><h3>Diagram</h3><div class="grid wide" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">`;
   for(const d of KORTCHARTS.map(k=>CHARTS.find(x=>x.k===k))){let b="";try{b=await d.build(c);}catch(e){b=`<div class="note err">${esc(e.message)}</div>`;}
     h+=`<div class="card chartcard" data-chart="${d.k}" tabindex="0" role="button"><h2>${d.title}</h2>${b}</div>`;}
@@ -2642,7 +2642,7 @@ function dailyWeatherSummary(rows,base){
 }
 async function dailyWeatherLoad(S,prop,R,today){
  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
- const ctx=await climateDailyContext({...R,s:addDays(R.s,-1)},prop,S.uppv,S.tibber),rows={};
+ const ctx=await climateDailyContext({...R,s:addDays(R.s,-1)},prop,S.uppv,S.tibber,true),rows={};
  for(let d=addDays(R.s,-1);d<=R.e&&d<today;d=addDays(d,1))if(ctx.rows[d])rows[d]=[ctx.rows[d]];
  if(prop==="235"&&R.days.includes(today)){
   try{
@@ -2660,8 +2660,8 @@ function dailyWeatherResults(weather,days,p,today){
  if(!weather)return '<section class="grp"><h3>Väderjusterad uppföljning</h3><div class="note">Väderunderlag kunde inte läsas.</div></section>';
  const {rows,base}=weather,day=d=>dailyWeatherSummary(rows[d]||[],base),all=dailyWeatherSummary(days.flatMap(d=>rows[d]||[]),base),count=days.filter(d=>rows[d]?.length).length;
  const series=metrics.map(([k,n,unit,color,dec],ax)=>({name:n,unit,color,dec,ax,vals:days.map(d=>day(d)[k])}));
- const cell=(d,k,dec,unit)=>{const a=day(d),b=day(addDays(d,-1)),v=a[k],prev=b[k];return fmt(v,dec)+' '+unit+(p.delta&&d!==today&&Number.isFinite(v)&&Number.isFinite(prev)?'<div class="note">'+(v-prev>0?"+":"")+fmt(v-prev,dec)+' '+unit+' mot föreg. dygn</div>':"");};
- return '<section class="grp"><h3>Väderjusterad uppföljning</h3><div class="grid">'+metrics.map(([k,n,u,c,dec])=>tile(n,fmt(all[k],dec),u,count+'/'+days.length+' dygn med underlag')).join("")+'</div><div class="card">'+dualLine(series,days.map(d=>labelDate(d)+(d===today?"*":"")),series.map(x=>x.unit))+'</div><div class="card" style="overflow:auto"><table><thead><tr><th>Datum</th>'+metrics.map(([k,n,u])=>'<th>'+esc(n)+' · '+esc(u)+'</th>').join("")+'<th>Underlag</th></tr></thead><tbody>'+[...days].reverse().map(d=>'<tr><td>'+esc(d)+(d===today?'*':'')+'</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+cell(d,k,dec,u)+'</td>').join("")+'<td>'+(!rows[d]?.length?'Saknas':fmt(day(d).minutes/60,1)+' h'+(day(d).legacy?' · äldre':day(d).estimated?' · uppskattat':''))+'</td></tr>').join("")+'</tbody><tfoot><tr><td>Period</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+fmt(all[k],dec)+' '+u+'</td>').join("")+'<td>'+count+'/'+days.length+' dygn</td></tr></tfoot></table></div><div class="note">Graddagsbas '+fmt(base,1)+' °C. Periodens kWh/GD = summa matchad värmeenergi / summa graddagar. Temperatur är tidsvägd. Saknat underlag räknas inte som noll. * Idag avser matchade avslutade kvartar där sådana finns; jämför inte direkt mot hela dygn.</div></section>';
+ const cell=(d,k,dec,unit)=>{const a=day(d),b=day(addDays(d,-1)),v=a[k],prev=b[k];return fmt(v,dec)+' '+unit+(p.delta&&d!==today&&!rows[d]?.some(r=>r.weatherPartial)&&!rows[addDays(d,-1)]?.some(r=>r.weatherPartial)&&Number.isFinite(v)&&Number.isFinite(prev)?'<div class="note">'+(v-prev>0?"+":"")+fmt(v-prev,dec)+' '+unit+' mot föreg. dygn</div>':"");};
+ return '<section class="grp"><h3>Väderjusterad uppföljning</h3><div class="grid">'+metrics.map(([k,n,u,c,dec])=>tile(n,fmt(all[k],dec),u,count+'/'+days.length+' dygn · '+climateCoverageText(days.flatMap(d=>rows[d]||[]),climateExpectedMinutes(days[0],days.at(-1),today)))).join("")+'</div><div class="card">'+dualLine(series,days.map(d=>labelDate(d)+(d===today?"*":"")),series.map(x=>x.unit))+'</div><div class="card" style="overflow:auto"><table><thead><tr><th>Datum</th>'+metrics.map(([k,n,u])=>'<th>'+esc(n)+' · '+esc(u)+'</th>').join("")+'<th>Underlag</th></tr></thead><tbody>'+[...days].reverse().map(d=>'<tr><td>'+esc(d)+(d===today?'*':'')+'</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+cell(d,k,dec,u)+'</td>').join("")+'<td>'+(!rows[d]?.length?'Saknas':climateCoverageText(rows[d],climateExpectedMinutes(d,d,today)))+'</td></tr>').join("")+'</tbody><tfoot><tr><td>Period</td>'+metrics.map(([k,n,u,c,dec])=>'<td>'+fmt(all[k],dec)+' '+u+'</td>').join("")+'<td>'+count+'/'+days.length+' dygn</td></tr></tfoot></table></div><div class="note">Graddagsbas '+fmt(base,1)+' °C. Periodens kWh/GD = summa matchad värmeenergi / summa graddagar. Temperatur är tidsvägd. Preliminärt kWh/GD under 95 % temperaturtäckning: dygnets uppmätta temperaturmedel används för att uppskatta hela dygnets graddagar; energin ändras inte. Saknat underlag räknas inte som noll. * Idag avser matchade avslutade kvartar där sådana finns; jämför inte direkt mot hela dygn.</div></section>';
 }
 function dailyCompareResults(S,prop,R,p,today,weather){
  const cats=dailyCompareCategories(prop).filter(c=>prop==="236"?p.selected236:p.selected.includes(c[0])),days=R.days;
@@ -3937,7 +3937,35 @@ function spark(arr){
   const sc=signedChartScale(vals),n=arr.length,w=200/n,y=v=>2+40*(sc.max-v)/(sc.max-sc.min),zero=y(0);
   return `<svg viewBox="0 0 200 44" width="100%" height="44" preserveAspectRatio="none"><line x1="0" x2="200" y1="${zero}" y2="${zero}" stroke="var(--line)"/>${arr.map((v,i)=>!Number.isFinite(v)?"":`<rect x="${i*w+w*.12}" width="${w*.76}" y="${Math.min(zero,y(v))}" height="${Math.abs(zero-y(v))}" fill="${v<0?"var(--bad)":"var(--cur)"}" rx="1"/>`).join("")}</svg>`;
 }
-async function climateDailyContext(R,prop,T=null,house=null){
+// Display-only fallback: estimate full-day GD from the measured temperature mean.
+function climateWeatherForDay(a,d,quarters,m,allowPartial){
+  const valid=(n,sum)=>Number.isFinite(n)&&n>=14.25&&n<=m+0.1&&Number.isFinite(sum);
+  if(valid(a?.outMinutes,a?.outSum)&&a.outMinutes>=0.95*m)return a;
+  let outMinutes=0,outSum=0;
+  for(let t=energyDayStart(d);t<energyDayStart(addDays(d,1));t+=900000){
+    const o=quarters[new Date(t).toISOString()]?.stats?.["4"];
+    if(Number.isFinite(o?.minutes)&&o.minutes>=14.25&&o.minutes<=15.1&&Number.isFinite(o.sum)){
+      const n=Math.min(15,o.minutes);outMinutes+=n;outSum+=o.sum/o.minutes*n;
+    }
+  }
+  if(outMinutes>=0.95*m)return {...a,outMinutes,outSum,weatherRecovered:true};
+  if(!allowPartial)return null;
+  if(valid(a?.outMinutes,a?.outSum)&&a.outMinutes>=outMinutes)return a;
+  return valid(outMinutes,outSum)?{...a,outMinutes,outSum,weatherRecovered:true}:null;
+}
+function climateCoverageText(rows,expected){
+  if(!rows.length||!(expected>0))return "Temperaturunderlag saknas";
+  if(rows.some(r=>r.legacy))return "Äldre temperaturunderlag · täckning okänd";
+  const observed=rows.reduce((n,r)=>n+Math.min(r.m,r.weatherMinutes??r.m),0);
+  const pct=Math.min(100,100*observed/expected);
+  return fmt(pct,1)+" % temperaturunderlag"+(rows.some(r=>r.weatherPartial)?" · preliminärt kWh/GD":"");
+}
+function climateExpectedMinutes(s,e,today=todayStr()){
+  if(!s||!e||s>e||s>today)return 0;
+  const end=e<today?energyDayStart(addDays(e,1)):Math.min(energyDayStart(addDays(today,1)),Math.floor(Date.now()/900000)*900000);
+  return Math.max(0,(end-energyDayStart(s))/60000);
+}
+async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
   let archive={},older={},D={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[prop]||{};}catch{}
   const rangeStart=R.ps&&R.ps<R.s?R.ps:R.s;
   const start=rangeStart<"2026-11-11"?rangeStart:"2026-11-11";
@@ -3949,7 +3977,7 @@ async function climateDailyContext(R,prop,T=null,house=null){
     if(results[2].status==="fulfilled"&&!T)report=results[2].value||{};
     if(results[3].status==="fulfilled"&&!house)totals=results[3].value||{};
   }
-  const today=todayStr(), rows={};
+  const today=todayStr(), rows={},quarters=prop==="235"?(readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{}):{};
   const end=[R.pe,R.e,"2026-12-10"].filter(Boolean).sort().at(-1);
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
     const total=D[d]?.tibber?.kwh??totals[d],validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
@@ -3959,27 +3987,28 @@ async function climateDailyContext(R,prop,T=null,house=null){
       if(validHeat(e)&&Number.isFinite(out))rows[d]={e,out,m:1440,kr:Number.isFinite(kr)?kr:null,legacy:true};
       continue;
     }
-    const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
-    if(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m||!Number.isFinite(a.outSum))continue;
+    let a=archive[d];const m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
+    if(prop==="235")a=climateWeatherForDay(a,d,quarters,m,allowPartial);
+    if(!a||!Number.isFinite(a.outMinutes)||!(a.outMinutes>0)||!Number.isFinite(a.outSum)||a.outMinutes<0.95*m&&!(prop==="235"&&allowPartial))continue;
     if(prop==="235"){
       const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=validHeat(daily);
       const e=fromDaily?daily:a.heat;
       if(!validHeat(e)||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
-      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,estimated:!canonical||Math.abs(a.outMinutes-m)>0.1};
+      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!canonical||!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1};
     }else{
       const e=a.hp;if(!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||a.hpMinutes!==a.minutes)continue;
-      rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,estimated:Math.abs(a.outMinutes-m)>0.1};
+      rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),estimated:Math.abs(a.outMinutes-m)>0.1};
     }
   }
   return {rows,older};
 }
 function climateDailyCompare(ctx,R,base){
- const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy),estimated:rows.some(r=>r.estimated)};};
+ const summarize=rows=>{const e=rows.reduce((n,r)=>n+r.e,0),gd=rows.reduce((n,r)=>n+Math.max(0,base-r.out)*r.m/1440,0);return {energy:rows.length?e:null,degrees:rows.length?gd:null,ratio:gd>0?e/gd:null,count:rows.length,legacy:rows.some(r=>r.legacy),estimated:rows.some(r=>r.estimated),weatherPartial:rows.some(r=>r.weatherPartial),weatherRows:rows};};
  const read=(start,end)=>Object.entries(ctx.rows).filter(([d])=>start&&end&&d>=start&&d<=end&&d<todayStr()).map(([,r])=>r);
  const c=summarize(read(R.s,R.ce||R.e)),p=summarize(read(R.ps,R.pe));
  const end=(R.ce||R.e)<todayStr()?(R.ce||R.e):addDays(todayStr(),-1);
  const expected=end>=R.s?diffDays(R.s,end)+1:0,previousExpected=R.ps&&R.pe?diffDays(R.ps,R.pe)+1:0;
- const whole=expected>0&&previousExpected>0&&c.count===expected&&p.count===previousExpected&&!c.legacy&&!p.legacy,empty=summarize([]);
+ const whole=expected>0&&previousExpected>0&&c.count===expected&&p.count===previousExpected&&!c.legacy&&!p.legacy&&!c.weatherPartial&&!p.weatherPartial,empty=summarize([]);
  return {c,p,pc:whole?c:empty,pp:whole?p:empty,change:whole&&c.ratio!=null&&p.ratio>0?100*(c.ratio/p.ratio-1):null};
 }
 async function monthlyHeatWeatherComparison(prop="235"){
@@ -4124,7 +4153,7 @@ function climateSavingsCharts(ctx,R,base,ref){
 function climateDailyHtml(ctx,R,compact=false){
   const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
   const x=climateDailyCompare(ctx,R,base),hasPair=x.pc.count>0,c=hasPair?x.pc:x.c,p=hasPair?x.pp:x.p;
-  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" avslutade dygn i vald period mot "+p.count+" dygn i jämförelseperioden":c.count+" / "+p.count+" avslutade dygn; otillräckligt jämförbart underlag för procent")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+(c.estimated||p.estimated?" · uppskattat dygnsmedel, minst 95 % temperaturtäckning":"")+".";
+  const note="Bas "+fmt(base,1)+" °C · "+(hasPair?c.count+" avslutade dygn i vald period mot "+p.count+" dygn i jämförelseperioden":c.count+" / "+p.count+" avslutade dygn; otillräckligt jämförbart underlag för procent")+(c.legacy||p.legacy?" · äldre givare/dygnsenergi: uppskattat och äldre energidefinition kan avvika":"")+(c.estimated||p.estimated?" · uppskattat dygnsmedel":"")+(c.count?" · vald period: "+climateCoverageText(c.weatherRows,climateExpectedMinutes(R.s,(R.ce||R.e)<todayStr()?(R.ce||R.e):addDays(todayStr(),-1))):"")+(p.count?" · jämförelse: "+climateCoverageText(p.weatherRows,climateExpectedMinutes(R.ps,R.pe)):"")+".";
   const current=fmt(c.ratio,2),previous=fmt(p.ratio,2),change=fmt(x.change,1);
   if(compact)return '<div class="note"><b>kWh/GD: '+current+' · mot '+previous+' · Δ '+change+' %</b><br>'+note+'</div>';
   const ref=climateReference(ctx,R,base);
@@ -4134,7 +4163,8 @@ function heatingDegreeChart(R,b,ctx,energy,temp,labels){
  const base=Number.isFinite(state.eaDegreeBase)&&state.eaDegreeBase>=0&&state.eaDegreeBase<=30?state.eaDegreeBase:17;
  const gd=energy.map((_,i)=>{let e=0,g=0,n=0;for(let j=i*b;j<Math.min(R.len,(i+1)*b);j++){const r=ctx?.rows?.[addDays(R.s,j)];if(!r||!Number.isFinite(r.e)||!Number.isFinite(r.out)||!(r.m>0))continue;e+=r.e;g+=Math.max(0,base-r.out)*r.m/1440;n++;}return n&&g>0?e/g:null;});
  const sum=ctx?climateDailyCompare(ctx,R,base).c:null;
- const series=[{name:"Uppvärmning",unit:"kWh",color:"#4388d4",bar:true,vals:energy,axis:"left"},{name:"Utetemperatur",unit:"°C",color:"#dc5757",vals:temp,axis:"right"},{name:"Energi per graddag",unit:"kWh/GD",color:"#269b68",vals:gd,axis:"degree"}];
+  const coverage=energy.map((_,i)=>{const s=addDays(R.s,i*b),e=addDays(R.s,Math.min(R.len,(i+1)*b)-1),ds=[];for(let d=s;d<=e&&d<todayStr();d=addDays(d,1))if(ctx?.rows?.[d])ds.push(ctx.rows[d]);return climateCoverageText(ds,climateExpectedMinutes(s,e<todayStr()?e:addDays(todayStr(),-1)));});
+  const series=[{name:"Uppvärmning",unit:"kWh",color:"#4388d4",bar:true,vals:energy,axis:"left"},{name:"Utetemperatur",unit:"°C",color:"#dc5757",vals:temp,axis:"right"},{name:"Energi per graddag",unit:"kWh/GD",color:"#269b68",vals:gd,axis:"degree"}];
  const id="heatgd"+(++BCID),W=1000,H=300,L=65,B=36,T=30,n=labels.length;
  // Each unit has its own scale; toggles hide the plotted series without changing the others.
  const right=128,x=i=>L+(i+.5)*(W-L-right)/Math.max(1,n),bw=(W-L-right)/Math.max(1,n);
@@ -4147,9 +4177,9 @@ function heatingDegreeChart(R,b,ctx,energy,temp,labels){
  if(q.bar){q.vals.forEach((v,i)=>{if(Number.isFinite(v))g+='<rect x="'+(x(i)-bw*.32)+'" y="'+Math.min(yy(v),yy(0))+'" width="'+bw*.64+'" height="'+Math.abs(yy(v)-yy(0))+'" rx="1" fill="'+q.color+'"/>';});}
  else{let seg=[];const flush=()=>{if(seg.length>1)g+='<polyline points="'+seg.join(" ")+'" fill="none" stroke="'+q.color+'" stroke-width="2.7"/>';else if(seg.length)g+='<circle cx="'+seg[0].split(",")[0]+'" cy="'+seg[0].split(",")[1]+'" r="3" fill="'+q.color+'"/>';seg=[];};q.vals.forEach((v,i)=>{if(Number.isFinite(v))seg.push(x(i)+","+yy(v));else flush();});flush();}
  g+='</g>';}
- const step=Math.max(1,Math.ceil(n/10));labels.forEach((label,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-9)+'" text-anchor="middle">'+esc(label)+'</text>';const txt=label+" · "+series.map(q=>q.name+": "+(Number.isFinite(q.vals[i])?fmt(q.vals[i],2)+" "+q.unit:"–")).join(" · ");g+='<rect x="'+(x(i)-bw/2)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="transparent" tabindex="0" data-t="'+esc(txt)+'" onmouseover="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" onfocus="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" ontouchstart="document.getElementById(\''+id+'tip\').textContent=this.dataset.t"/>';});
+ const step=Math.max(1,Math.ceil(n/10));labels.forEach((label,i)=>{if(i%step===0)g+='<text x="'+x(i)+'" y="'+(H-9)+'" text-anchor="middle">'+esc(label)+'</text>';const txt=label+" · "+series.map(q=>q.name+": "+(Number.isFinite(q.vals[i])?fmt(q.vals[i],2)+" "+q.unit:"–")).join(" · ")+" · "+coverage[i];g+='<rect x="'+(x(i)-bw/2)+'" y="'+T+'" width="'+bw+'" height="'+(H-B-T)+'" fill="transparent" tabindex="0" data-t="'+esc(txt)+'" onmouseover="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" onfocus="document.getElementById(\''+id+'tip\').textContent=this.dataset.t" ontouchstart="document.getElementById(\''+id+'tip\').textContent=this.dataset.t"/>';});
  const legend=series.map((q,j)=>'<label style="white-space:nowrap"><input type="checkbox" checked onchange="this.closest(\'[data-heat-chart]\').querySelectorAll(\'[data-heat-series=&quot;'+j+'&quot;],[data-heat-axis=&quot;'+j+'&quot;]\').forEach(e=>e.style.display=this.checked?\'\':\'none\')"> <span style="color:'+q.color+'">■</span> '+q.name+'</label>').join("");
- return '<div class="card" style="margin:14px 0" data-heat-chart><h2>Uppvärmning, utetemperatur och kWh/GD</h2><div class="grid">'+tile("Periodens energi per graddag",fmt(sum?.ratio,2),"kWh/GD","Summa matchad värmeenergi / summa graddagar")+tile("Graddagar",fmt(sum?.degrees,2),"GD","Bas "+fmt(base,1)+" °C · "+(sum?.count||0)+" avslutade dygn")+'</div><div class="bar" style="margin:12px 0">'+legend+'</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Uppvärmning, utetemperatur och energi per graddag med separata skalor">'+g+'</svg><div class="note" id="'+id+'tip">Håll över diagrammet för värden.</div><div class="note">Blå staplar: uppvärmning (vänster kWh). Röd linje: utetemperatur (inverterad °C-skala). Grön linje: kWh/GD (egen skala längst till höger). Lägre kWh/GD betyder mindre värmeenergi per graddag, inte automatiskt bättre komfort eller verkningsgrad. Kvoten bygger på matchade avslutade dygn; saknade värden och noll graddagar ger luckor. Vid veckor/månader används summakvot, inte medel av dygnskvoter. Temperatur och energi kan ha annan täckning än kvoten. Avmarkera valfri serie i legenden.</div></div>';
+ return '<div class="card" style="margin:14px 0" data-heat-chart><h2>Uppvärmning, utetemperatur och kWh/GD</h2><div class="grid">'+tile("Periodens energi per graddag",fmt(sum?.ratio,2),"kWh/GD","Summa värmeenergi / summa graddagar · "+(sum?.count?climateCoverageText(sum.weatherRows,climateExpectedMinutes(R.s,(R.ce||R.e)<todayStr()?(R.ce||R.e):addDays(todayStr(),-1))):"Underlag saknas"))+tile("Graddagar",fmt(sum?.degrees,2),"GD","Bas "+fmt(base,1)+" °C · "+(sum?.count||0)+" avslutade dygn")+'</div><div class="bar" style="margin:12px 0">'+legend+'</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Uppvärmning, utetemperatur och energi per graddag med separata skalor">'+g+'</svg><div class="note" id="'+id+'tip">Håll över diagrammet för värden.</div><div class="note">Blå staplar: uppvärmning (vänster kWh). Röd linje: utetemperatur (inverterad °C-skala). Grön linje: kWh/GD (egen skala längst till höger). Lägre kWh/GD betyder mindre värmeenergi per graddag, inte automatiskt bättre komfort eller verkningsgrad. Kvoten bygger på avslutade dygn; under 95 % temperaturtäckning är den preliminär och graddagar uppskattas från uppmätt temperaturmedel. Saknade värden och noll graddagar ger luckor. Vid veckor/månader används summakvot, inte medel av dygnskvoter. Temperatur och energi kan ha annan täckning än kvoten. Avmarkera valfri serie i legenden.</div></div>';
 }
 function energyCardTempData(R,ctx=null){
   let archive={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")["235"]||{}}catch{}
@@ -4364,7 +4394,7 @@ function heatingEnergyModal(T,R,S,climate){
   h+='<div class="note">'+esc(R.ps?energyComparisonLabel(R):R.s+" – "+R.e)+'</div>';
   h+='<div class="grid compact-kpis">'+tile("Energi",fmt(c.a.v,2),"kWh",R.ps&&comparableTotals(c.a,c.p,R)?"Jämförelse "+fmt(c.p.v,2)+" kWh · "+c.pctK:"Vald period")+
     tile("Rörlig kostnad",fmt(c.b.v,2),"kr",R.ps&&comparableTotals(c.b,c.q,R)?"Jämförelse "+fmt(c.q.v,2)+" kr · "+c.pctKr:"Vald period")+
-    tile("Väderjusterat",wx&&Number.isFinite(wx.change)?fmt(wx.pc.ratio,2):"–","kWh/GD",wx&&Number.isFinite(wx.change)?fmt(wx.change,1)+" % mot föregående period":"Kompletta dygn krävs")+
+    tile("Väderjusterat",wx?.c?.count?fmt(wx.c.ratio,2):"–","kWh/GD",wx&&Number.isFinite(wx.change)?fmt(wx.change,1)+" % mot föregående period":wx?.c?.count?climateCoverageText(wx.c.weatherRows,climateExpectedMinutes(R.s,(R.ce||R.e)<todayStr()?(R.ce||R.e):addDays(todayStr(),-1))):"Underlag saknas")+
     tile("Mättäckning",coverage,"","Kostnad "+(c.b.n-c.b.missing)+" av "+c.b.n+" dygn")+'</div>';
   h+=heatingInsight(c,R,climate);
   h+='<section class="grp"><h3>Utveckling över tid</h3><div class="bar" role="group" aria-label="Välj mått i diagrammet">'+
@@ -4585,7 +4615,7 @@ async function renderModal(){
     const c0=await kortCtx(addDays(todayStr(),-400));
     const k=m.t==="daily"?mainKey():m.k;if(k==="tvtork")c0.S.tvtork=combinedLaundrySeries(c0.S);const name=m.t==="daily"?"Hela fastigheten · "+PROPS.find(p=>p.k===state.prop).name:(korts().find(x=>x[0]===k)||[0,({tvtork:"Tvätt och tork",tesla:"Tesla Model Y",zoe:"Renault ZOE",vp:"Värmepump",golv:"Golvvärme uterum",avl:"Avlopp",kok:"Köksfläkt",spot:"Spot köksbänk",traktor:"Traktor",d236:"Dekarsön 236"})[k]||k])[1];
     if(state.modal!==m)return;
-    const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber):null;if(state.modal!==m)return;
+    const climate=k==="uppv"?await climateDailyContext(c0.R,"235",c0.S[k],c0.S.tibber,true):null;if(state.modal!==m)return;
     const [switchDetails,runDetails,hourDetails]=await Promise.all([energySwitchDetails(k,c0.R),laundryRunsHtml(k,c0.R),submeterHourlyHtml(k,c0.R)]);if(state.modal!==m)return;
     body.innerHTML=unifiedEnergyModal(k,c0.S[k],c0.R,name,c0.S,climate)+hourDetails+switchDetails+runDetails;
     const mc=$("#mcmp");if(mc)mc.value=state.cmp;return;
