@@ -3985,13 +3985,19 @@ async function climateDailyContext(R,prop,T=null,house=null){
       if(validHeat(e)&&Number.isFinite(out))rows[d]={e,out,m:1440,kr:Number.isFinite(kr)?kr:null,legacy:true};
       continue;
     }
-    const a=archive[d],m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
+    let a=archive[d];const m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
+    if(prop==="235"&&(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m||!Number.isFinite(a.outSum))){
+      const quarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{};
+      let outMinutes=0,outSum=0;
+      for(let t=energyDayStart(d);t<energyDayStart(addDays(d,1));t+=900000){const o=quarters[new Date(t).toISOString()]?.stats?.["4"];if(Number.isFinite(o?.minutes)&&o.minutes>=14.25&&o.minutes<=15.1&&Number.isFinite(o.sum)){outMinutes+=Math.min(15,o.minutes);outSum+=o.sum/o.minutes*Math.min(15,o.minutes);}}
+      if(outMinutes>=0.95*m)a={...a,outMinutes,outSum,weatherRecovered:true};
+    }
     if(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m||!Number.isFinite(a.outSum))continue;
     if(prop==="235"){
       const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=validHeat(daily);
       const e=fromDaily?daily:a.heat;
       if(!validHeat(e)||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
-      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,estimated:!canonical||Math.abs(a.outMinutes-m)>0.1};
+      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,estimated:!canonical||!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1};
     }else{
       const e=a.hp;if(!Number.isFinite(e)||e<0||a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1||a.hpMinutes!==a.minutes)continue;
       rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,estimated:Math.abs(a.outMinutes-m)>0.1};
