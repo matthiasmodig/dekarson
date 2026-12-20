@@ -3202,17 +3202,18 @@ async function renderEnergyCheck(){
   // Rebuild missing daily category costs only from a fully covered, priced quarter day.
   // Never mix partial days or estimate a missing price as zero.
   const categoryQuarterPrices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
-  const categoryQuarterCostForDay=day=>{
+  const categoryQuarterDayForDay=day=>{
     const dayStart=energyDayStart(day),dayEnd=energyDayStart(addDays(day,1)),expected=(dayEnd-dayStart)/ENERGY_QUARTER;
-    const totals=Array(keys.length).fill(0);let count=0;
+    const energy=Array(keys.length).fill(0),costs=Array(keys.length).fill(0);let count=0,total=0,totalCost=0;
     for(let ms=dayStart;ms<dayEnd;ms+=ENERGY_QUARTER){
       const t=new Date(ms).toISOString(),r=quarters[t],rate=comparisonRate(categoryQuarterPrices,t,prop);
       if(!r||r.minutes<14.25||r.minutes>15.1||!Number.isFinite(rate))return null;
       const values=is235?keys.map(k=>energyQuarterValue(k==="heat"?"uppv":k==="house"?"hush":k==="ev"?"elbil":"ovr",r)):[energyQuarterValue("vp236",r),Number.isFinite(r.e)&&Number.isFinite(r.hp)?r.e-r.hp:null];
-      if(!values.every(v=>Number.isFinite(v)&&v>=0))return null;
-      values.forEach((v,i)=>totals[i]+=v*rate);count++;
+      const e=is235?energyQuarterValue("tibber",r):energyQuarterValue("d236",r);
+      if(!values.every(v=>Number.isFinite(v)&&v>=0)||!Number.isFinite(e)||e<0)return null;
+      values.forEach((v,i)=>{energy[i]+=v;costs[i]+=v*rate;});total+=e;totalCost+=e*rate;count++;
     }
-    return count===expected?Object.fromEntries(keys.map((k,i)=>[k,totals[i]])):null;
+    return count===expected?{energy,costs:Object.fromEntries(keys.map((k,i)=>[k,costs[i]])),total,totalCost,minutes:count*15}:null;
   };
   const res=state.eaRes||"auto";
   const detailedDay=R.s===today||Object.keys(quarters).some(t=>energyLocalTime.format(Date.parse(t)).slice(0,10)===R.s);
@@ -3264,13 +3265,18 @@ async function renderEnergyCheck(){
     }catch(e){/* mätt arkiv förblir tillgängligt */}
   }
   if(dailyMode){
-    for(const row of rows){
-      if(row.d<start||row.d>=today||row.d>R.e)continue;
-      const hasAll=keys.every(k=>Number.isFinite(row.categoryCost?.[k]));
-      if(hasAll)continue;
-      const rebuilt=categoryQuarterCostForDay(row.d);
+    for(let day=start;day<=R.e&&day<today;day=addDays(day,1)){
+      const rebuilt=categoryQuarterDayForDay(day);
       if(!rebuilt)continue;
-      row.categoryCost={...(row.categoryCost||{}),...rebuilt};
+      const row=rows.find(r=>r.d===day);
+      if(row){
+        const hasAll=keys.every(k=>Number.isFinite(row.categoryCost?.[k]));
+        if(!hasAll)row.categoryCost={...(row.categoryCost||{}),...rebuilt.costs};
+        if(!Number.isFinite(row.cost))row.cost=rebuilt.totalCost;
+      }else{
+        rows.push({d:day,t:day,e:rebuilt.total,m:rebuilt.minutes,pm:rebuilt.minutes,cost:rebuilt.totalCost,
+          vals:rebuilt.energy,bad:false,categoryCost:rebuilt.costs,quarterRecovered:true});
+      }
     }
   }
   let olderError=false,olderTempError=false;
