@@ -4023,8 +4023,8 @@ function climateCoverageText(rows,expected){
   if(!rows.length||!(expected>0))return "Temperaturunderlag saknas";
   if(rows.some(r=>r.legacy))return "Äldre temperaturunderlag · täckning okänd";
   const observed=rows.reduce((n,r)=>n+Math.min(r.m,r.weatherMinutes??r.m),0);
-  const pct=Math.min(100,100*observed/expected);
-  return fmt(pct,1)+" % temperaturunderlag"+(rows.some(r=>r.weatherPartial)||pct<95?" · preliminärt kWh/GD":"");
+  const pct=Math.min(100,100*observed/expected),sampled=rows.some(r=>r.weatherSampled);
+  return fmt(pct,1)+" % temperaturunderlag"+(sampled?" · kompletterat med glesa Homey-mätningar":rows.some(r=>r.weatherPartial)||pct<95?" · preliminärt kWh/GD":"");
 }
 function climateExpectedMinutes(s,e,today=todayStr()){
   if(!s||!e||s>e||s>today)return 0;
@@ -4038,7 +4038,7 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
   const end=R.e;
   let report=T?.kwh||{},totals=house?.kwh||{};
   if(!isDemo()){
-    const results=await Promise.allSettled([start<ENERGY_HISTORY_START&&cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{},prop==="235"&&!house&&cfg.ids.tibber?fetchMerged(cfg.ids.tibber,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
+    const results=await Promise.allSettled([cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{},prop==="235"&&!house&&cfg.ids.tibber?fetchMerged(cfg.ids.tibber,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
     if(results[0].status==="fulfilled")older=results[0].value||{};
     if(results[1].status==="fulfilled")D=results[1].value||{};
     if(results[2].status==="fulfilled"&&!T)report=results[2].value||{};
@@ -4078,6 +4078,13 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
     }
     let a=archive[d];const m=(energyDayStart(addDays(d,1))-energyDayStart(d))/60000;
     if(prop==="235"||prop==="236"&&a)a=climateWeatherForDay(a,d,quarters,m,allowPartial);
+    // NIBE quarter weather can have gaps even when Homey still has BT1 daily samples.
+    // Fill only the uncovered minutes with the sampled daily mean and mark the day estimated.
+    if(Number.isFinite(older[d])&&(!a||!Number.isFinite(a.outMinutes)||a.outMinutes<0.95*m)){
+      const covered=Number.isFinite(a?.outMinutes)?Math.max(0,Math.min(m,a.outMinutes)):0;
+      const sum=Number.isFinite(a?.outSum)?a.outSum:0;
+      a={...(a||{}),outMinutes:m,outSum:sum+older[d]*(m-covered),weatherRecovered:true,weatherSampled:true,weatherQuarterMinutes:covered};
+    }
     if(!a||!Number.isFinite(a.outMinutes)||!(a.outMinutes>0)||!Number.isFinite(a.outSum)||a.outMinutes<0.95*m&&!allowPartial)continue;
     if(prop==="235"){
       const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=validHeat(daily);
