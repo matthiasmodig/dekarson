@@ -1,12 +1,14 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { runGoogleShadow, readGoogleSheets, verifierConfigured } from "./energy-verifier-google.mjs";
+import { runGoogleShadow, readGoogleSheets, verifierConfigured, readClimateSheets } from "./energy-verifier-google.mjs";
 import { datasets, verifySnapshot } from "./energy-verifier.mjs";
 import { exportFeedback } from "./energy-export-feedback.mjs";
+import { normalizeClimateSnapshot, verifyClimateSnapshot } from "./climate-verifier.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
 let shadowRunning=null,shadowCache=null,lastScheduled=0,scheduledFeedback=null;
+let climateRunning=null,climateReport=null,climateLast=0;
 let page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 function replace(a,b){if(!page.includes(a))throw Error("Preview anchor missing: "+a);page=page.replace(a,b);}
 replace('let cfg=activeCfg();','let cfg=activeCfg();cfg.mode="cloud";cfg.workerUrl=location.origin+"/preview-api";cfg.demo=false;');
@@ -93,6 +95,27 @@ const server=http.createServer(async(req,res)=>{
    console.log("ENERGY_SHADOW_SCHEDULED_START "+JSON.stringify({receivedAt:new Date(lastScheduled).toISOString(),entries:Object.values(queues).map(q=>Object.keys(q).length)}));
    shadowRunning=processScheduled(queues).catch(()=>console.log("ENERGY_SHADOW_SCHEDULED_FAILED")).finally(()=>{shadowRunning=null;});
    return json(res,202,{accepted:true,mode:"shadow-read-only"});
+  }
+  // This route only reads Google Sheets; it cannot change Homey or the heat pump.
+  if(url.pathname==="/climate-verification"&&req.method==="GET"){
+   if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
+   if(climateRunning||!climateReport||now-Date.parse(climateReport.checkedAt)>900000)return json(res,409,{error:"Fresh climate verification not ready"});
+   return json(res,200,climateReport);
+  }
+  if(url.pathname==="/climate-verification"&&req.method==="POST"){
+   if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
+   if(!process.env.CLIMATE_VERIFIER_SHEET_ID)return json(res,503,{error:"Climate source not configured"});
+   if(climateRunning||now-climateLast<300000)return json(res,429,{error:"Climate verification already running or recently accepted"});
+   let snapshot;try{snapshot=normalizeClimateSnapshot(await snapshotBody(req));}catch{return json(res,400,{error:"Invalid climate snapshot"});}
+   if(!snapshot)return json(res,400,{error:"Invalid climate snapshot"});
+   if(climateRunning||Date.now()-climateLast<300000)return json(res,429,{error:"Climate verification already running or recently accepted"});
+   climateLast=Date.now();climateReport=null;
+   climateRunning=(async()=>{try{
+    climateReport=verifyClimateSnapshot(snapshot,await readClimateSheets());
+    console.log("CLIMATE_VERIFICATION_RESULT "+JSON.stringify({checkedAt:climateReport.checkedAt,counts:climateReport.counts,sources:climateReport.sources}));
+   }catch(error){const status=String(error?.message||"").match(/^Read source returned (\d{3})$/)?.[1];console.warn("CLIMATE_VERIFICATION_FAILED "+JSON.stringify({reason:status?"http-"+status:"unavailable"}));}
+   finally{climateRunning=null;}})();
+   return json(res,202,{accepted:true,id:snapshot.id,mode:"read-only"});
   }
   if(!url.pathname.startsWith(prefix+"/"))return json(res,404,{error:"Sidan finns inte"});
   const path=url.pathname.slice(prefix.length),method=req.method;
