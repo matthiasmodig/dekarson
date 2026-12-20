@@ -3149,24 +3149,31 @@ async function flexLaundryPriceScore(window){
  if(!(reference>best+0.0001))return {score:null,energy,actual,reference,best,reason:"Ingen tydlig prisskillnad inom helgfönstret."};
  return {score:Math.max(0,Math.min(50,50*(reference-actual)/(reference-best))),energy,actual,reference,best,span};
 }
+let flexScoreFrom="",flexScoreTo="";
 async function flexScoreCardHtml(){
- const now=Date.now(),w=flexWeekendWindow(now),quarters=comparisonQuarters("235"),weatherQuarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},current=flexWindowEnergy(w.start,w.end,quarters,weatherQuarters),history=[];
- for(let n=1;n<=4;n++){const x=flexWindowEnergy(w.start-n*7*86400000,w.end-n*7*86400000,quarters,weatherQuarters);if(x)history.push(x);}
- let energyScore=null,energyDetail="Kräver minst två kompletta jämförelsehelger och temperaturunderlag.";
+ const now=Date.now(),latest=flexWeekendWindow(now);
+ if(!flexScoreFrom||!flexScoreTo){flexScoreFrom=addDays(todayStr(),-7);flexScoreTo=addDays(todayStr(),-1);}
+ const valid=flexScoreFrom<=flexScoreTo&&flexScoreTo<=todayStr();
+ const startAt=energyDayStart(flexScoreFrom),requestedEnd=energyDayStart(addDays(flexScoreTo,1)),endAt=Math.min(requestedEnd,Math.floor(now/ENERGY_QUARTER)*ENERGY_QUARTER);
+ const span=endAt-startAt,quarters=comparisonQuarters("235"),weatherQuarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{};
+ const current=valid&&span>0?flexWindowEnergy(startAt,endAt,quarters,weatherQuarters):null,history=[];
+ if(current){for(let n=1;n<=4;n++){const x=flexWindowEnergy(startAt-n*7*86400000,endAt-n*7*86400000,quarters,weatherQuarters);if(x)history.push(x);}}
+ let energyScore=null,energyDetail="Kräver minst två kompletta jämförelseperioder och temperaturunderlag.";
  if(current&&history.length>=2){
   const other=history.reduce((a,x)=>a+x.other,0)/history.length,heatRate=history.reduce((a,x)=>a+x.heatPerGd,0)/history.length,expected=other+heatRate*current.gd;
   if(expected>0){const saving=100*(expected-current.total)/expected;energyScore=Math.max(0,Math.min(50,saving/10*50));energyDetail=fmt(current.total,1)+" av "+fmt(expected,1)+" förväntade kWh · "+fmt(saving,1)+" % · uppvärmning temperaturjusterad.";}
  }
- const prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},houseRows=[];
- for(let t=w.start;t<w.end;t+=ENERGY_QUARTER){const key=new Date(t).toISOString(),r=quarters[key],e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,rate=comparisonRate(prices,key,"235");if(!Number.isFinite(e)||!Number.isFinite(rate)){houseRows.length=0;break;}houseRows.push({e,m:15,rate});}
- const housePrice=houseRows.length===w.hours*4?observedPricePerformance(houseRows):null;
+ const houseRows=[];
+ if(valid&&span>0)for(let t=startAt;t<endAt;t+=ENERGY_QUARTER){const key=new Date(t).toISOString(),r=quarters[key],e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,rate=comparisonRate(prices,key,"235");if(!Number.isFinite(e)||!Number.isFinite(rate)){houseRows.length=0;break;}houseRows.push({e,m:15,rate});}
+ const housePrice=houseRows.length===span/ENERGY_QUARTER?observedPricePerformance(houseRows):null;
  const housePct=housePrice&&housePrice.average>0?100*(housePrice.average-housePrice.paid)/housePrice.average:null;
- const houseScore=Number.isFinite(housePct)?Math.max(0,Math.min(25,housePct/5*25)):null;
- const laundry=await flexLaundryPriceScore(w).catch(()=>null),laundryScore=Number.isFinite(laundry?.score)?laundry.score/2:null;
- const priceScore=Number.isFinite(houseScore)&&Number.isFinite(laundryScore)?houseScore+laundryScore:null,total=Number.isFinite(energyScore)&&Number.isFinite(priceScore)?energyScore+priceScore:null;
- const dateLabel=labelDate(w.friday)+" 17:00 – "+labelDate(addDays(w.friday,2))+" 15:00",value=v=>Number.isFinite(v)?fmt(v,0)+" / 50":"– / 50";
- const stateText=total==null?"Underlag saknas för fullständig poäng.":total>=90?"Exceptionell helg":total>=80?"Mycket bra helg":total>=70?"Bra helg":total>=60?"Godkänd helg":"Det finns förbättringspotential.";
- return '<section class="grp flex-score" style="margin-top:14px"><h3>Påverkbar förbrukning · energipoäng</h3><div class="card"><div class="note">Senaste avslutade helg · '+esc(dateLabel)+'</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0"><div style="font-size:34px;font-weight:750;line-height:1.1">'+(total==null?'–':fmt(total,0)+' / 100')+'</div><b>'+stateText+'</b></div><div class="grid"><div class="tile compact"><div class="l">Energibesparing</div><div class="v">'+value(energyScore)+'</div><div class="s">'+esc(energyDetail)+'</div></div><div class="tile compact"><div class="l">Priseffektivitet</div><div class="v">'+value(priceScore)+'</div><div class="s">'+(Number.isFinite(houseScore)?'Hela huset '+fmt(houseScore,0)+'/25 · prisavvikelse '+fmt(housePct,2)+' %':'Hela husets kompletta kvartsvärden och priser saknas')+' · '+(Number.isFinite(laundryScore)?'Tvätt/tork '+fmt(laundryScore,0)+'/25 · '+fmt(laundry.energy,2)+' kWh · faktisk '+fmt(laundry.actual,2)+' kr mot bästa '+fmt(laundry.best,2)+' kr':'Tvätt/tork kräver kompletta timvärden för alla tre mätare och helgpriser')+'</div></div></div><div class="note">Energidelen omfattar hela husets uppmätta förbrukning, inklusive uppvärmning, hushållsel, elbil och övrigt. Uppvärmningen jämförs temperaturkorrigerat mot tidigare helger. Prisdelen flyttar den samlade uppmätta tvätt- och torkprofilen som ett sammanhängande paket inom fredag 17:00–söndag 15:00; tvätt, torktumlare och torkskåp behåller sin inbördes följd och torkningen får ske direkt efter tvätten. Saknade kvartsvärden, timvärden eller priser ger ingen poäng – de räknas aldrig som noll. Eldning syns positivt när värmepumpens köpta energi per graddag sjunker. Innetemperaturen ska följas parallellt så att en komfortsänkning inte misstolkas som en besparing.</div></div></section>';
+ const priceScore=Number.isFinite(housePct)?Math.max(0,Math.min(50,housePct/5*50)):null;
+ const total=Number.isFinite(energyScore)&&Number.isFinite(priceScore)?energyScore+priceScore:null;
+ const dateLabel=valid?labelDate(flexScoreFrom)+" – "+labelDate(flexScoreTo):"Ogiltigt datumintervall",value=v=>Number.isFinite(v)?fmt(v,0)+" / 50":"– / 50";
+ const stateText=total==null?"Underlag saknas för fullständig poäng.":total>=90?"Exceptionellt resultat":total>=80?"Mycket bra resultat":total>=70?"Bra resultat":total>=60?"Godkänt resultat":"Det finns förbättringspotential.";
+ const detail=Number.isFinite(priceScore)?"Hela husets betalda snitt "+fmt(housePrice.paid,3)+" kr/kWh mot tidsvägt referenspris "+fmt(housePrice.average,3)+" kr/kWh · "+fmt(housePct,2)+" % prisfördel.":"Hela periodens kompletta kvartsvärden och priser saknas.";
+ const coverage=valid&&span>0?houseRows.length+" av "+(span/ENERGY_QUARTER)+" kvartsvärden med både energi och pris":"Välj ett giltigt datumintervall.";
+ return '<section class="grp flex-score" style="margin-top:14px"><h3>Påverkbar förbrukning · energipoäng</h3><div class="card"><div class="bar"><label>Från <input type="date" id="flex-score-from" value="'+esc(flexScoreFrom)+'" max="'+todayStr()+'"></label><label>Till <input type="date" id="flex-score-to" value="'+esc(flexScoreTo)+'" max="'+todayStr()+'"></label></div><div class="note">Vald period · '+esc(dateLabel)+'</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0"><div style="font-size:34px;font-weight:750;line-height:1.1">'+(total==null?'–':fmt(total,0)+' / 100')+'</div><b>'+stateText+'</b></div><div class="grid"><div class="tile compact"><div class="l">Energibesparing · 50 p</div><div class="v">'+value(energyScore)+'</div><div class="s">'+esc(energyDetail)+'</div></div><div class="tile compact"><div class="l">Priseffektivitet · 50 p</div><div class="v">'+value(priceScore)+'</div><div class="s">'+esc(detail)+'</div></div></div><div class="note">'+esc(coverage)+'. Jämförelseperioderna är samma antal dagar och klockslag, förskjutna en, två, tre och fyra veckor bakåt; minst två kompletta perioder krävs. Energibesparingen temperaturkorrigerar uppvärmningen mot graddagar. Prispoängen utgår från hela husets faktiska energiförbrukning och när den användes. Tvätt, torktumlare och torkskåp ingår därmed automatiskt i helhetens energi- och prisutfall; ingen separat poäng eller bonus ges när maskinerna står stilla. Saknade mätvärden eller priser ger inte nollpoäng utan gör underlaget ofullständigt. Eldning kan ge positivt utfall genom minskat köpt värmebehov, men inomhuskomforten måste följas parallellt.</div></div></section>';
 }
 
 function flexPolicyHtml(){
@@ -7694,6 +7701,7 @@ document.addEventListener("change",async e=>{
     if(t.id==="cmp"){state.cmp=t.value;draw();return;}
     if(t.id==="h236d"){state.h236d=t.value;state.h236m=t.value.slice(0,7);draw();return;}
     if(t.id==="h236m"){state.h236m=t.value;draw();return;}
+    if(t.id==="flex-score-from"||t.id==="flex-score-to"){if(t.id==="flex-score-from")flexScoreFrom=t.value;else flexScoreTo=t.value;draw();return;}
     if(t.id==="from"){state.from=t.value;draw();return;}
     if(t.id==="to"){state.to=t.value;draw();return;}
     if(t.id==="imp"){const f=t.files[0];if(!f)return;const j=JSON.parse(await f.text());const d=clone(DEFAULTS);
