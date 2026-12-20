@@ -2438,6 +2438,7 @@ async function renderOversikt(){
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
+    h+=await flexScoreCardHtml();
   }else{
     h+=`<section class="grp" style="margin-top:14px"><h3>Effekt · Dekarsön 236</h3>`+await medelEffektHtml()+`</section>`;
     h+=`<div class="grid">`+tile("Effekt just nu",e.w!=null?fmt(e.w,0):"–","W","Dekarsön 236","hero")+(()=>{const b=liveBoth();return dualTile("","Denna månad",{v:b.kr.month,un:"kr"},{v:b.kw.month,un:"kWh"})+dualTile("","I år",{v:b.kr.year,un:"kr"},{v:b.kw.year,un:"kWh"});})()+`</div>`;
@@ -3099,9 +3100,70 @@ function verifiedFlexScore(windows){
  const opportunity=valid.reduce((n,w)=>n+w.reference-w.best,0),captured=valid.reduce((n,w)=>n+w.reference-w.actual,0);
  return {score:opportunity>0?100*captured/opportunity:null,opportunity,captured,count:valid.length};
 }
+
+function flexWeekendWindow(now=Date.now()){
+ const today=todayStr(),weekday=new Date(energyDayStart(today)+12*3600000).getUTCDay();
+ let friday=addDays(today,-((weekday+2)%7));
+ let start=energyDayStart(friday)+17*3600000,end=energyDayStart(addDays(friday,2))+15*3600000;
+ if(now<end){friday=addDays(friday,-7);start=energyDayStart(friday)+17*3600000;end=energyDayStart(addDays(friday,2))+15*3600000;}
+ return {friday,start,end,hours:(end-start)/3600000};
+}
+function flexWindowEnergy(start,end,quarters){
+ const total=[],heat=[],degree=[];let complete=true;
+ for(let t=start;t<end;t+=ENERGY_QUARTER){
+  const r=quarters[new Date(t).toISOString()],e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,h=r&&r.minutes>=14.25?energyQuarterValue("uppv",r):null;
+  if(!Number.isFinite(e)||!Number.isFinite(h)||!Number.isFinite(r.out)){complete=false;break;}
+  total.push(e);heat.push(h);degree.push(Math.max(0,17-r.out)/4);
+ }
+ if(!complete||total.length!==(end-start)/ENERGY_QUARTER)return null;
+ const gd=degree.reduce((a,b)=>a+b,0),all=total.reduce((a,b)=>a+b,0),he=heat.reduce((a,b)=>a+b,0);
+ return gd>0?{total:all,heat:he,other:Math.max(0,all-he),gd,heatPerGd:he/gd}:null;
+}
+async function flexLaundryPriceScore(window){
+ const ids=[cfg.ids.tvm,cfg.ids.tkt,cfg.ids.tsk];
+ if(isDemo()||ids.some(x=>!x))return null;
+ const logs=await Promise.all(ids.map(id=>logEntries(id,"meter_power","last7Days").catch(()=>[])));
+ const startHour=window.start,endHour=window.end,hours=window.hours,profiles=logs.map(entries=>{
+  const points=new Map();
+  for(const x of entries){const t=Date.parse(x.t);if(Number.isFinite(t)&&t>=startHour&&t<=endHour&&t%3600000===0&&Number.isFinite(Number(x.v)))points.set(t,Number(x.v));}
+  const out=[];
+  for(let i=0;i<hours;i++){const a=startHour+i*3600000,b=a+3600000;if(!points.has(a)||!points.has(b))return null;const d=points.get(b)-points.get(a);if(!Number.isFinite(d)||d<-.001)return null;out.push(Math.max(0,d));}
+  return out;
+ });
+ if(profiles.some(x=>!x))return null;
+ const load=Array.from({length:hours},(_,i)=>profiles.reduce((n,p)=>n+p[i],0));
+ const prices=readComparisonHistory("17a9cfd8-fe4f-4265-b36e-1166f8899fa3").quarters||{},rates=[];
+ for(let i=0;i<hours;i++){
+  const q=Array.from({length:4},(_,j)=>prices[new Date(startHour+i*3600000+j*ENERGY_QUARTER).toISOString()]?.rate235);
+  if(!q.every(Number.isFinite))return null;
+  rates.push(q.reduce((a,b)=>a+b,0)/4);
+ }
+ const energy=load.reduce((a,b)=>a+b,0);if(energy<=0)return null;
+ const actual=load.reduce((a,e,i)=>a+e*rates[i],0),reference=energy*rates.reduce((a,b)=>a+b,0)/rates.length;
+ const active=load.map((e,i)=>e>0?i:-1).filter(i=>i>=0);if(!active.length)return null;
+ const first=active[0],last=active[active.length-1],profile=load.slice(first,last+1),span=profile.length;
+ let best=Infinity;
+ for(let offset=0;offset+span<=hours;offset++){let cost=0;for(let i=0;i<span;i++)cost+=profile[i]*rates[offset+i];if(cost<best)best=cost;}
+ if(!(reference>best+0.0001))return {score:null,energy,actual,reference,best,reason:"Ingen tydlig prisskillnad inom helgfönstret."};
+ return {score:Math.max(0,Math.min(50,50*(reference-actual)/(reference-best))),energy,actual,reference,best,span};
+}
+async function flexScoreCardHtml(){
+ const now=Date.now(),w=flexWeekendWindow(now),quarters=comparisonQuarters("235"),current=flexWindowEnergy(w.start,w.end,quarters),history=[];
+ for(let n=1;n<=4;n++){const x=flexWindowEnergy(w.start-n*7*86400000,w.end-n*7*86400000,quarters);if(x)history.push(x);}
+ let energyScore=null,energyDetail="Kräver minst två kompletta jämförelsehelger och temperaturunderlag.";
+ if(current&&history.length>=2){
+  const other=history.reduce((a,x)=>a+x.other,0)/history.length,heatRate=history.reduce((a,x)=>a+x.heatPerGd,0)/history.length,expected=other+heatRate*current.gd;
+  if(expected>0){const saving=100*(expected-current.total)/expected;energyScore=Math.max(0,Math.min(50,saving/10*50));energyDetail=fmt(current.total,1)+" av "+fmt(expected,1)+" förväntade kWh · "+fmt(saving,1)+" % · uppvärmning temperaturjusterad.";}
+ }
+ const laundry=await flexLaundryPriceScore(w).catch(()=>null),priceScore=Number.isFinite(laundry?.score)?laundry.score:null,total=Number.isFinite(energyScore)&&Number.isFinite(priceScore)?energyScore+priceScore:null;
+ const dateLabel=labelDate(w.friday)+" 17:00 – "+labelDate(addDays(w.friday,2))+" 15:00",value=v=>Number.isFinite(v)?fmt(v,0)+" / 50":"– / 50";
+ const stateText=total==null?"Underlag saknas för fullständig poäng.":total>=90?"Exceptionell helg":total>=80?"Mycket bra helg":total>=70?"Bra helg":total>=60?"Godkänd helg":"Det finns förbättringspotential.";
+ return '<section class="grp flex-score" style="margin-top:14px"><h3>Påverkbar förbrukning · energipoäng</h3><div class="card"><div class="note">Senaste avslutade helg · '+esc(dateLabel)+'</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0"><div style="font-size:34px;font-weight:750;line-height:1.1">'+(total==null?'–':fmt(total,0)+' / 100')+'</div><b>'+stateText+'</b></div><div class="grid"><div class="tile compact"><div class="l">Energibesparing</div><div class="v">'+value(energyScore)+'</div><div class="s">'+esc(energyDetail)+'</div></div><div class="tile compact"><div class="l">Priseffektivitet · tvätt och tork</div><div class="v">'+value(priceScore)+'</div><div class="s">'+(laundry?fmt(laundry.energy,2)+' kWh · faktisk '+fmt(laundry.actual,2)+' kr · bästa genomförbara förskjutning '+fmt(laundry.best,2)+' kr':'Kräver kompletta timvärden för tvättmaskin, torktumlare och torkskåp samt samtliga helgpriser.')+'</div></div></div><div class="note">Energidelen omfattar hela husets uppmätta förbrukning, inklusive uppvärmning, hushållsel, elbil och övrigt. Uppvärmningen jämförs temperaturkorrigerat mot tidigare helger. Prisdelen flyttar den samlade uppmätta tvätt- och torkprofilen som ett sammanhängande paket inom fredag 17:00–söndag 15:00; tvätt, torktumlare och torkskåp behåller sin inbördes följd och torkningen får ske direkt efter tvätten. Saknade kvartsvärden, timvärden eller priser ger ingen poäng – de räknas aldrig som noll. Eldning premieras genom lägre köpt uppvärmningsenergi per graddag, förutsatt att inomhuskomforten bibehålls.</div></div></section>';
+}
+
 function flexPolicyHtml(){
- const policy=[["Diskmaskin","Nattlig prisstyrning","Normal körning 21:00–06:00. Jämför körningens energi-viktade pris med dygnets tidsvägda genomsnitt. Välj billigaste genomförbara start för hela programmet."],["Tvättmaskin","Villkorad tidsstyrning","Tillåtet startfönster fredag 18:00–måndag 03:00. Programmet får fortsätta efter 03:00. Jämför körningens energi-viktade pris med berörda dygns genomsnitt och räkna total kostnad för hela tvätt- och torkpaketet."],["Torktumlare","Omedelbar följdlast","Startas snarast när tvättmaskinen är klar. Får köras samtidigt med torkskåpet; deras faktiska kostnad räknas med i hela körningspaketet."],["Torkskåp","Omedelbar följdlast","Startas snarast när tvättmaskinen är klar. Får köras samtidigt med torktumlaren; följ faktisk energianvändning."],["Traktor batteriladdning","Homey-flödesstyrd","Använd det aktiva flödets tider och villkor som källa. Bedöm endast laddtillfällen med identifierat behov och faktisk mätning."],["Traktor motorvärmare","Väder- och avfärdsstyrd","Aktiveras vid snö, cirka 3 timmar före användning. Bedöms separat från batteriladdning och får inte försämra startberedskap."],["Entréplatta","Säkerhetsstyrd · svår att påverka","Körs på dygnets billigare timmar. Ingen poäng om en säker och verifierad flyttmöjlighet inte kan visas."],["Golvvärme uterum","Behovsstyrd · svår att påverka","Körs endast vid behov. Tidigare noterat: på under 10 °C och av vid 15 °C betongtemperatur; säkerhets- och komfortbehov går före pris."],["Hushållsström/restpost","Ingen egen poäng","Samlingskategori utan säker uppdelning per apparat; följ trend men tillskriv inte enskilda beteenden."]];
- return '<section class="grp"><h3>Påverkbar förbrukning</h3><div class="card"><div class="note">Dygnets tidsvägda genomsnittspris är gemensamt riktmärke för prisutfallet. För varje körning räknas också faktisk kostnad timme för timme utifrån maskinernas energiprofil; den avgör vilket genomförbart alternativ som kostar minst. En körning med några dyra timmar kan därför fortfarande vara billigare än en uppdelning över flera dagar. Diskmaskinens normala fönster är 21:00–06:00. Tvättmaskinens startfönster är fredag 18:00–måndag 03:00 och programmet får fortsätta efter 03:00. Torktumlare och torkskåp startas snarast efter tvätten och får köras samtidigt. Bara tvättmaskinens start flyttas i jämförelsen. En dag utan körning ger inget avdrag. Entréplatta och uterum får ingen poäng när behovet inte rimligen kan flyttas.</div><details class="hpo-more"><summary>Villkor per förbrukare</summary><div class="hp-table-scroll"><table><thead><tr><th>Förbrukare</th><th>Bedömning</th><th>Villkor före poäng</th></tr></thead><tbody>'+policy.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details></div></section>';
+ const policy=[["Diskmaskin","Nattlig prisstyrning","Normal körning 21:00–06:00. Jämför körningens energi-viktade pris med dygnets tidsvägda genomsnitt. Välj billigaste genomförbara start för hela programmet."],["Tvättmaskin","Villkorad tidsstyrning","Bedömningsfönster fredag 17:00–söndag 15:00. Tvättmaskinens, torktumlarens och torkskåpets uppmätta energiprofil bedöms som ett sammanhängande paket. Hela paketet jämförs med billigaste möjliga tidsförskjutning inom helgfönstret; torkning får ske direkt efter tvätten."],["Torktumlare","Omedelbar följdlast","Startas snarast när tvättmaskinen är klar. Får köras samtidigt med torkskåpet; deras faktiska kostnad räknas med i hela körningspaketet."],["Torkskåp","Omedelbar följdlast","Startas snarast när tvättmaskinen är klar. Får köras samtidigt med torktumlaren; följ faktisk energianvändning."],["Traktor batteriladdning","Homey-flödesstyrd","Använd det aktiva flödets tider och villkor som källa. Bedöm endast laddtillfällen med identifierat behov och faktisk mätning."],["Traktor motorvärmare","Väder- och avfärdsstyrd","Aktiveras vid snö, cirka 3 timmar före användning. Bedöms separat från batteriladdning och får inte försämra startberedskap."],["Entréplatta","Säkerhetsstyrd · svår att påverka","Körs på dygnets billigare timmar. Ingen poäng om en säker och verifierad flyttmöjlighet inte kan visas."],["Golvvärme uterum","Behovsstyrd · svår att påverka","Körs endast vid behov. Tidigare noterat: på under 10 °C och av vid 15 °C betongtemperatur; säkerhets- och komfortbehov går före pris."],["Hushållsström/restpost","Ingen egen poäng","Samlingskategori utan säker uppdelning per apparat; följ trend men tillskriv inte enskilda beteenden."]];
+ return '<section class="grp"><h3>Påverkbar förbrukning</h3><div class="card"><div class="note">Dygnets tidsvägda genomsnittspris är gemensamt riktmärke för prisutfallet. För varje körning räknas också faktisk kostnad timme för timme utifrån maskinernas energiprofil; den avgör vilket genomförbart alternativ som kostar minst. En körning med några dyra timmar kan därför fortfarande vara billigare än en uppdelning över flera dagar. Diskmaskinens normala fönster är 21:00–06:00. Tvätt och tork bedöms som ett sammanhängande paket fredag 17:00–söndag 15:00. Hela uppmätta profilen flyttas tillsammans i prisjämförelsen så att torkningen kan ske direkt efter tvätten. En dag utan körning ger inget avdrag. Entréplatta och uterum får ingen poäng när behovet inte rimligen kan flyttas.</div><details class="hpo-more"><summary>Villkor per förbrukare</summary><div class="hp-table-scroll"><table><thead><tr><th>Förbrukare</th><th>Bedömning</th><th>Villkor före poäng</th></tr></thead><tbody>'+policy.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details></div></section>';
 }
 function observedPricePerformance(rows){
  const valid=rows.filter(r=>!r.legacy&&Number.isFinite(r.rate)&&Number.isFinite(r.e)&&r.e>=0&&Number.isFinite(r.m)&&r.m>0);
