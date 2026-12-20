@@ -28,8 +28,8 @@ const energyAnalysisEnd=html.indexOf("\nasync function ",energyAnalysisStart+1);
 const energyAnalysis=html.slice(energyAnalysisStart,energyAnalysisEnd>energyAnalysisStart?energyAnalysisEnd:undefined);
 assert.ok(energyAnalysis.includes("await loadV2Quarters();"), "Energy analysis must load V2 quarter history");
 assert.ok(energyAnalysis.includes("...(state.v2Quarters?.[prop]||{})"), "Energy analysis must merge V2 quarters with legacy fallback");
-assert.ok(energyAnalysis.includes("categoryQuarterDayForDay"), "Daily category costs must be recoverable from quarter history");
-assert.ok(energyAnalysis.includes("count===expected?Object.fromEntries"), "Daily category cost recovery must require full quarter coverage");
+assert.ok(energyAnalysis.includes("const categoryQuarterDayForDay=day=>"), "Daily category costs must be recoverable from quarter history");
+assert.ok(energyAnalysis.includes("return count===expected?{energy,costs:Object.fromEntries"), "Daily category cost recovery must require full quarter coverage");
 assert.ok(energyAnalysis.includes("!Number.isFinite(rate)"), "Daily category cost recovery must require every quarter price");
 
 await import("../analysis/analytics.test.mjs");
