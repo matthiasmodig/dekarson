@@ -2419,11 +2419,13 @@ function overviewTodayComparison(){
  const signed=(v,d=1)=>Number.isFinite(v)?(v>0?"+":"")+fmt(v,d):"–";
  const change=(a,b,u,d=1)=>Number.isFinite(a)&&Number.isFinite(b)?'<span style="color:var('+(a<=b?"--good":"--bad")+')">'+signed(a-b,d)+' '+u+(b>0?' · '+signed(100*(a-b)/b,1)+' %':'')+'</span>':"–";
  const line=(label,value)=>'<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><span>'+label+'</span><b>'+value+'</b></div>';
- const a=pair.matched.reduce((n,r)=>n+r.values[0],0),b=pair.matched.reduce((n,r)=>n+r.values[1],0),ok=pair.expected>0&&pair.missing===0;
+ const matched=pair.matched.length,has=matched>0,full=has&&pair.expected===matched;
+ const a=has?pair.matched.reduce((n,r)=>n+r.values[0],0):null,b=has?pair.matched.reduce((n,r)=>n+r.values[1],0):null;
  const weather=pair.matched.filter(r=>r.times.every(t=>{const x=nibe[t]?.stats?.["4"];return x?.minutes>=14.25&&Number.isFinite(x.sum)}));
  const ratio=i=>{const gd=weather.reduce((n,r)=>{const x=nibe[r.times[i]].stats["4"];return n+Math.max(0,base-x.sum/x.minutes)*15/1440},0);return gd>0?weather.reduce((n,r)=>n+r.values[i],0)/gd:null};
- const g0=ratio(0),g1=ratio(1),gdOk=ok&&weather.length===pair.expected;
- const heat='<div class="s" style="border-top:1px solid var(--line);margin-top:8px;padding-top:7px;display:grid;gap:4px">'+line("Igår samma tid",ok?fmt(b,1)+" kWh":"–")+line("Skillnad",ok?change(a,b,"kWh"):"–")+line("Idag / igår",Number.isFinite(g0)||Number.isFinite(g1)?fmt(g0,2)+" / "+fmt(g1,2)+" kWh/GD":"–")+line("Skillnad kWh/GD",gdOk?change(g0,g1,"kWh/GD",2):"–")+'<div class="note">kWh/GD: '+degreeCoverageLabel(pair.expected>0?weather.length/pair.expected:0,"matchat energi- och temperaturunderlag")+' · Matchade avslutade kvartar · '+fmt(pair.minutes/60,2)+' h · bas '+fmt(base,1)+' °C'+(!ok||!gdOk?' · ofullständigt underlag':'')+'</div></div>';
+ const g0=ratio(0),g1=ratio(1),gdOk=Number.isFinite(g0)&&Number.isFinite(g1);
+ const energyCoverage=pair.expected>0?matched/pair.expected:0,weatherCoverage=pair.expected>0?weather.length/pair.expected:0;
+ const heat='<div class="s" style="border-top:1px solid var(--line);margin-top:8px;padding-top:7px;display:grid;gap:4px">'+line(full?"Igår samma tid":"Igår matchad tid",has?fmt(b,1)+" kWh":"–")+line("Idag matchad tid",has?fmt(a,1)+" kWh":"–")+line("Skillnad",has?change(a,b,"kWh"):"–")+line("Idag / igår",gdOk?fmt(g0,2)+" / "+fmt(g1,2)+" kWh/GD":"–")+line("Skillnad kWh/GD",gdOk?change(g0,g1,"kWh/GD",2):"–")+'<div class="note">Energi: '+matched+'/'+pair.expected+' kvartar ('+fmt(100*energyCoverage,1)+' %) · '+fmt(pair.minutes/60,2)+' h'+(!full?' · '+pair.missing+' kvartar saknas · delunderlag':'')+'</div><div class="note">kWh/GD: '+degreeCoverageLabel(weatherCoverage,"matchat energi- och temperaturunderlag")+' · '+weather.length+'/'+pair.expected+' kvartar · bas '+fmt(base,1)+' °C'+(weather.length!==pair.expected&&weather.length>0?' · delunderlag':'')+'</div></div>';
  return {heat,price:compactPriceOutcome(p,expected)};
 }
 function overviewAppendTile(html,extra){return html.replace(/<\/div>$/,extra+"</div>");}
@@ -2804,9 +2806,9 @@ function dayPaceText(metric,observed){
  const today=todayStr(),R=comparisonPeriod(today,today,"day"),[a,b]=partialEnergy({comparisonKey:"tibber"},R,metric);
  const unit=unitName(metric),elapsed=Date.now()-energyDayStart(today),length=energyDayStart(addDays(today,1))-energyDayStart(today);
  const forecast=elapsed>=3600000&&Number.isFinite(observed)?" · Dygnsprognos "+fmt(observed*length/elapsed,1)+" "+unit:"";
- if(!comparableTotals(a,b))return "Matchad timhistorik saknas"+forecast;
- const pct=b.v>0?delta(a.v,b.v,""):fmt(a.v-b.v,2)+" "+unit;
- return pct+" · "+fmt(a.minutes/60,2)+" h till senaste matchade mätintervall jämfört med igår"+forecast;
+ if(!a||!b||!Number.isFinite(a.v)||!Number.isFinite(b.v)||!a.n||!b.n||a.minutes!==b.minutes||!(a.expected>0)||a.expected!==b.expected)return "Matchad historik saknas"+forecast;
+ const pct=b.v>0?delta(a.v,b.v,""):fmt(a.v-b.v,2)+" "+unit,coverage=a.coverage??0;
+ return pct+" · "+fmt(a.minutes/60,2)+" h matchat mot igår"+(a.missing>0?" · "+fmt(100*coverage,1)+" % · delunderlag":"")+forecast;
 }
 function catPowerHtml(overviewRow=""){
   const c=catPower(),w=x=>x==null?"–":fmt(x,0),pc=x=>c.hus>0&&x!=null?fmt(x/c.hus*100,0)+" % av huset":"";
