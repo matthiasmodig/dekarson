@@ -2510,6 +2510,38 @@ async function loadDagbok(){
     }catch(e){errors.push(e.message);}
     state.historyV2Error=errors.join(", ");
     if(!v)throw Error("Dygnshistorik saknas");
+
+    // Fill missing completed daily rows from V2 quarter history. Never replace
+    // an existing daily/archive value and never treat partial coverage as zero.
+    const addQuarterDays=(ds,prop)=>{
+      if(!ds||ds.period!=="quarter"||ds.source!==prop||!Array.isArray(ds.rows))return;
+      const byDay=new Map();
+      for(const r of ds.rows){
+        const ms=Date.parse(r[0]);if(!Number.isFinite(ms))continue;
+        const day=stockholmDay(ms);if(day>=todayStr())continue;
+        const a=byDay.get(day)||[];a.push(r);byDay.set(day,a);
+      }
+      for(const [day,rows] of byDay){
+        const expected=(energyDayStart(addDays(day,1))-energyDayStart(day))/60000;
+        const minutes=rows.reduce((n,r)=>n+(Number.isFinite(r[5])?r[5]:0),0);
+        if(Math.abs(minutes-expected)>0.1)continue;
+        const sumCol=col=>{const xs=rows.map(r=>r[col]);return xs.every(Number.isFinite)?xs.reduce((a,b)=>a+b,0):null;};
+        const total=sumCol(2),cost=sumCol(3);
+        if(!Number.isFinite(total)||total<0)continue;
+        const old=v[day]||(v[day]={});
+        const put=(key,kwh,kr=null)=>{if(!old[key]&&Number.isFinite(kwh)&&kwh>=0)old[key]={kwh,kr,source:"quarter-complete"};};
+        if(prop==="235"){
+          put("tibber",total,cost);
+          const heat=sumCol(6),house=sumCol(7),tesla=sumCol(8),zoe=sumCol(9),other=sumCol(10);
+          if([heat,house,tesla,zoe,other].every(Number.isFinite)){
+            put("uppv",heat);put("hushall",house);put("tesla",tesla);put("zoe",zoe);put("ovrigt",other);
+            put("elbil",tesla+zoe);
+          }
+        }else put("d236",total,cost);
+      }
+    };
+    const quarters=await Promise.allSettled(["235","236"].map(p=>energyHistory(p,"quarter")));
+    quarters.forEach((result,i)=>{if(result.status==="fulfilled")addQuarterDays(result.value,["235","236"][i]);});
   }
   state.dagbok={t:Date.now(),v};return v;
 }
