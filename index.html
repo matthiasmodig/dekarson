@@ -3298,7 +3298,13 @@ async function renderEnergyCheck(){
     periods.get(energyPeriodKey(resolution,r.t,r.d))?.rows.push(r);
   }
   const categoryCost=(r,i)=>{
-    if(r.daySource){const v=r.categoryCost[keys[i]];return !r.bad&&Number.isFinite(v)?v:null;}
+    if(r.daySource){
+      const v=r.categoryCost?.[keys[i]],measured=r.measuredRow,prior=measured?.categoryCost?.[keys[i]];
+      if(!r.bad&&Number.isFinite(v))return v;
+      // A Dagbok total can be newer than the category breakdown. Preserve a separately verified
+      // measured daily breakdown rather than blanking the category-cost chart for that day.
+      return measured&&!measured.bad&&Number.isFinite(prior)&&Number.isFinite(measured.cost)?prior:null;
+    }
     if(r.bad||Math.abs(r.pm-r.m)>0.001||!Number.isFinite(r.cost))return null;
     const value=!dailyMode?r.vals[i]*r.rate:is235?r.categoryCost[keys[i]]:i===0?r.categoryCost.hp:r.cost-r.categoryCost.hp;
     return Number.isFinite(value)?value:null;
