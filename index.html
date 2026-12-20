@@ -3156,9 +3156,13 @@ async function renderEnergyCheck(){
   const host=$("#p-energianalys");if(host)host.innerHTML='<section class="grp"><h2>Energianalys</h2><div class="card ux-loading" role="status"><b>Förbereder periodanalysen</b><div class="note">Hämtar mätvärden och jämförelsedata. Vyn uppdateras så snart underlaget är klart.</div></div></section>';
   const run=++energyDrawRun,R=calcRange(),prop=state.prop,is235=prop==="235",now=Date.now(),today=stockholmDay(new Date(now));
   const ids={"235":"d54eb778-ab2a-4087-88b4-c8a42ec8c57d","236":"7f433798-72cd-49e0-886d-bbc619644106"};
+  // Keep Energianalys on the same V2 quarter history as the other energy views.
+  // The legacy Homey variable remains a fallback; verified V2 rows take precedence
+  // according to mergeQuarters()' measured-row rules.
+  await loadV2Quarters();
   const variables=await loadVars();
   const read=id=>{try{return JSON.parse(Object.values(variables||{}).find(x=>x.id===id)?.value||"{}")}catch{return {}}};
-  const quarters=read(ids[prop]).quarters||{};
+  const quarters={...(read(ids[prop]).quarters||{}),...(state.v2Quarters?.[prop]||{})};
   const archive=read(ENERGY_DAILY_ARCHIVE_ID)[prop]||{};
   const keys=is235?["heat","house","ev","other"]:["hp","rest"];
   const names=is235?["Uppvärmning","Hushållsström","ELBIL","Övrigt"]:["Luftvärmepump","Övrig förbrukning"];
