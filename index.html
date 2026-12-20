@@ -3115,7 +3115,7 @@ function flexWindowEnergy(start,end,quarters,weatherQuarters){
   const e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,h=r&&r.minutes>=14.25?energyQuarterValue("uppv",r):null;
   const out=o?.minutes>=14.25&&Number.isFinite(o.sum)?o.sum/o.minutes:null;
   if(!Number.isFinite(e)||!Number.isFinite(h)||!Number.isFinite(out)){complete=false;break;}
-  total.push(e);heat.push(h);degree.push(Math.max(0,17-out)/4);
+  total.push(e);heat.push(h);degree.push(Math.max(0,17-out)/96);
  }
  if(!complete||total.length!==(end-start)/ENERGY_QUARTER)return null;
  const gd=degree.reduce((a,b)=>a+b,0),all=total.reduce((a,b)=>a+b,0),he=heat.reduce((a,b)=>a+b,0);
