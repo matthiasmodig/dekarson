@@ -4035,6 +4035,7 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
   let archive={},older={},D={};try{archive=JSON.parse(logicValue(ENERGY_DAILY_ARCHIVE_ID)||"{}")[prop]||{};}catch{}
   const rangeStart=R.ps&&R.ps<R.s?R.ps:R.s;
   const start=rangeStart<"2026-11-11"?rangeStart:"2026-11-11";
+  const end=R.e;
   let report=T?.kwh||{},totals=house?.kwh||{};
   if(!isDemo()){
     const results=await Promise.allSettled([start<ENERGY_HISTORY_START&&cfg.ids.ute?fetchMerged(cfg.ids.ute,"measure_temperature",start,dailyEnergyTemperature):{},loadDagbok(),prop==="235"&&!T&&cfg.ids.uppv?fetchMerged(cfg.ids.uppv,"meter_kwh_last_day",start,dailyFromLastDay):{},prop==="235"&&!house&&cfg.ids.tibber?fetchMerged(cfg.ids.tibber,"meter_kwh_last_day",start,dailyFromLastDay):{}]);
