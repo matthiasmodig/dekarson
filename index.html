@@ -4053,21 +4053,22 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
       state.v2QuarterAt={...state.v2QuarterAt,[prop]:Date.now()};
     }catch(e){console.warn("Klimatanalysens kvartshistorik "+prop,e.message);}
   }
-  const today=todayStr(), rows={},quarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},energyQuarters=prop==="236"?comparisonQuarters("236"):{};
+  const today=todayStr(), rows={},quarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},energyQuarters=comparisonQuarters(prop);
   const quarterHeatForDay=(day)=>{
-    if(prop!=="236")return null;
     const startMs=energyDayStart(day),endMs=energyDayStart(addDays(day,1)),expected=(endMs-startMs)/60000;
-    let minutes=0,kwh=0;
+    let minutes=0,heat=0,total=0;
     for(let t=startMs;t<endMs;t+=900000){
-      const row=energyQuarters[new Date(t).toISOString()],e=row&&energyQuarterValue("d236",row);
-      if(!Number.isFinite(e)||e<0||!(row.minutes>=14.25&&row.minutes<=15.1))continue;
-      const covered=Math.min(15,row.minutes);minutes+=covered;kwh+=e;
+      const row=energyQuarters[new Date(t).toISOString()];
+      if(!(row?.minutes>=14.25&&row.minutes<=15.1))continue;
+      const h=energyQuarterValue(prop==="235"?"uppv":"d236",row);
+      const all=prop==="235"?energyQuarterValue("tibber",row):h;
+      if(!Number.isFinite(h)||h<0||!Number.isFinite(all)||all<0)continue;
+      const covered=Math.min(15,row.minutes);minutes+=covered;heat+=h;total+=all;
     }
-    return minutes>=expected-0.1?{kwh,minutes}:null;
+    return minutes>=expected-0.1?{kwh:heat,total,minutes}:null;
   };
-  const end=[R.pe,R.e,"2026-12-10"].filter(Boolean).sort().at(-1);
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
-    const total=D[d]?.tibber?.kwh??totals[d],validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
+    const quarterDay=quarterHeatForDay(d),total=D[d]?.tibber?.kwh??totals[d]??quarterDay?.total,validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
     if(d<ENERGY_HISTORY_START){
       if(prop!=="235")continue;
       const e=D[d]?.uppv?.kwh??report[d],out=older[d],kr=D[d]?.uppv?.kr;
@@ -4079,12 +4080,12 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
     if(!a||!Number.isFinite(a.outMinutes)||!(a.outMinutes>0)||!Number.isFinite(a.outSum)||a.outMinutes<0.95*m&&!allowPartial)continue;
     if(prop==="235"){
       const canonical=canonicalDay235(D[d],d),daily=canonical?.vals[0]??D[d]?.uppv?.kwh??report[d],fromDaily=validHeat(daily);
-      const e=fromDaily?daily:a.heat;
+      const e=fromDaily?daily:quarterDay?.kwh??a.heat;
       if(!validHeat(e)||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
-      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!canonical||!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1};
+      rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!canonical||!fromDaily||!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1};
     }else{
-      const quarterHeat=quarterHeatForDay(d),archivedHeat=Number.isFinite(a?.hp)&&a.hp>=0&&a.negativeMinutes===0&&Math.abs(a.minutes-m)<=0.1&&a.hpMinutes===a.minutes?a.hp:null;
-      const e=archivedHeat??quarterHeat?.kwh;
+      const archivedHeat=Number.isFinite(a?.hp)&&a.hp>=0&&a.negativeMinutes===0&&Math.abs(a.minutes-m)<=0.1&&a.hpMinutes===a.minutes?a.hp:null;
+      const e=archivedHeat??quarterDay?.kwh;
       if(!Number.isFinite(e)||e<0)continue;
       rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1||archivedHeat==null};
     }
