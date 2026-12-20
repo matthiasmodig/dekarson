@@ -182,3 +182,12 @@ export async function runGoogleShadow({upstream,session,env=process.env,fetcher=
  const vars=homeyRead.value,sheets=googleRead.value;
  return {status:200,body:{configured:true,...verifySnapshot(queueFromVariables(vars),sheets)}};
 }
+
+// Climate verification is a separate read-only source, not part of energy queue accounting.
+export async function readClimateSheets(env=process.env,fetcher=fetch){
+ const id=env.CLIMATE_VERIFIER_SHEET_ID,account=parseEnv(env,"ENERGY_VERIFIER_GOOGLE_SERVICE_ACCOUNT");
+ if(!/^[A-Za-z0-9_-]{20,128}$/.test(id||"")||!account?.private_key||!account?.client_email)throw Error("Climate read source not configured");
+ const token=await accessToken(account,fetcher);
+ const definitions=[{id:"temperatures",tab:"Temperaturer",width:7},{id:"decisions",tab:"Styrbeslut",width:9}];
+ return loadDocument(id,definitions,{Authorization:"Bearer "+token},fetcher);
+}
