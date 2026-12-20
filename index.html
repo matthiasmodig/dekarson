@@ -3108,12 +3108,14 @@ function flexWeekendWindow(now=Date.now()){
  if(now<end){friday=addDays(friday,-7);start=energyDayStart(friday)+17*3600000;end=energyDayStart(addDays(friday,2))+15*3600000;}
  return {friday,start,end,hours:(end-start)/3600000};
 }
-function flexWindowEnergy(start,end,quarters){
+function flexWindowEnergy(start,end,quarters,weatherQuarters){
  const total=[],heat=[],degree=[];let complete=true;
  for(let t=start;t<end;t+=ENERGY_QUARTER){
-  const r=quarters[new Date(t).toISOString()],e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,h=r&&r.minutes>=14.25?energyQuarterValue("uppv",r):null;
-  if(!Number.isFinite(e)||!Number.isFinite(h)||!Number.isFinite(r.out)){complete=false;break;}
-  total.push(e);heat.push(h);degree.push(Math.max(0,17-r.out)/4);
+  const key=new Date(t).toISOString(),r=quarters[key],o=weatherQuarters[key]?.stats?.["4"];
+  const e=r&&r.minutes>=14.25?energyQuarterValue("tibber",r):null,h=r&&r.minutes>=14.25?energyQuarterValue("uppv",r):null;
+  const out=o?.minutes>=14.25&&Number.isFinite(o.sum)?o.sum/o.minutes:null;
+  if(!Number.isFinite(e)||!Number.isFinite(h)||!Number.isFinite(out)){complete=false;break;}
+  total.push(e);heat.push(h);degree.push(Math.max(0,17-out)/4);
  }
  if(!complete||total.length!==(end-start)/ENERGY_QUARTER)return null;
  const gd=degree.reduce((a,b)=>a+b,0),all=total.reduce((a,b)=>a+b,0),he=heat.reduce((a,b)=>a+b,0);
@@ -3148,8 +3150,8 @@ async function flexLaundryPriceScore(window){
  return {score:Math.max(0,Math.min(50,50*(reference-actual)/(reference-best))),energy,actual,reference,best,span};
 }
 async function flexScoreCardHtml(){
- const now=Date.now(),w=flexWeekendWindow(now),quarters=comparisonQuarters("235"),current=flexWindowEnergy(w.start,w.end,quarters),history=[];
- for(let n=1;n<=4;n++){const x=flexWindowEnergy(w.start-n*7*86400000,w.end-n*7*86400000,quarters);if(x)history.push(x);}
+ const now=Date.now(),w=flexWeekendWindow(now),quarters=comparisonQuarters("235"),weatherQuarters=readComparisonHistory("73c10670-23b0-4a84-a56e-aa421b770f28").quarters||{},current=flexWindowEnergy(w.start,w.end,quarters,weatherQuarters),history=[];
+ for(let n=1;n<=4;n++){const x=flexWindowEnergy(w.start-n*7*86400000,w.end-n*7*86400000,quarters,weatherQuarters);if(x)history.push(x);}
  let energyScore=null,energyDetail="Kräver minst två kompletta jämförelsehelger och temperaturunderlag.";
  if(current&&history.length>=2){
   const other=history.reduce((a,x)=>a+x.other,0)/history.length,heatRate=history.reduce((a,x)=>a+x.heatPerGd,0)/history.length,expected=other+heatRate*current.gd;
