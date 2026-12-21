@@ -16,13 +16,19 @@ function quarterSet(rows,day,endMinute){
  const sum=(i)=>{const vals=ordered.map(r=>num(r[i]));return complete&&vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0):null;};
  return {day,expected,found:byTime.size,missing,duplicates,complete,minutes:ordered.reduce((a,r)=>a+(num(r[5])||0),0),totalKwh:sum(2),costKr:sum(3),heatingKwh:sum(6),householdKwh:sum(7),teslaKwh:sum(8),zoeKwh:sum(9),otherKwh:sum(10),lastTimestamp:ordered.at(-1)?.[0]||null};
 }
-function climateSummary(temperatures,decisions,day){
+function climateSummary(temperatures,decisions,day,now){
  const ts=cleanRows(temperatures).filter(r=>localDay(r[0])===day);
  const ds=cleanRows(decisions).filter(r=>localDay(r[0])===day);
  const latest=(rows)=>rows.sort((a,b)=>iso(b[0])-iso(a[0]))[0]||null;
- const t=latest(ts),d=latest(ds);
- const rooms={};if(t)for(const r of ts.filter(x=>x[0]===t[0]))if(typeof r[1]==="string"&&num(r[2])!==null)rooms[r[1]]=r[2];
- return {temperatureAt:t?.[0]||null,rooms,decisionAt:d?.[0]||null,desiredStep:d?num(d[1]):null,actualStep:d?num(d[2]):null,weightedDeviation:d?num(d[3]):null,coveragePct:d?num(d[4]):null,reason:d?.[5]||null};
+ const t=latest([...ts]),d=latest([...ds]),rooms={};
+ for(const row of ts){
+  if(typeof row[1]!=="string"||num(row[2])===null)continue;
+  const prior=rooms[row[1]];
+  if(!prior||iso(row[0])>iso(prior.at))rooms[row[1]]={value:row[2],at:row[0]};
+ }
+ const values=Object.fromEntries(Object.entries(rooms).map(([k,v])=>[k,v.value]));
+ const age=t&&now?Math.max(0,Math.round((Date.parse(now)-iso(t[0]))/60000)):null;
+ return {temperatureAt:t?.[0]||null,rooms:values,roomTimestamps:Object.fromEntries(Object.entries(rooms).map(([k,v])=>[k,v.at])),temperatureAgeMinutes:age,decisionAt:d?.[0]||null,desiredStep:d?num(d[1]):null,actualStep:d?num(d[2]):null,weightedDeviation:d?num(d[3]):null,coveragePct:d?num(d[4]):null,reason:d?.[5]||null};
 }
 function copSummary(rows,day){
  const r=cleanRows(rows).filter(x=>localDay(x[0])===day&&num(x[12])!==null&&x[12]>=14.25);
@@ -33,7 +39,7 @@ function copSummary(rows,day){
 export function buildTodayReport({now=new Date().toISOString(),quarters=[],temperatures=[],decisions=[],vpQuarters=[]}={}){
  const today=localDay(now),minute=localMinute(now),end=Math.floor(minute/15)*15,yesterday=new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10);
  const current=quarterSet(quarters,today,end),previous=quarterSet(quarters,yesterday,end);
- return {kind:"today",property:"235",generatedAt:now,comparison:"Samma antal avslutade kvartstimmar fram till nu jämfört med igår.",current,previous,climate:climateSummary(temperatures,decisions,today),cop:copSummary(vpQuarters,today),readOnly:true};
+ return {kind:"today",property:"235",generatedAt:now,comparison:"Samma antal avslutade kvartstimmar fram till nu jämfört med igår.",current,previous,climate:climateSummary(temperatures,decisions,today,now),cop:copSummary(vpQuarters,today),readOnly:true};
 }
 export function buildYesterdayReport({now=new Date().toISOString(),quarters=[],temperatures=[],decisions=[],vpQuarters=[]}={}){
  const today=localDay(now),yesterday=new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10);
