@@ -7473,6 +7473,7 @@ async function draw(){
   else if(state.tab==="styr")await renderStyr();
   else if(state.tab==="kalender")await renderCalendar();
   else if(state.tab==="status")renderStatus();
+  else if(state.tab==="rapporter"){};
   else renderAdmin();
   if(state.modal&&$("#dlg").open&&!["roomTempSettings","accounts","climateSettings"].includes(state.modal.t))await renderModal();
   globalDrift();
@@ -7555,7 +7556,7 @@ async function renderIdrott(){
   el.innerHTML=h+upd;
 }
 
-const NAV_ICONS={oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",driftoptimering:"chart",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",kalender:"calendar",status:"pulse",admin:"cog"};
+const NAV_ICONS={rapporter:"file-chart",oversikt:"house",styr:"toggles",plan:"map",flows:"play",sonos:"speaker",energi:"bolt",energianalys:"chart",varmepump:"thermo",driftoptimering:"chart",timpris:"coin",detalj:"chart",kameror:"camera",idrott:"trophy",kalender:"calendar",status:"pulse",admin:"cog"};
 function navIcons(){const menu=$("#mobileNav");if(menu)menu.innerHTML=[...document.querySelectorAll("#nav button:not([hidden])")].map(b=>`<option value="${esc(b.dataset.tab)}">${esc(b.textContent.trim())}</option>`).join("");document.querySelectorAll("#nav button").forEach(b=>{if(!b.querySelector(".ico"))b.insertAdjacentHTML("afterbegin",iconSvg(NAV_ICONS[b.dataset.tab]));});}
 function showTab(t){
   if(t==="klimat")t="varmepump";
