@@ -59,10 +59,11 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
  for(let i=0;i<expectedCount;i++){
   const t=new Date(start+i*900000).toISOString(),existing=rows.has(t);
   const a=Object.entries(archived).find(([k])=>k.endsWith(t))?.[1],q=queued["235:quarter:"+t]||queued["235:v2:quarter:"+t];
-  const rawItem=raw[t];let source=null,record=null,check={ok:false,reason:"no-recovery-source"};
-  if(a&&validExportRow(a,t)){source="period-archive";record=a;check={ok:true,total:parseValue(a[3]),recoveredMinutes:0};}
-  else if(rawItem){source="raw-homey-history";record=rawItem;check=validRawQuarter(t,rawItem);}
-  else if(a){source="period-archive";record=a;check={ok:false,reason:"archive-row-check"};}
+  const rawItem=raw[t],archiveValid=!!a&&validExportRow(a,t);let source=null,record=null,check={ok:false,reason:"no-recovery-source"};
+  // Period archive is an export snapshot, not an independent raw measurement source.
+  // Never use it to create a fresh export candidate when the queue audit is absent.
+  if(rawItem){source="raw-homey-history";record=rawItem;check=validRawQuarter(t,rawItem);}
+  else if(a){source="period-archive";record=a;check={ok:false,reason:archiveValid?"archive-without-queue-audit":"archive-row-check"};}
   const price=priceHistory?.quarters?.[t],rate=parseValue(price?.rate235);
   const priceOk=rate!==null&&rate>=0&&typeof price?.quality==="string"&&price.quality.length>0;
   const inferredPrice=priceOk?null:inferPrice(t,priceHistory?.quarters);
@@ -71,8 +72,9 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
   let status="missing",reason="no-recovery-source";
   if(existing){status="already-exported";reason="verified-export-exists";}
   else if(q?.status==="verified"&&queueRowOk){status="already-exported";reason="verified-export-audit";}
-  else if(q&&["sent","uncertain","retry"].includes(q.status)){status="awaiting-verification";reason="export-attempt-awaiting-independent-verification";}
+  else if(q&&["sent","uncertain","retry"].includes(q.status)&&queueRowOk){status="awaiting-verification";reason="export-attempt-awaiting-independent-verification";}
   else if(q){status="needs-review";reason="export-audit-not-verified-or-row-invalid";}
+  else if(a){status="needs-review";reason=archiveValid?"archive-without-queue-audit":"archive-row-check";}
   else if(source&&check.ok&&priceOk){status="recoverable-candidate";reason="source-and-price-records-pass-basic-checks";}
   else if(source&&check.ok&&inferredPrice){status="price-reconstruction-candidate";reason="two-or-more-same-hour-price-observations-agree";}
   else if(source){status="needs-review";reason=priceOk?check.reason:"price-source-missing-or-invalid";}
