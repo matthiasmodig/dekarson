@@ -7778,6 +7778,86 @@ document.addEventListener("change",async e=>{
   }catch(err){showErr(err.message);}
 });
 
+
+/* Dagliga rapporter – koppla rapportknapparna till de autentiserade Worker-rutterna. */
+function reportNumber(value, digits=2){
+  return Number.isFinite(value) ? value.toLocaleString("sv-SE",{minimumFractionDigits:0,maximumFractionDigits:digits}) : "–";
+}
+function reportEnergyBlock(label, item){
+  if(!item)return label+": saknas";
+  return [
+    label+" ("+(item.day||"")+")",
+    "  Kvartstimmar: "+(item.found??"–")+"/"+(item.expected??"–")+(item.missing? " · saknas "+item.missing:""),
+    "  Total energi: "+reportNumber(item.totalKwh)+" kWh",
+    "  Uppvärmning: "+reportNumber(item.heatingKwh)+" kWh",
+    "  Hushåll: "+reportNumber(item.householdKwh)+" kWh",
+    "  Kostnad: "+reportNumber(item.costKr)+" kr",
+    "  kWh/GD: "+reportNumber(item.kwhPerGd)
+  ].join("\n");
+}
+function formatDailyReport(data){
+  if(data.kind==="today"){
+    return [
+      "IDAG TILL NU · DEKARSÖN 235",
+      "Skapad: "+new Date(data.generatedAt).toLocaleString("sv-SE"),
+      data.comparison||"",
+      "",
+      reportEnergyBlock("Idag",data.current),
+      "",
+      reportEnergyBlock("Igår samma tid",data.previous),
+      "",
+      "Datakvalitet: "+(data.sources?.energyComplete?"energidatakälla komplett":"energidatakälla ofullständig"),
+      "Energirader: "+(data.dataQuality?.energyRows??"–"),
+      "Klimatrader: "+(data.dataQuality?.temperatureRows??"–"),
+      "Värmepumpsrader: "+(data.dataQuality?.heatPumpRows??"–")
+    ].join("\n");
+  }
+  const e=data.energy||{};
+  return [
+    "GÅRDAGENS RAPPORT · DEKARSÖN 235",
+    "Datum: "+(data.day||e.day||"–"),
+    "Skapad: "+new Date(data.generatedAt).toLocaleString("sv-SE"),
+    "",
+    reportEnergyBlock("Energi",e),
+    "",
+    "Datakvalitet: "+(data.sources?.energyComplete?"energidatakälla komplett":"energidatakälla ofullständig"),
+    "Energirader: "+(data.dataQuality?.energyRows??"–"),
+    "Klimatrader: "+(data.dataQuality?.temperatureRows??"–"),
+    "Värmepumpsrader: "+(data.dataQuality?.heatPumpRows??"–"),
+    "",
+    "Rapporten är skrivskyddad. Inga historiska värden har ändrats."
+  ].join("\n");
+}
+async function runDailyReport(kind, button){
+  const dialog=$("#dailyReportDialog"),status=$("#dailyReportStatus"),body=$("#dailyReportBody"),title=$("#dailyReportTitle");
+  if(!isCloud()||!cfg.session){status.textContent="Du behöver vara inloggad i PROD för att skapa rapporten.";dialog.showModal();return;}
+  const path=kind==="today"?"/reports/today":kind==="yesterday"?"/reports/yesterday":"/reports/repair-plan";
+  const old=button.textContent;button.disabled=true;button.textContent="Hämtar…";
+  status.textContent="Hämtar verifierad historik från PROD…";body.textContent="";
+  title.textContent=kind==="today"?"Idag till nu · Dekarsön 235":kind==="yesterday"?"Gårdagens rapport · Dekarsön 235":"Historikkontroll · Dekarsön 235";
+  dialog.showModal();
+  try{
+    const response=await fetch(base()+path,{method:"GET",headers:{Authorization:"Bearer "+cfg.session,Accept:"application/json"},cache:"no-store"});
+    const payload=await response.json().catch(()=>({}));
+    if(response.status===401){cfg.session="";persist();gateUpdate();throw new Error("Inloggningen har gått ut. Logga in igen.");}
+    if(!response.ok)throw new Error(payload.error||("Serverfel HTTP "+response.status));
+    if(kind==="quality"){
+      status.textContent="Kontrollen är genomförd. Läs resultatet nedan.";
+      body.textContent=JSON.stringify(payload,null,2);
+    }else{
+      status.textContent=payload.sources?.energyComplete===false?"Rapport skapad, men energihistoriken är inte komplett.":"Rapport skapad från PROD.";
+      body.textContent=formatDailyReport(payload);
+    }
+  }catch(error){
+    status.textContent="Kunde inte skapa rapporten.";
+    body.textContent=error.message||String(error);
+  }finally{button.disabled=false;button.textContent=old;}
+}
+$("#reportTodayBtn").addEventListener("click",e=>runDailyReport("today",e.currentTarget));
+$("#reportYesterdayBtn").addEventListener("click",e=>runDailyReport("yesterday",e.currentTarget));
+$("#reportQualityBtn").addEventListener("click",e=>runDailyReport("quality",e.currentTarget));
+$("#dailyReportClose").addEventListener("click",()=>$("#dailyReportDialog").close());
+
 (function(){const m=/[#&]session=([a-f0-9]{64})/.exec(location.hash);if(m){cfg.session=m[1];cfg.demo=false;cfg.mode="cloud";persist();history.replaceState(null,"",location.pathname+location.search);}})();
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.classList&&d.classList.contains("det")&&d.id)state.detClosed[d.id]=!d.open;},true);
 document.addEventListener("keydown",e=>{const t=e.target;if(e.repeat||!["Enter"," "].includes(e.key)||!t.dataset||t.matches("button,input,select,textarea,a"))return;if(t.dataset.hphistory||t.dataset.card||t.dataset.chart||t.dataset.daily||t.dataset.sens||t.dataset.onoff||t.dataset.goto||t.dataset.goTab||t.dataset.billforecast||t.dataset.gport||t.dataset.room||["toggle","adventtoggle","tgl","tglc"].includes(t.dataset.act)){e.preventDefault();t.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}});
