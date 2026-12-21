@@ -30,7 +30,7 @@ function validRawQuarter(t,r){
  if(total===null||total<0)return {ok:false,reason:"invalid-total-energy"};
  return {ok:true,total};
 }
-export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},archive={},queue={},exportedRows=[]}={}){
+export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},archive={},queue={},priceHistory={},exportedRows=[]}={}){
  const dayFmt=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
  const today=dayFmt.format(new Date(now));
  const todayStart=stockholmMidnight(today);
@@ -51,19 +51,22 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
   const t=new Date(start+i*900000).toISOString();
   const existing=rows.has(t);
   const a=Object.entries(archived).find(([k])=>k.endsWith(t))?.[1];
-  const q=queued["235:v2:quarter:"+t];
+  const q=queued["235:quarter:"+t]||queued["235:v2:quarter:"+t];
   const rawItem=raw[t];
   let source=null,record=null;
   if(a){source="period-archive";record=a;}
   else if(rawItem){source="raw-homey-history";record=rawItem;}
+  const price=priceHistory?.quarters?.[t];
   const check=source==="period-archive"
-   ? {ok:Array.isArray(record)&&record[0]===t&&record[1]===new Date(Date.parse(t)+900000).toISOString()&&parseValue(record[2])!==null&&parseValue(record[2])>=0,reason:"archive-row-check"}
+   ? {ok:Array.isArray(record)&&record[0]===t&&record[1]===new Date(Date.parse(t)+900000).toISOString()&&parseValue(record[2])!==null&&parseValue(record[2])>=0&&parseValue(record[3])!==null&&parseValue(record[3])>=0&&parseValue(record[4])!==null&&parseValue(record[4])>=0&&parseValue(record[5])===15,reason:"archive-row-check"}
    : validRawQuarter(t,record);
+  const priceOk=Number.isFinite(price?.rate235)&&price.rate235>=0&&typeof price.quality==="string"&&price.quality.length>0;
   let status="missing",reason="no-recovery-source";
   if(existing){status="already-exported";reason="verified-export-exists";}
-  else if(q?.status==="verified"&&typeof q.row==="string"){status="queue-verified";reason="verified-queue-row-available";}
-  else if(source&&check.ok){status="recoverable-candidate";reason="source-record-passes-basic-checks";}
-  else if(source){status="needs-review";reason=check.reason;}
+  else if(q?.status==="verified"&&typeof q.row==="string"&&q.row.split(";")[1]===t&&parseValue(q.row.split(";")[2])===15&&parseValue(q.row.split(";")[3])!==null&&parseValue(q.row.split(";")[3])>=0&&parseValue(q.row.split(";")[18])===0){status="already-exported";reason="verified-export-audit";}
+  else if(q){status="needs-review";reason="export-audit-not-verified-or-row-invalid";}
+  else if(source&&check.ok&&priceOk){status="recoverable-candidate";reason="source-and-price-records-pass-basic-checks";}
+  else if(source){status="needs-review";reason=priceOk?check.reason:"price-source-missing-or-invalid";}
   expected.push({timestamp:t,status,reason,source,queueStatus:q?.status||null,totalKwh:source==="period-archive"?parseValue(record?.[2]):source==="raw-homey-history"?parseValue(record?.total):null});
  }
  const counts=expected.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{});
