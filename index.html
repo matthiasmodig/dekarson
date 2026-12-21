@@ -2430,15 +2430,22 @@ function overviewTodayComparison(){
 }
 function overviewAppendTile(html,extra){return html.replace(/<\/div>$/,extra+"</div>");}
 async function renderOversikt(){
+  const root=$("#p-oversikt");
+  if(root)root.innerHTML='<section class="grp"><h3>Översikt</h3><div class="note">Förbereder översiktens data…</div></section>';
   if(state.prop==="236"){await render236();return;}
   await loadVars();
   const sb=statusBar(true,overviewLiveSummary());let h=sb;
+  if(root)root.innerHTML=h;
   if(state.prop==="235"){
     const tb=state.devices[cfg.ids.tibber];
     const kd=capVal(tb,"meter_kwh_this_day"),rd=variableHouseDayCost("235",todayStr(),capVal(tb,"meter_money_this_day")),heatToday=capVal(state.devices[cfg.ids.uppv],"meter_kwh_this_day"),heatShare=Number.isFinite(heatToday)&&Number.isFinite(kd)&&kd>0?100*heatToday/kd:null;
     await loadV2Quarters();
     const todayComparison=overviewTodayComparison();
-    h+=grp("Energi idag",overviewAppendTile(dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText("kr",rd)},{v:kd,un:"kWh",dec:1,sub:dayPaceText("kwh",kd)},"sm"),todayComparison.price)+overviewAppendTile(tileA('data-card="uppv" data-period="idag"',"Uppvärmning idag",fmt(heatToday,1),"kWh",heatShare==null?"Andel saknar komplett mätvärde":fmt(heatShare,0)+" % av husets energi hittills idag","sm"),todayComparison.heat),2)+await monthlyBillOverviewHtml()+'<div id="overview-heat-weather-context"><section class="grp"><div class="note">Läser in månadens väderjämförelse för uppvärmningen…</div></section></div>'+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards();
+    h+=grp("Energi idag",overviewAppendTile(dualTile('data-daily="kr"',"Idag",{v:rd,un:"kr",sub:dayPaceText("kr",rd)},{v:kd,un:"kWh",dec:1,sub:dayPaceText("kwh",kd)},"sm"),todayComparison.price)+overviewAppendTile(tileA('data-card="uppv" data-period="idag"',"Uppvärmning idag",fmt(heatToday,1),"kWh",heatShare==null?"Andel saknar komplett mätvärde":fmt(heatShare,0)+" % av husets energi hittills idag","sm"),todayComparison.heat),2)+grp("Elbilar · fysisk laddmätning",tileA('data-card="tesla"',"Tesla Model Y",fmt(evPower("tesla"),0),"W","Kombiuttag L1–L3")+tileA('data-card="zoe"',"Renault ZOE",fmt(evPower("zoe"),0),"W","Vägguttag Fasad ovansida"),2)+heatCards();
+    if(root)root.innerHTML=h;
+    try{h+=await monthlyBillOverviewHtml();}catch(err){h+='<section class="grp"><div class="note">Månadsfakturan kunde inte hämtas just nu.</div></section>';}
+    h+='<div id="overview-heat-weather-context"><section class="grp"><div class="note">Läser in månadens väderjämförelse för uppvärmningen…</div></section></div>';
+    if(root)root.innerHTML=h;
     try{h+=planHtml();}catch(err){}
     {const tc=await tibberHtml();h+=tc.html;if(!tc.ok){try{h+=await priceBlock(0,true);}catch(err){}}}
     if(state.devices[cfg.ids.tesla])h+=`<section class="grp" style="margin-top:14px"><h3>Tesla</h3>`+teslaTiles()+`</section>`;
@@ -2454,7 +2461,7 @@ async function renderOversikt(){
     if(favs.length)h+=`<div class="grid">${favs.map(devCard).join("")}</div>`;
     if(ff.length)h+=`<div class="grid wide" style="margin-top:12px">${ff.map(flowCard).join("")}</div>`;
   }
-  $("#p-oversikt").innerHTML=h;
+  if(root)root.innerHTML=h;
   if(state.prop==="235")fillMonthlyHeatWeather($("#overview-heat-weather-context"),false);
 }
 
@@ -5712,6 +5719,7 @@ function showErr(msg){for(const b of [$("#errBox"),$("#dlgControlError")]){if(!b
 let busy=false;
 async function refresh(opts={}){
   if(busy&&!opts.force)return;busy=true;
+  if(state.tab==="oversikt"){const root=$("#p-oversikt");if(root)root.innerHTML='<section class="grp"><h3>Översikt</h3><div class="note">Hämtar aktuella värden och bygger översikten…</div></section>';}
   $("#demoWarn").classList.toggle("hide",!isDemo());
   try{
     if(!opts.quiet)setStatus("Hämtar…");
