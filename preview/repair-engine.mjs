@@ -13,7 +13,7 @@ function validRawQuarter(t,r){
 }
 export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},archive={},queue={},exportedRows=[]}={}){
  const dayFmt=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
- const day=dayFmt.format(new Date(now));
+ const today=dayFmt.format(new Date(now));\n const day=dayFmt.format(new Date(Date.parse(today+"T12:00:00Z")-86400000));
  const rows=new Map();
  for(const r of Array.isArray(exportedRows)?exportedRows:[]){
   const t=iso(Array.isArray(r)?r[0]:null);if(t)rows.set(t,r);
