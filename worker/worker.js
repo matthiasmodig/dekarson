@@ -167,9 +167,10 @@ export default {
             return { rows, complete };
           };
           const q = readEnergyRows("235", "quarter");
+          const combinedPromise = combineHistory(vars);
           const optionalHistory = async (source, period) => {
             try {
-              const records = historyRows(await combineHistory(vars), source, period);
+              const records = historyRows(await combinedPromise, source, period);
               return { rows: records, complete: true, available: true };
             } catch {
               return { rows: [], complete: false, available: false };
