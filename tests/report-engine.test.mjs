@@ -36,24 +36,24 @@ assert.equal(broken.energy.missing,1);
 console.log("Daily report engine tests passed.");
 
 import {buildRepairPlan} from "../preview/repair-engine.mjs";
-const plan=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:15,negativeMinutes:0,total:1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-19T23:00:00.000Z":{rate235:2.1,quality:"test"}}},exportedRows:[]});
+const plan=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:15,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-19T23:00:00.000Z":{rate235:2.1,quality:"test"}}},exportedRows:[]});
 assert.equal(plan.property,"235");
 assert.equal(plan.expected,96);
 assert.equal(plan.candidates.length,1);
 assert.equal(plan.candidates[0].status,"recoverable-candidate");
 assert.equal(plan.writePerformed,false);
-const bad=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:14,negativeMinutes:0,total:1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-19T23:00:00.000Z":{rate235:2.1,quality:"test"}}},exportedRows:[]});
+const bad=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:14,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-19T23:00:00.000Z":{rate235:2.1,quality:"test"}}},exportedRows:[]});
 assert.equal(bad.candidates.length,0);
 assert.equal(bad.missing[0].status,"needs-review");
 console.log("Energy repair planner tests passed.");
 
 const priceQuarter=(base=2.1)=>({base,rate235:base+0.448,quality:"Tibber Homey – timprisbaserad uppskattning",observedAt:"2026-12-20T11:00:00.000Z"});
-const priceRecovery=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-20T11:00:00.000Z":priceQuarter(),"2026-12-20T11:15:00.000Z":priceQuarter(),"2026-12-20T11:45:00.000Z":priceQuarter()}},exportedRows:[]});
+const priceRecovery=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{},priceHistory:{quarters:{"2026-12-20T11:00:00.000Z":priceQuarter(),"2026-12-20T11:15:00.000Z":priceQuarter(),"2026-12-20T11:45:00.000Z":priceQuarter()}},exportedRows:[]});
 assert.equal(priceRecovery.priceCandidates.length,1);
 assert.equal(priceRecovery.priceCandidates[0].timestamp,"2026-12-20T11:30:00.000Z");
 assert.equal(priceRecovery.priceCandidates[0].inferredPrice.rate235,2.548);
 assert.equal(priceRecovery.writePerformed,false);
-const waiting=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1}}},archive:{},queue:{"235:quarter:2026-12-20T11:30:00.000Z":{status:"sent",row:"a;2026-12-20T11:30:00.000Z;15;1;"+Array(14).fill("0").join(";")}},priceHistory:{quarters:{}},exportedRows:[]});
+const waiting=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{"235:quarter:2026-12-20T11:30:00.000Z":{status:"sent",row:"a;2026-12-20T11:30:00.000Z;15;1;"+Array(14).fill("0").join(";")}},priceHistory:{quarters:{}},exportedRows:[]});
 assert.equal(waiting.awaitingVerification.length,1);
 assert.equal(waiting.awaitingVerification[0].status,"awaiting-verification");
 console.log("Energy repair recovery classification tests passed.");
