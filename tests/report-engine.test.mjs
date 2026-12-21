@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import {buildTodayReport,buildYesterdayReport} from "../preview/report-engine.mjs";
+const dayRows=(start,count)=>Array.from({length:count},(_,i)=>{
+ const t=new Date(Date.parse(start)+i*900000).toISOString();
+ return [t,new Date(Date.parse(t)+900000).toISOString(),1,2,2,15,0.5,0.3,0.1,0.05,0.05];
+});
+const yesterday=dayRows("2026-12-19T23:00:00.000Z",96);
+const today=dayRows("2026-12-20T23:00:00.000Z",52);
+const now="2026-12-21T12:00:00.000Z";
+const all=[...yesterday,...today];
+const daily=buildYesterdayReport({now,quarters:all});
+assert.equal(daily.property,"235");
+assert.equal(daily.day,"2026-12-20");
+assert.equal(daily.energy.expected,96);
+assert.equal(daily.energy.found,96);
+assert.equal(daily.energy.complete,true);
+assert.equal(daily.energy.totalKwh,96);
+const live=buildTodayReport({now,quarters:all});
+assert.equal(live.current.expected,52);
+assert.equal(live.current.totalKwh,52);
+assert.equal(live.previous.expected,52);
+assert.equal(live.previous.totalKwh,52);
+assert.equal(live.current.complete,true);
+const broken=buildYesterdayReport({now,quarters:yesterday.slice(1)});
+assert.equal(broken.energy.complete,false);
+assert.equal(broken.energy.missing,1);
+console.log("Daily report engine tests passed.");
