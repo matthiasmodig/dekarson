@@ -6,7 +6,7 @@ const finite = Number.isFinite;
 const num = x => typeof x==="number"&&finite(x)?x:null;
 const iso = x => typeof x==="string"&&finite(Date.parse(x))?Date.parse(x):null;
 function cleanRows(rows){return (Array.isArray(rows)?rows:[]).filter(r=>Array.isArray(r)&&iso(r[0])!==null);}
-function quarterSet(rows,day,endMinute){
+function quarterSet(rows,day,endMinute,vpRows=[]){
  const selected=cleanRows(rows).filter(r=>localDay(r[0])===day&&localMinute(r[0])<endMinute);
  const byTime=new Map();let duplicates=0;
  for(const r of selected){const k=new Date(iso(r[0])).toISOString();if(byTime.has(k)){duplicates++;continue;}byTime.set(k,r);}
@@ -14,7 +14,12 @@ function quarterSet(rows,day,endMinute){
  const ordered=[...byTime.values()].sort((a,b)=>iso(a[0])-iso(b[0]));
  const complete=expected>0&&missing===0&&duplicates===0&&ordered.every(r=>num(r[5])!==null&&r[5]>=14.25);
  const sum=(i)=>{const vals=ordered.map(r=>num(r[i]));return complete&&vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0):null;};
- return {day,expected,found:byTime.size,missing,duplicates,complete,minutes:ordered.reduce((a,r)=>a+(num(r[5])||0),0),totalKwh:sum(2),costKr:sum(3),heatingKwh:sum(6),householdKwh:sum(7),teslaKwh:sum(8),zoeKwh:sum(9),otherKwh:sum(10),lastTimestamp:ordered.at(-1)?.[0]||null};
+ const vpByTime=new Map(cleanRows(vpRows).map(r=>[new Date(iso(r[0])).toISOString(),r]));
+ const weather=ordered.map(r=>({energy:r,vp:vpByTime.get(new Date(iso(r[0])).toISOString())}));
+ const weatherComplete=complete&&weather.length===expected&&weather.every(x=>x.vp&&num(x.vp[5])!==null&&num(x.vp[12])!==null&&x.vp[12]>=14.25);
+ const degreeDays=weatherComplete?weather.reduce((a,x)=>a+Math.max(0,17-x.vp[5])*15/1440,0):null;
+ const heating=sum(6);
+ return {day,expected,found:byTime.size,missing,duplicates,complete,minutes:ordered.reduce((a,r)=>a+(num(r[5])||0),0),totalKwh:sum(2),costKr:sum(3),heatingKwh:heating,householdKwh:sum(7),teslaKwh:sum(8),zoeKwh:sum(9),otherKwh:sum(10),weatherComplete,degreeDays,kwhPerGd:degreeDays>0&&heating!==null?heating/degreeDays:null,lastTimestamp:ordered.at(-1)?.[0]||null};
 }
 function climateSummary(temperatures,decisions,day,now){
  const ts=cleanRows(temperatures).filter(r=>localDay(r[0])===day);
@@ -38,11 +43,11 @@ function copSummary(rows,day){
 }
 export function buildTodayReport({now=new Date().toISOString(),quarters=[],temperatures=[],decisions=[],vpQuarters=[]}={}){
  const today=localDay(now),minute=localMinute(now),end=Math.floor(minute/15)*15,yesterday=new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10);
- const current=quarterSet(quarters,today,end),previous=quarterSet(quarters,yesterday,end);
+ const current=quarterSet(quarters,today,end,vpQuarters),previous=quarterSet(quarters,yesterday,end,vpQuarters);
  return {kind:"today",property:"235",generatedAt:now,comparison:"Samma antal avslutade kvartstimmar fram till nu jämfört med igår.",current,previous,climate:climateSummary(temperatures,decisions,today,now),cop:copSummary(vpQuarters,today),readOnly:true};
 }
 export function buildYesterdayReport({now=new Date().toISOString(),quarters=[],temperatures=[],decisions=[],vpQuarters=[]}={}){
  const today=localDay(now),yesterday=new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10);
- const energy=quarterSet(quarters,yesterday,1440);
+ const energy=quarterSet(quarters,yesterday,1440,vpQuarters);
  return {kind:"yesterday",property:"235",generatedAt:now,day:yesterday,energy,climate:climateSummary(temperatures,decisions,yesterday),cop:copSummary(vpQuarters,yesterday),readOnly:true,expectedQuarterHours:96};
 }
