@@ -7,7 +7,7 @@ const num = x => typeof x==="number"&&finite(x)?x:null;
 const iso = x => typeof x==="string"&&finite(Date.parse(x))?Date.parse(x):null;
 function cleanRows(rows){return (Array.isArray(rows)?rows:[]).filter(r=>Array.isArray(r)&&iso(r[0])!==null);}
 function quarterSet(rows,day,endMinute,vpRows=[]){
- const selected=cleanRows(rows).filter(r=>localDay(r[0])===day&&localMinute(r[0])<endMinute);
+ const selected=cleanRows(rows).filter(r=>localDay(r[0])===day&&localMinute(r[0])<endMinute&&iso(r[0])%900000===0&&iso(r[1])===iso(r[0])+900000);
  const byTime=new Map();let duplicates=0;
  for(const r of selected){const k=new Date(iso(r[0])).toISOString();if(byTime.has(k)){duplicates++;continue;}byTime.set(k,r);}
  const expected=Math.floor(endMinute/15),missing=Math.max(0,expected-byTime.size);
