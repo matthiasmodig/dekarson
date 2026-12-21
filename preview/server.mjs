@@ -5,6 +5,7 @@ import { runGoogleShadow, readGoogleSheets, verifierConfigured, readClimateSheet
 import { datasets, verifySnapshot } from "./energy-verifier.mjs";
 import { exportFeedback } from "./energy-export-feedback.mjs";
 import { normalizeClimateSnapshot, verifyClimateSnapshot } from "./climate-verifier.mjs";
+import { buildTodayReport, buildYesterdayReport } from "./report-engine.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
 let shadowRunning=null,shadowCache=null,lastScheduled=0,scheduledFeedback=null;
@@ -135,6 +136,33 @@ const server=http.createServer(async(req,res)=>{
   }
   const token=(req.headers.authorization||"").match(/^Bearer ([a-f0-9]{64})$/)?.[1],session=token&&sessions.get(token);
   if(!session)return json(res,401,{error:"Logga in i testmiljön"});
+  if((path==="/reports/today"||path==="/reports/yesterday")&&method==="GET"){
+   const readHistory=async(source,period)=>{
+    const rows=[];let start=1,complete=false;
+    for(let page=0;page<50;page++){
+     const u=upstream+"/history-v2?"+new URLSearchParams({source,period,start:String(start),count:"1000"});
+     const rr=await fetch(u,{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(30000)});
+     if(!rr.ok)throw Error("history-"+source+"-"+period+"-"+rr.status);
+     const data=await rr.json();if(data.source!==source||data.period!==period||!Array.isArray(data.rows))throw Error("invalid-history");
+     const batch=data.rows.slice();if(start===1)batch.shift();
+     rows.push(...batch);
+     if(data.rows.length<1000){complete=true;break;}
+     start+=1000;
+    }
+    return {rows,complete};
+   };
+   try{
+    const [q,t,d,v]=await Promise.all([
+     readHistory("235","quarter"),readHistory("climate","temperature"),
+     readHistory("climate","decision"),readHistory("vp","quarter")
+    ]);
+    const input={now:new Date().toISOString(),quarters:q.rows,temperatures:t.rows,decisions:d.rows,vpQuarters:v.rows};
+    const report=path.endsWith("/today")?buildTodayReport(input):buildYesterdayReport(input);
+    report.sources={energyComplete:q.complete,temperatureComplete:t.complete,decisionsComplete:d.complete,heatPumpComplete:v.complete};
+    report.dataQuality={energyRows:q.rows.length,temperatureRows:t.rows.length,decisionRows:d.rows.length,heatPumpRows:v.rows.length};
+    return json(res,200,report);
+   }catch(error){console.warn("DAILY_REPORT_READ_FAILED "+JSON.stringify({kind:path.endsWith("/today")?"today":"yesterday",reason:String(error?.message||"read-failed").slice(0,100)}));return json(res,503,{error:"Rapportens historik kunde inte läsas fullständigt. Inga värden har ändrats."});}
+  }
   if(path==="/energy-verification"&&method==="GET"){
    // Existing upstream administrator authentication is required. No command or write API.
    const me=await fetch(upstream+"/me",{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(10000)});
