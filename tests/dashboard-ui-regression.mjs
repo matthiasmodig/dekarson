@@ -8,6 +8,9 @@ const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
   .filter(Boolean);
 
 assert.ok(scripts.length, "Dashboard must contain its application script");
+assert.ok(html.includes('data-tab="rapporter"'), "Reports must have a navigation entry");
+assert.ok(html.includes('id="p-rapporter"'), "Reports must have a dedicated page section");
+assert.ok(html.includes('id="reportTodayBtn"') && html.includes('id="reportYesterdayBtn"'), "Both daily reports must be available inside Reports");
 for (const source of scripts) new Function(source);
 await import("../worker/worker.js");
 for (const feature of [
