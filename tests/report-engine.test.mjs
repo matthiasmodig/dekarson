@@ -66,7 +66,7 @@ const actualAudit=buildRepairPlan({
  now:"2026-12-21T12:00:00.000Z",
  rawHistory:{quarters:{}},
  archive:{["235:v2:quarter:"+realQuarter]:["2026-12-20T22:45:23.949Z",realQuarter,15,0.16119462,0.12312329,0.03807133,0,0,0,0,0.03939168,0.03236952,0.03336952,0.01799258,0,0,0,0,4.98868333,2.098,0.33818631,0.07987365,0,0,0,0,0,"Tibber Homey – timprisbaserad uppskattning"]},
- queue:{"235:quarter:"+realQuarter:{status:"verified",row:realExportRow}},
+ queue:{["235:quarter:"+realQuarter]:{status:"verified",row:realExportRow}},
  priceHistory:{quarters:{[realQuarter]:{rate235:2.098,quality:"Tibber Homey – timprisbaserad uppskattning"}}},
  exportedRows:[]
 });
