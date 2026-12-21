@@ -19,7 +19,7 @@ export function exportFeedback(queues,report,datasets,{minRetryAge=60*60000,maxE
   // Only legacy 235 quarter export is approved for automated retry in this stage.
   // Never synthesize blocked source data or retry an ambiguous/partial read.
   const verified=detail.status==="verified"||detail.status==="verifiedPayload";
-  const retry=detail.status==="absent"&&d.id==="legacy235-quarter"&&entry.status!=="retry"&&now-Date.parse(entry.attemptAt)>=minRetryAge&&(entry.autoRetryCount||0)<3;
+  const retry=detail.status==="absent"&&["legacy235-quarter","v2-235-quarter"].includes(d.id)&&entry.status!=="retry"&&now-Date.parse(entry.attemptAt)>=minRetryAge&&(entry.autoRetryCount||0)<3;
   if(!verified&&!retry)continue;
   candidates.push({id:ids[d.queue],key:detail.key,priority:retry?0:1,attemptAt:entry.attemptAt,row:entry.row,status:verified?"verified":"retry",checkedAt});
  }
