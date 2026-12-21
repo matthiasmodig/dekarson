@@ -418,6 +418,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
     <button data-tab="energianalys" aria-selected="false" hidden>Energianalys</button>
     <button data-tab="varmepump" aria-selected="false">Värmepump</button>
     <button data-tab="driftoptimering" aria-selected="false">Klimat och drift</button>
+    <button data-tab="rapporter" aria-selected="false">Rapporter</button>
 
     <button data-tab="kameror" aria-selected="false" hidden>Kameror</button>
     <button data-tab="idrott" aria-selected="false" hidden>Idrott</button>
@@ -459,6 +460,7 @@ main .hpo-value-row+.hpo-value-row{border-top:1px solid var(--line)}
   <section id="p-kalender" class="hide" aria-labelledby="calendar-title"></section>
   <section id="p-status" class="hide"></section>
   <section id="p-admin" class="hide"></section>
+  <section id="p-rapporter" class="hide"><section class="grp"><h2>Rapporter · Dekarsön 235</h2><p class="note">Manuella rapporter från verifierad historik. Inga ChatGPT-genererade rapportutskick.</p><div class="grid wide"><article class="card"><h3>Idag till nu</h3><p class="note">Jämför dagens avslutade kvartstimmar med samma tidsperiod igår.</p><button class="btn pri" id="reportTodayBtn">Skapa rapport</button></article><article class="card"><h3>Gårdagens rapport</h3><p class="note">Sammanställ gårdagens 96 kvartstimmar. Ofullständiga värden redovisas tydligt.</p><button class="btn pri" id="reportYesterdayBtn">Skapa rapport</button></article></div></section><section class="grp"><h3>Datakvalitet</h3><div class="card"><b>Historikkontroll</b><p class="note">Kontrollera täckningen för gårdagen och identifiera saknade kvartsvärden. Automatisk komplettering aktiveras först när återhämtningskällan är verifierad.</p><button class="btn" id="reportQualityBtn">Kontrollera gårdagens data</button><div id="reportQualityResult" class="note" aria-live="polite"></div></div></section><dialog id="dailyReportDialog" style="max-width:min(92vw,720px);width:100%"><h2 id="dailyReportTitle">Daglig rapport · Dekarsön 235</h2><p id="dailyReportStatus" role="status"></p><pre id="dailyReportBody" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:58vh;overflow:auto"></pre><button class="btn" id="dailyReportClose">Stäng</button></dialog></section>
 </main>
 </div></div>
 <dialog id="dlg"><div id="dlgControlError" class="warn hide" role="alert"></div><div id="dlgBody"></div></dialog>
@@ -7566,7 +7568,7 @@ function showTab(t){
   document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===navTab));
   const energyNav=$("#energyUnifiedNav");if(energyNav){energyNav.hidden=!(["energi","energianalys"].includes(t));energyNav.querySelectorAll("[data-go-tab]").forEach(b=>{b.setAttribute("aria-selected",b.dataset.goTab===t);b.setAttribute("aria-pressed",b.dataset.goTab===t);});}
   if($("#mobileNav"))$("#mobileNav").value=navTab;
-  for(const k of ["oversikt","energi","energianalys","varmepump","driftoptimering","kameror","idrott","styr","kalender","status","admin"])$("#p-"+k).classList.toggle("hide",k!==t);
+  for(const k of ["oversikt","energi","energianalys","varmepump","driftoptimering","kameror","idrott","styr","kalender","status","admin","rapporter"])$("#p-"+k).classList.toggle("hide",k!==t);
   $("#refreshBtn").title=t==="kalender"?"Hämta kalendern på nytt":"Hämta ny data från Homey nu";
   const stale=t!=="idrott"&&t!=="kalender"&&Date.now()-(state.lastRefresh||0)>120000,p=stale?refresh({force:true}):draw();
   if(t==="kameror")Promise.resolve(p).catch(()=>{}).then(()=>setTimeout(()=>camSnapAll(true),500));
