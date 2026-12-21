@@ -1,6 +1,8 @@
 import {energyPage} from "../energy-homey.mjs";
 import { resolveHistory } from "./history-v2.js";
 import { combineHistory, historyRows, headers } from "../archive-c.mjs";
+import { buildTodayReport, buildYesterdayReport } from "../preview/report-engine.mjs";
+import { buildRepairPlan } from "../preview/repair-engine.mjs";
 /* Kontoregister v1 – produktionspublicering.
    Dekarson energicentral: inloggning mot Homey via Athom-molnet och säker proxy.
    Hemligheter (Cloudflare secrets): CLIENT_ID, CLIENT_SECRET, ALLOWED_EMAIL, USERS
@@ -113,6 +115,86 @@ export default {
         if(source==="235"||source==="236")return json(energyPage(vars,source,period,start,count),200,privateHeaders);
         const records=historyRows(await combineHistory(vars),source,period);
         return json({source,period,start,requested:count,rows:[headers[period],...records].slice(start-1,start-1+count),fetchedAt:new Date().toISOString()},200,privateHeaders);
+      }
+      if (url.pathname === "/reports/repair-plan" && req.method === "GET") {
+        const { identity } = await accountContext(req, env);
+        if (!identity) return json({ error: "Inte inloggad" }, 401, cors);
+        try {
+          const vr = await proxy(req, new URL("/api/manager/logic/variable/", url), env, cors);
+          if (!vr.ok) throw new Error("Homey variables unavailable");
+          const payload = await vr.json(), vars = payload.result ?? payload;
+          const list = Array.isArray(vars) ? vars : Object.values(vars.variables || vars);
+          const read = (name, required = true) => {
+            const item = list.find(x => x && x.name === name);
+            if (!item) { if (required) throw new Error("Missing variable: " + name); return {}; }
+            if (typeof item.value !== "string") return item.value ?? {};
+            try { return JSON.parse(item.value); } catch { throw new Error("Invalid JSON variable: " + name); }
+          };
+          const now = new Date();
+          const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+          const [y, m, d] = today.split("-").map(Number);
+          const day = new Date(Date.UTC(y, m - 1, d) - 86400000).toISOString().slice(0, 10);
+          const rawHistory = read("235 – Kvartshistorik energi");
+          const queue = read("Energi 235 v2 – verifieringskö");
+          const priceHistory = read("Gemensam – Kvartsprishistorik");
+          const archive = read("Periodarkiv C 235 " + day, false);
+          const plan = buildRepairPlan({ now: now.toISOString(), rawHistory, archive, queue, priceHistory, exportedRows: [] });
+          return json(plan, 200, { ...cors, "Cache-Control": "private, no-store" });
+        } catch (e) {
+          console.warn("ENERGY_REPAIR_PLAN_FAILED " + String(e?.message || "failed").slice(0, 120));
+          return json({ error: "Reparationskontrollen kunde inte läsa alla historikkällor. Ingen data har ändrats." }, 503, cors);
+        }
+      }
+      if ((url.pathname === "/reports/today" || url.pathname === "/reports/yesterday") && req.method === "GET") {
+        const { identity } = await accountContext(req, env);
+        if (!identity) return json({ error: "Inte inloggad" }, 401, cors);
+        try {
+          const vr = await proxy(req, new URL("/api/manager/logic/variable/", url), env, cors);
+          if (!vr.ok) throw new Error("Homey variables unavailable");
+          const payload = await vr.json(), vars = payload.result ?? payload;
+          const readEnergyRows = (source, period) => {
+            const rows = [];
+            let start = 1, complete = false;
+            for (let page = 0; page < 50; page++) {
+              const data = energyPage(vars, source, period, start, 1000);
+              if (!Array.isArray(data.rows)) throw new Error("Invalid energy history");
+              const batch = data.rows.slice();
+              if (start === 1) batch.shift();
+              rows.push(...batch);
+              if (data.rows.length < 1000) { complete = true; break; }
+              start += 1000;
+            }
+            return { rows, complete };
+          };
+          const q = readEnergyRows("235", "quarter");
+          const combinedPromise = combineHistory(vars);
+          const optionalHistory = async (source, period) => {
+            try {
+              const records = historyRows(await combinedPromise, source, period);
+              return { rows: records, complete: true, available: true };
+            } catch {
+              return { rows: [], complete: false, available: false };
+            }
+          };
+          const [t, dec, vp] = await Promise.all([
+            optionalHistory("climate", "temperature"),
+            optionalHistory("climate", "decision"),
+            optionalHistory("vp", "quarter")
+          ]);
+          const input = { now: new Date().toISOString(), quarters: q.rows, temperatures: t.rows, decisions: dec.rows, vpQuarters: vp.rows };
+          const report = url.pathname.endsWith("/today") ? buildTodayReport(input) : buildYesterdayReport(input);
+          report.sources = {
+            energyComplete: q.complete,
+            temperatureComplete: t.complete, temperatureAvailable: t.available,
+            decisionsComplete: dec.complete, decisionsAvailable: dec.available,
+            heatPumpComplete: vp.complete, heatPumpAvailable: vp.available
+          };
+          report.dataQuality = { energyRows: q.rows.length, temperatureRows: t.rows.length, decisionRows: dec.rows.length, heatPumpRows: vp.rows.length };
+          return json(report, 200, { ...cors, "Cache-Control": "private, no-store" });
+        } catch (e) {
+          console.warn("DAILY_REPORT_READ_FAILED " + String(e?.message || "read-failed").slice(0, 100));
+          return json({ error: "Rapportens historik kunde inte läsas fullständigt. Inga värden har ändrats." }, 503, cors);
+        }
       }
       if (url.pathname.startsWith("/api/")) {
         const mutation=req.method!=="GET",{identity:i}=await accountContext(req,env);

@@ -16,7 +16,19 @@ const close=(a,b)=>a!==null&&b!==null&&Math.abs(a-b)<=Math.max(0.00001,Math.abs(
 // Homey export/period-archive schema: 0 export time, 1 quarter start, 2 minutes,
 // 3 total, 4 heat, 5 house (may be negative), 6 EV, 7 other, 18 negative-minute audit.
 function validExportRow(row,t){
- if(!Array.isArray(row)||row.length<28||row[1]!==t||parseValue(row[2])!==15)return false;
+ if(!Array.isArray(row))return false;
+ // v2 queue/archive rows: start, end, total kWh, cost, rate, coverage minutes,
+ // heat, household, EV/other components, source, exportedAt, diagnostics..., quality.
+ if(row[0]===t){
+  if(row.length<29||row[1]!==new Date(Date.parse(t)+900000).toISOString()||parseValue(row[5])!==15)return false;
+  const total=parseValue(row[2]),parts=[6,7,8,9,10].map(i=>parseValue(row[i]));
+  if(total===null||total<0||parts.some(v=>v===null))return false;
+  if(parts[0]<0||parts[2]<0||parts[3]<0||parts[4]<0||!close(parts.reduce((a,v)=>a+v,0),total))return false;
+  const rate=parseValue(row[4]);
+  return rate!==null&&rate>=0&&typeof row[28]==="string"&&row[28].length>0;
+ }
+ // Legacy rows: export time, quarter start, minutes, total, heat, house, EV, other...
+ if(row.length<28||row[1]!==t||parseValue(row[2])!==15)return false;
  const total=parseValue(row[3]),parts=[4,5,6,7].map(i=>parseValue(row[i]));
  if(total===null||total<0||parts.some(v=>v===null))return false;
  if(parts[0]<0||parts[2]<0||parts[3]<0||!close(parts.reduce((a,v)=>a+v,0),total))return false;

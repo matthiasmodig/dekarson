@@ -94,3 +94,24 @@ const archiveOnly=buildRepairPlan({
 assert.equal(archiveOnly.candidates.length,0);
 assert.equal(archiveOnly.missing.find(x=>x.timestamp===realQuarter).reason,"archive-without-queue-audit");
 console.log("Archive-only no-reexport guard tests passed.");
+
+const v2Timestamp="2026-12-20T22:30:00.000Z";
+const v2Row=[
+ v2Timestamp,"2026-12-20T22:45:00.000Z","0,16119462","0,33818631","2,09800000","15,00000000",
+ "0,12312329","0,03807133","0,00000000","0,00000000","0,00000000",
+ "0,12312329","0,03807133","0,00000000","0,00000000","0,00000000",
+ "Homey 235 v2","2026-12-20T22:45:23.949Z","4,98868333","0,00000000","0,00000000",
+ "0,00000000","0,00000000","0,00000000","0,00000000","0,00000000","0,00000000","","Tibber Homey – timprisbaserad uppskattning"
+].join(";");
+const v2Verified=buildRepairPlan({
+ now:"2026-12-21T12:00:00.000Z",
+ rawHistory:{quarters:{}},
+ archive:{["235:v2:quarter:"+v2Timestamp]:v2Row.split(";")},
+ queue:{["235:v2:quarter:"+v2Timestamp]:{status:"verified",row:v2Row}},
+ priceHistory:{quarters:{[v2Timestamp]:{rate235:2.098,quality:"Tibber Homey – timprisbaserad uppskattning"}}}
+});
+assert.equal(v2Verified.counts["already-exported"],1);
+assert.equal(v2Verified.missing.some(x=>x.timestamp===v2Timestamp),false);
+assert.equal(v2Verified.writePerformed,false);
+console.log("V2 export queue/archive validation tests passed.");
+
