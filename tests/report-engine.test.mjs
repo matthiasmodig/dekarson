@@ -57,3 +57,29 @@ const waiting=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarte
 assert.equal(waiting.awaitingVerification.length,1);
 assert.equal(waiting.awaitingVerification[0].status,"awaiting-verification");
 console.log("Energy repair recovery classification tests passed.");
+
+// Regression: the real Homey export schema has negativeMinutes at field 18.
+// A non-zero value is an audit metric, not a missing-data condition.
+const realQuarter="2026-12-20T22:30:00.000Z";
+const realExportRow=["2026-12-20T22:45:23.949Z",realQuarter,"15","0.16119462","0.12312329","0.03807133","0","0","0","0","0.03939168","0.03236952","0.03336952","0.01799258","0","0","0","0","4.98868333","2.098","0.33818631","0.07987365","0","0","0","0","0","Tibber Homey – timprisbaserad uppskattning"].join(";");
+const actualAudit=buildRepairPlan({
+ now:"2026-12-21T12:00:00.000Z",
+ rawHistory:{quarters:{}},
+ archive:{"235:v2:quarter:"+realQuarter:["2026-12-20T22:45:23.949Z",realQuarter,15,0.16119462,0.12312329,0.03807133,0,0,0,0,0.03939168,0.03236952,0.03336952,0.01799258,0,0,0,0,4.98868333,2.098,0.33818631,0.07987365,0,0,0,0,0,"Tibber Homey – timprisbaserad uppskattning"]},
+ queue:{"235:quarter:"+realQuarter:{status:"verified",row:realExportRow}},
+ priceHistory:{quarters:{[realQuarter]:{rate235:2.098,quality:"Tibber Homey – timprisbaserad uppskattning"}}},
+ exportedRows:[]
+});
+assert.equal(actualAudit.expected,96);
+assert.equal(actualAudit.counts["already-exported"],1);
+assert.equal(actualAudit.missing.some(x=>x.timestamp===realQuarter),false);
+assert.equal(actualAudit.writePerformed,false);
+// Raw source also remains eligible when negative household energy was audited.
+const negativeHouse=buildRepairPlan({
+ now:"2026-12-21T12:00:00.000Z",
+ rawHistory:{quarters:{"2026-12-20T22:30:00.000Z":{minutes:15,negativeMinutes:4.9,total:0.1,heat:0.12,house:-0.02,ev:0,other:0}}},
+ archive:{},queue:{},
+ priceHistory:{quarters:{"2026-12-20T22:30:00.000Z":{rate235:2.098,quality:"Tibber Homey – test"}}}
+});
+assert.equal(negativeHouse.candidates.length,1);
+console.log("Real Homey audit-schema regression tests passed.");
