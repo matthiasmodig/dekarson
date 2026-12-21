@@ -19,3 +19,15 @@ assert.equal(feedback({...entry,status:"blocked"},[]),undefined);
 assert.equal(feedback({...entry,status:"retry"},[]),undefined);
 assert.equal(feedback(entry,[]).row,row);
 console.log("Export feedback tests passed.");
+
+const v2=datasets.find(x=>x.id==="v2-235-quarter"),v2key=v2.prefix+time;
+const v2row=Array(v2.width).fill("");v2row[0]=time;v2row[1]="2026-12-19T13:15:00.000Z";v2row[2]="1,0";
+const v2entry={status:"sent",row:v2row.join(";"),attemptAt:"2026-12-19T13:16:00.000Z"};
+const v2queues={[v2.queue]:{[v2key]:v2entry}};
+const v2sheets={[v2.id]:{rows:[[v2.header]],complete:true}};
+const v2report=verifySnapshot(v2queues,v2sheets,{now,includeDetails:true});
+const v2feedback=exportFeedback(v2queues,v2report,datasets).feedback["478fc3c0-bee7-4f20-bc1b-049aaa399377"]?.[v2key];
+assert.equal(v2feedback.status,"retry");
+assert.equal(v2feedback.row,v2entry.row);
+assert.equal(v2feedback.attemptAt,v2entry.attemptAt);
+console.log("235 v2 quarter retry feedback tests passed.");
