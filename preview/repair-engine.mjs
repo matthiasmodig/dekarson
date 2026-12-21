@@ -28,7 +28,20 @@ function validRawQuarter(t,r){
  if((parseValue(r.negativeMinutes)??0)!==0)return {ok:false,reason:"negative-energy-minutes"};
  const total=parseValue(r.total);
  if(total===null||total<0)return {ok:false,reason:"invalid-total-energy"};
- return {ok:true,total};
+ return {ok:true,total,recoveredMinutes:parseValue(r.recoveredMinutes)||0};
+}
+function inferPrice(t,quarters){
+ const hour=Math.floor(Date.parse(t)/3600000)*3600000;
+ const sameHour=Object.entries(quarters||{}).filter(([key,p])=>
+  key!==t&&Date.parse(key)>=hour&&Date.parse(key)<hour+3600000&&
+  Number.isFinite(p?.base)&&Number.isFinite(p?.rate235)&&
+  typeof p.quality==="string"&&p.quality.startsWith("Tibber Homey")&&
+  typeof p.observedAt==="string"&&finite(Date.parse(p.observedAt)));
+ if(sameHour.length<2)return null;
+ const first=sameHour[0][1];
+ const consistent=sameHour.every(([,p])=>p.base===first.base&&p.rate235===first.rate235);
+ if(!consistent||Math.abs(first.rate235-first.base-0.448)>1e-8)return null;
+ return {base:first.base,rate235:first.rate235,quality:"Tibber Homey – same-hour consensus",sourceKeys:sameHour.map(([key])=>key).sort()};
 }
 export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},archive={},queue={},priceHistory={},exportedRows=[]}={}){
  const dayFmt=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
@@ -61,14 +74,18 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
    ? {ok:Array.isArray(record)&&record[0]===t&&record[1]===new Date(Date.parse(t)+900000).toISOString()&&parseValue(record[2])!==null&&parseValue(record[2])>=0&&parseValue(record[3])!==null&&parseValue(record[3])>=0&&parseValue(record[4])!==null&&parseValue(record[4])>=0&&parseValue(record[5])===15,reason:"archive-row-check"}
    : validRawQuarter(t,record);
   const priceOk=Number.isFinite(price?.rate235)&&price.rate235>=0&&typeof price.quality==="string"&&price.quality.length>0;
+  const inferredPrice=priceOk?null:inferPrice(t,priceHistory?.quarters);
+  const recoveredMinutes=source==="raw-homey-history"?(check.recoveredMinutes||0):0;
   let status="missing",reason="no-recovery-source";
   if(existing){status="already-exported";reason="verified-export-exists";}
   else if(q?.status==="verified"&&typeof q.row==="string"&&q.row.split(";")[1]===t&&parseValue(q.row.split(";")[2])===15&&parseValue(q.row.split(";")[3])!==null&&parseValue(q.row.split(";")[3])>=0&&parseValue(q.row.split(";")[18])===0){status="already-exported";reason="verified-export-audit";}
+  else if(q&&["sent","uncertain","retry"].includes(q.status)){status="awaiting-verification";reason="export-attempt-awaiting-independent-verification";}
   else if(q){status="needs-review";reason="export-audit-not-verified-or-row-invalid";}
   else if(source&&check.ok&&priceOk){status="recoverable-candidate";reason="source-and-price-records-pass-basic-checks";}
+  else if(source&&check.ok&&inferredPrice){status="price-reconstruction-candidate";reason="two-or-more-same-hour-price-observations-agree";}
   else if(source){status="needs-review";reason=priceOk?check.reason:"price-source-missing-or-invalid";}
-  expected.push({timestamp:t,status,reason,source,queueStatus:q?.status||null,totalKwh:source==="period-archive"?parseValue(record?.[2]):source==="raw-homey-history"?parseValue(record?.total):null});
+  expected.push({timestamp:t,status,reason,source,queueStatus:q?.status||null,totalKwh:source==="period-archive"?parseValue(record?.[2]):source==="raw-homey-history"?parseValue(record?.total):null,recoveredMinutes,priceStatus:priceOk?"verified":inferredPrice?"same-hour-consensus-candidate":"missing",inferredPrice});
  }
  const counts=expected.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{});
- return {property:"235",day,generatedAt:now,expected:expectedCount,counts,missing:expected.filter(x=>x.status!=="already-exported"),candidates:expected.filter(x=>["recoverable-candidate","queue-verified"].includes(x.status)),readOnly:true,writePerformed:false,policy:"No values are written or overwritten. Candidate rows require full source and energy-balance validation before re-export."};
+ return {property:"235",day,generatedAt:now,expected:expectedCount,counts,missing:expected.filter(x=>x.status!=="already-exported"),candidates:expected.filter(x=>x.status==="recoverable-candidate"),priceCandidates:expected.filter(x=>x.status==="price-reconstruction-candidate"),awaitingVerification:expected.filter(x=>x.status==="awaiting-verification"),readOnly:true,writePerformed:false,policy:"No values are written or overwritten. Price reconstruction candidates require a separate source write and independent verification; export attempts remain under the existing Homey verifier and retry lock."};
 }
