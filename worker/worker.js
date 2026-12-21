@@ -167,17 +167,19 @@ export default {
             return { rows, complete };
           };
           const q = readEnergyRows("235", "quarter");
-          const optionalHistory = (source, period) => {
+          const optionalHistory = async (source, period) => {
             try {
-              const records = historyRows(combineHistory(vars), source, period);
+              const records = historyRows(await combineHistory(vars), source, period);
               return { rows: records, complete: true, available: true };
             } catch {
               return { rows: [], complete: false, available: false };
             }
           };
-          const t = optionalHistory("climate", "temperature");
-          const dec = optionalHistory("climate", "decision");
-          const vp = optionalHistory("vp", "quarter");
+          const [t, dec, vp] = await Promise.all([
+            optionalHistory("climate", "temperature"),
+            optionalHistory("climate", "decision"),
+            optionalHistory("vp", "quarter")
+          ]);
           const input = { now: new Date().toISOString(), quarters: q.rows, temperatures: t.rows, decisions: dec.rows, vpQuarters: vp.rows };
           const report = url.pathname.endsWith("/today") ? buildTodayReport(input) : buildYesterdayReport(input);
           report.sources = {
