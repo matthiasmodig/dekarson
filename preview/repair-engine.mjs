@@ -34,8 +34,8 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
  const dayFmt=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
  const today=dayFmt.format(new Date(now));
  const todayStart=stockholmMidnight(today);
- const dayFmtPrev=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
- const day=dayFmtPrev.format(new Date(todayStart-86400000));
+ const [ty,tm,td]=today.split("-").map(Number);
+ const day=new Date(Date.UTC(ty,tm-1,td)-86400000).toISOString().slice(0,10);
  const start=stockholmMidnight(day);
  const end=todayStart;
  const expectedCount=Math.round((end-start)/900000);
@@ -63,7 +63,7 @@ export function buildRepairPlan({now=new Date().toISOString(),rawHistory={},arch
   if(existing){status="already-exported";reason="verified-export-exists";}
   else if(q?.status==="verified"&&typeof q.row==="string"){status="queue-verified";reason="verified-queue-row-available";}
   else if(source&&check.ok){status="recoverable-candidate";reason="source-record-passes-basic-checks";}
-  else if(source){status="needs-review";reason:check.reason;}
+  else if(source){status="needs-review";reason=check.reason;}
   expected.push({timestamp:t,status,reason,source,queueStatus:q?.status||null,totalKwh:source==="period-archive"?parseValue(record?.[2]):source==="raw-homey-history"?parseValue(record?.total):null});
  }
  const counts=expected.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{});
