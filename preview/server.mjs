@@ -6,6 +6,7 @@ import { datasets, verifySnapshot } from "./energy-verifier.mjs";
 import { exportFeedback } from "./energy-export-feedback.mjs";
 import { normalizeClimateSnapshot, verifyClimateSnapshot } from "./climate-verifier.mjs";
 import { buildTodayReport, buildYesterdayReport } from "./report-engine.mjs";
+import { buildRepairPlan } from "./repair-engine.mjs";
 const upstream="https://dekarson-api.matthias-modig.workers.dev", prefix="/preview-api";
 const sessions=new Map(), attempts=new Map();
 let shadowRunning=null,shadowCache=null,lastScheduled=0,scheduledFeedback=null;
@@ -136,6 +137,19 @@ const server=http.createServer(async(req,res)=>{
   }
   const token=(req.headers.authorization||"").match(/^Bearer ([a-f0-9]{64})$/)?.[1],session=token&&sessions.get(token);
   if(!session)return json(res,401,{error:"Logga in i testmiljön"});
+  if(path==="/reports/repair-plan"&&method==="GET"){
+   try{
+    const read=async(p)=>{const r=await fetch(upstream+p,{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("source-"+r.status);return r.json();};
+    const [vr,hr]=await Promise.all([read("/api/manager/logic/variable/"),(async()=>{const r=await fetch(upstream+"/history-v2?"+new URLSearchParams({source:"235",period:"quarter",start:"1",count:"1000"}),{headers:{Authorization:"Bearer "+session.upstream},redirect:"error",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error("history-"+r.status);return r.json();})()]);
+    const vars=Array.isArray(vr)?vr:Object.values(vr.variables||vr);
+    const get=(name)=>{const x=vars.find(v=>v.name===name);if(!x)throw Error("missing-"+name);return typeof x.value==="string"?JSON.parse(x.value):x.value;};
+    const now=new Date(),day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+    const raw=get("235 – Kvartshistorik energi"),queue=get("Energi 235 v2 – verifieringskö");
+    const archive=get("Periodarkiv C 235 "+day);
+    const plan=buildRepairPlan({now:now.toISOString(),rawHistory:raw,archive,queue,exportedRows:(hr.rows||[]).slice(1)});
+    return json(res,200,plan);
+   }catch(error){console.warn("ENERGY_REPAIR_PLAN_FAILED "+JSON.stringify({reason:String(error?.message||"failed").slice(0,120)}));return json(res,503,{error:"Reparationskontrollen kunde inte läsa alla historikkällor. Ingen data har ändrats."});}
+  }
   if((path==="/reports/today"||path==="/reports/yesterday")&&method==="GET"){
    const readHistory=async(source,period)=>{
     const rows=[];let start=1,complete=false;
