@@ -7473,7 +7473,7 @@ async function draw(){
   else if(state.tab==="styr")await renderStyr();
   else if(state.tab==="kalender")await renderCalendar();
   else if(state.tab==="status")renderStatus();
-  else if(state.tab==="rapporter"){};
+  else if(state.tab==="rapporter"){}
   else renderAdmin();
   if(state.modal&&$("#dlg").open&&!["roomTempSettings","accounts","climateSettings"].includes(state.modal.t))await renderModal();
   globalDrift();
