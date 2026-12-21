@@ -53,7 +53,7 @@ assert.equal(priceRecovery.priceCandidates.length,1);
 assert.equal(priceRecovery.priceCandidates[0].timestamp,"2026-12-20T11:30:00.000Z");
 assert.equal(priceRecovery.priceCandidates[0].inferredPrice.rate235,2.548);
 assert.equal(priceRecovery.writePerformed,false);
-const waiting=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{"235:quarter:2026-12-20T11:30:00.000Z":{status:"sent",row:"a;2026-12-20T11:30:00.000Z;15;1;"+Array(14).fill("0").join(";")}},priceHistory:{quarters:{}},exportedRows:[]});
+const waiting=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T11:30:00.000Z":{minutes:15,negativeMinutes:0,total:1,heat:0.4,house:0.3,ev:0.2,other:0.1}}},archive:{},queue:{"235:quarter:2026-12-20T11:30:00.000Z":{status:"sent",row:["a","2026-12-20T11:30:00.000Z","15","1","0.4","0.3","0.2","0.1",...Array(10).fill("0"),"0","2.1",...Array(7).fill("0"),"test"].join(";")}},priceHistory:{quarters:{}},exportedRows:[]});
 assert.equal(waiting.awaitingVerification.length,1);
 assert.equal(waiting.awaitingVerification[0].status,"awaiting-verification");
 console.log("Energy repair recovery classification tests passed.");
