@@ -83,3 +83,14 @@ const negativeHouse=buildRepairPlan({
 });
 assert.equal(negativeHouse.candidates.length,1);
 console.log("Real Homey audit-schema regression tests passed.");
+
+// An archive is an export snapshot, not an independent raw source for re-export.
+const archiveOnly=buildRepairPlan({
+ now:"2026-12-21T12:00:00.000Z",
+ rawHistory:{quarters:{}},
+ archive:{["235:v2:quarter:"+realQuarter]:["2026-12-20T22:45:23.949Z",realQuarter,15,0.16119462,0.12312329,0.03807133,0,0,0,0,0.03939168,0.03236952,0.03336952,0.01799258,0,0,0,0,4.98868333,2.098,0.33818631,0.07987365,0,0,0,0,0,"Tibber Homey – timprisbaserad uppskattning"]},
+ queue:{},priceHistory:{quarters:{[realQuarter]:{rate235:2.098,quality:"Tibber Homey – test"}}}
+});
+assert.equal(archiveOnly.candidates.length,0);
+assert.equal(archiveOnly.missing.find(x=>x.timestamp===realQuarter).reason,"archive-without-queue-audit");
+console.log("Archive-only no-reexport guard tests passed.");
