@@ -28,6 +28,10 @@ function validRawQuarter(t,r){
  if((parseValue(r.negativeMinutes)??0)!==0)return {ok:false,reason:"negative-energy-minutes"};
  const total=parseValue(r.total);
  if(total===null||total<0)return {ok:false,reason:"invalid-total-energy"};
+ const parts=["heat","house","ev","other"].map(k=>parseValue(r[k]));
+ if(parts.some(v=>v===null||v<0))return {ok:false,reason:"energy-components-missing-or-invalid"};
+ const sum=parts.reduce((a,v)=>a+v,0);
+ if(Math.abs(sum-total)>Math.max(0.00001,total*0.00001))return {ok:false,reason:"energy-balance-mismatch"};
  return {ok:true,total,recoveredMinutes:parseValue(r.recoveredMinutes)||0};
 }
 function inferPrice(t,quarters){
