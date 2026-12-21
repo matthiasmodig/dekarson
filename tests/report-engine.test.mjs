@@ -36,13 +36,13 @@ assert.equal(broken.energy.missing,1);
 console.log("Daily report engine tests passed.");
 
 import {buildRepairPlan} from "../preview/repair-engine.mjs";
-const plan=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T23:00:00.000Z":{minutes:15,negativeMinutes:0,total:1}}},archive:{},queue:{},exportedRows:[]});
+const plan=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:15,negativeMinutes:0,total:1}}},archive:{},queue:{},exportedRows:[]});
 assert.equal(plan.property,"235");
 assert.equal(plan.expected,96);
 assert.equal(plan.candidates.length,1);
 assert.equal(plan.candidates[0].status,"recoverable-candidate");
 assert.equal(plan.writePerformed,false);
-const bad=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-20T23:00:00.000Z":{minutes:14,negativeMinutes:0,total:1}}},archive:{},queue:{},exportedRows:[]});
+const bad=buildRepairPlan({now:"2026-12-21T12:00:00.000Z",rawHistory:{quarters:{"2026-12-19T23:00:00.000Z":{minutes:14,negativeMinutes:0,total:1}}},archive:{},queue:{},exportedRows:[]});
 assert.equal(bad.candidates.length,0);
 assert.equal(bad.missing[0].status,"needs-review");
 console.log("Energy repair planner tests passed.");
