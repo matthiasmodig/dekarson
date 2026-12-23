@@ -40,7 +40,23 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
   const keys=new Map();let invalid=0;
   if(complete)for(const row of rows.slice(1)){if(row.every(blank))continue;const key=climateKey(kind,row);if(!key){invalid++;continue;}const hits=keys.get(key)||[];hits.push(row);keys.set(key,hits)}
   const fullyRead=complete&&!invalid;
-  sources[kind]={complete:fullyRead,invalid,rows:complete?rows.length-1:0};
+  const snapRows=snapshot.rows[kind];
+  const archiveRows=complete?rows.slice(1).filter(row=>!row.every(blank)):[];
+  const unique=(values)=>[...new Set(values.filter(x=>typeof x==="string"&&x.length>0))].slice(0,12);
+  const times=values=>values.map(row=>stamp(row[0])).filter(Boolean);
+  const snapTimes=times(snapRows),archiveTimes=times(archiveRows);
+  const snapKeys=snapRows.map(row=>climateKey(kind,row)).filter(Boolean);
+  const archiveKeys=[...keys.keys()];
+  const archiveKeySet=new Set(archiveKeys);
+  const matchedKeys=snapKeys.filter(key=>archiveKeySet.has(key)).length;
+  sources[kind]={complete:fullyRead,invalid,rows:complete?rows.length-1:0,
+   snapshotRows:snapRows.length,snapshotFirst:snapTimes[0]||null,snapshotLast:snapTimes.at(-1)||null,
+   snapshotRooms:kind==="temperatures"?unique(snapRows.map(row=>row[1])):[],
+   snapshotSources:unique(snapRows.map(row=>row[6])),
+   archiveFirst:archiveTimes[0]||null,archiveLast:archiveTimes.at(-1)||null,
+   archiveRooms:kind==="temperatures"?unique(archiveRows.map(row=>row[1])):[],
+   archiveSources:unique(archiveRows.map(row=>row[6])),
+   keyMatches:matchedKeys,archiveKeys:archiveKeys.length};
   for(const row of snapshot.rows[kind]){
    const key=climateKey(kind,row),matches=keys.get(key)||[];
    let status;
