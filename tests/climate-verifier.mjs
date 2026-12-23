@@ -13,4 +13,22 @@ a=verifyClimateSnapshot(snap,read([["invalid","hall"]]),now);assert.equal(a.coun
 assert.equal(normalizeClimateSnapshot({version:1,id:"dupe",rows:{temperatures:[temp,temp],decisions:[]}},now),null);
 assert.equal(normalizeClimateSnapshot({version:1,id:"wrong",rows:{temperatures:[[t,"unknown",21,"","","","Homey komfortsimulering"]],decisions:[]}},now),null);
 assert.equal(normalizeClimateSnapshot({version:1,id:"future",rows:{temperatures:[temp],decisions:[]}},Date.parse(t)),null);
+const tk="temp:"+t+":hall",dk="decision:"+t;
+for(const [label,dataset,expected] of [
+ ["exact",read([temp]),[tk,dk]],
+ ["absent",read([]),[dk]],
+ ["duplicate",read([temp,temp]),[dk]],
+ ["conflict",read([[t,"hall",22,"","","","Homey komfortsimulering"]]),[dk]],
+ ["incomplete",read([],false),[dk]],
+ ["invalid",read([["invalid","hall"]]),[dk]]
+]){
+ const report=verifyClimateSnapshot(snap,dataset,now);
+ assert.deepEqual(report.verifiedKeys,expected,label);
+ assert.equal(report.verifiedKeys.length,report.counts.verified,label);
+}
+const old=new Date(now-6*86400000).toISOString();
+const oldTemp=[old,"hall",21,"","","","Homey komfortsimulering"];
+const historical=normalizeClimateSnapshot({version:1,id:"historical",rows:{temperatures:[oldTemp],decisions:[]}},now);
+assert(historical);
+assert.deepEqual(verifyClimateSnapshot(historical,read([oldTemp]),now).verifiedKeys,["temp:"+old+":hall"]);
 console.log("Climate verifier: exact match, absent, duplicate, conflict, unavailable, invalid target and payload checks passed.");
