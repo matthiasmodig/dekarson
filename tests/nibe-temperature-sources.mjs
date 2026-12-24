@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const join=Function(page.slice(page.indexOf("function nibePairData("),page.indexOf("function nibeBusData("))+";return nibePairData")();
+const now=Date.now(), stamp=new Date(now).toISOString();
+const api={collectedAt:stamp,points:["8","10","13","14","4"].map((id,i)=>({id,value:[23,21,5,4,0][i],unit:"°C",timestamp:stamp}))};
+const bus={version:1,mode:"ok",heating:{a:28,b:25,at:now},brine:{a:4,b:1,at:now}};
+const values=(data,state)=>join(data,state,now).points.map(p=>p.value);
+assert.deepEqual(values(api,bus),[28,25,4,1,0]);
+assert.deepEqual(values(null,bus),[28,25,4,1]);
+assert.deepEqual(values(api,{...bus,mode:"paused"}),[23,21,5,4,0]);
+assert.deepEqual(values(api,{...bus,heating:{a:29,at:now}}),[23,21,4,1,0]);
+assert.deepEqual(values(api,{...bus,brine:{...bus.brine,at:now-360001}}),[28,25,5,4,0]);
+assert.deepEqual(values(api,{...bus,heating:{...bus.heating,at:now-180001}}),[23,21,4,1,0]);
+api.points[1].timestamp=new Date(now-300001).toISOString();
+assert.deepEqual(values(api,null),[null,null,5,4,0]);
+assert.deepEqual(values(join(api,bus,now),{...bus,mode:"checking"}),[null,null,null,null,0]);
+console.log("NIBE source and freshness checks passed");

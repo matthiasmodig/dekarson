@@ -1266,13 +1266,13 @@ function onoffTile(d,nm,label,sub,cls,quick){if(!d)return "";const on=!!capVal(d
 function nibeBT(n){
   if(isDemo())return capVal(state.devices[cfg.ids.nibe],"capability_"+({6:4,7:3}[n]??(n-1)));
   const snapshot=nibeSnapshot();
-  if(!nibeFresh(snapshot))return null;
+  if(!nibeFresh(snapshot)&&!([2,3].includes(n)&&snapshot?.temperatureSources?.heating==="Modbus"))return null;
   const value=snapshot.points.find(p=>String(p.id)===NIBE_BT_POINTS[n])?.value;
   return Number.isFinite(value)?value:null;
 }
 function nibeTemperature(label,n){
   const value=nibeBT(n);
-  return value==null?"":tileA('data-goto="varmepump"',label,fmt(value,1),"°C","myUplink · BT"+n);
+  return value==null?"":tileA('data-goto="varmepump"',label,fmt(value,1),"°C",nibeSource(n)+" · BT"+n);
 }
 function nibeHeatingDelta(){
   const supply=nibeBT(2),returnTemp=nibeBT(3);
@@ -1331,6 +1331,34 @@ function trSub(k,noW){const x=trSplit(),w=k==="l"?x.l:x.m,e=x.e[k],en=e!=null?fm
 function logicValue(id){const values=state.vars?.v;return (values?.[id]??Object.values(values||{}).find(v=>v.id===id))?.value;}
 function homeyVar(id){const value=logicValue(id);return value!=null&&value!==""?Number(value):null;}
 let nibeRaw=null,nibeParsed=null;
+function nibePairData(data,bus,now){
+ const within=(t,max)=>Number.isFinite(t)&&now-t>=-60000&&now-t<=max;
+ const fresh=within(Date.parse(data?.collectedAt),180000);
+ const points=Array.isArray(data?.points)?data.points.slice():[];
+ const sources={};
+ for(const [name,ids,labels,limit,apiLimit,min,max] of [
+  ["heating",["8","10"],["Framledning (BT2)","Returledning (BT3)"],180000,300000,-10,95],
+  ["brine",["13","14"],["Köldbärare in (BT10)","Köldbärare ut (BT11)"],360000,900000,-35,60]
+ ]){
+  const pair=bus?.[name],valid=v=>Number.isFinite(v)&&v>=min&&v<=max;
+  const local=bus?.version===1&&bus.mode==="ok"&&within(pair?.at,limit)&&valid(pair?.a)&&valid(pair?.b);
+  const old=ids.map(id=>points.find(p=>String(p.id)===id));
+  const remote=fresh&&old.every(p=>p?.source!=="Modbus"&&p?.unit==="°C"&&valid(p.value)&&within(Date.parse(p.timestamp),apiLimit));
+  sources[name]=local?"Modbus":remote?"myUplink":"Saknas";
+  ids.forEach((id,i)=>{
+   const p=old[i],v=local?(i?pair.b:pair.a):remote?p.value:null;
+   const next={...p,id,name:p?.name||labels[i],value:v,unit:"°C",display:v===null?"–":v.toFixed(1)+"°C",timestamp:local?new Date(pair.at).toISOString():remote?p.timestamp:null,source:sources[name]};
+   if(p)points[points.indexOf(p)]=next;else points.push(next);
+  });
+ }
+ return {...data,points,temperatureSources:sources};
+}
+function nibeBusData(){
+ try{return JSON.parse(logicValue("ed25a301-58fd-4849-b636-71de00dcb14d")||"null")}catch{return null}
+}
+function nibeSource(n){
+ return n===2||n===3?nibeSnapshot()?.temperatureSources?.heating||"NIBE":"myUplink";
+}
 function nibeSnapshot(){
   const raw=logicValue(NIBE_SNAPSHOT_ID)??null;
   if(raw!==nibeRaw){
@@ -1338,7 +1366,10 @@ function nibeSnapshot(){
     try{const parsed=JSON.parse(raw);nibeParsed=Array.isArray(parsed?.points)?parsed:null;}
     catch(e){nibeParsed=null;}
   }
-  return nibeParsed;
+  const bus=nibeBusData();
+  if(!nibeParsed&&!bus)return null;
+  const input=Array.isArray(nibeParsed?.apiTemperatures)?{...nibeParsed,points:nibeParsed.points.map(p=>nibeParsed.apiTemperatures.find(a=>a.id===p.id)||p)}:nibeParsed;
+  return nibePairData(input,bus,Date.now());
 }
 function nibeFresh(data){
   const age=Date.now()-Date.parse(data?.collectedAt||"");
@@ -1352,7 +1383,7 @@ function nibeGroup(){
   const watts=vpPhasePower(),heatingDelta=nibeHeatingDelta();
   const cards=[nibeTemperature("Utetemperatur",1),tileA('data-goto="varmepump"',"Tillförd eleffekt",fmt(watts,0),"W","Shelly VP L1–L3"),
     nibeTemperature("Framledning",2),nibeTemperature("Returledning",3),nibeTemperature("Varmvatten topp",7),nibeTemperature("Varmvatten laddning",6),
-    heatingDelta!=null?tile("ΔT värmepump",fmt(heatingDelta,1),"°C","myUplink · BT2 − BT3"):""].filter(Boolean);
+    heatingDelta!=null?tile("ΔT värmepump",fmt(heatingDelta,1),"°C",nibeSource(2)+" · BT2 − BT3"):""].filter(Boolean);
   return grp("Värmepump · NIBE",cards.join(""),Math.max(2,Math.ceil(cards.length/2)),!isDemo()&&!nibeFresh(nibeSnapshot())?"Väntar på driftvärden från myUplink.":"");
 }
 /* ---------- Ikoner (inbyggda SVG, ärver textfärgen) ---------- */
@@ -7110,11 +7141,11 @@ async function renderHeatPump(){
  const card=(label,value,unit,note,key=HP_HISTORY_KEYS[label])=>hpHistoryTile(key||"unrecorded",label,value,unit,note);
  const groups={"Översikt":[["4","Utetemperatur BT1"],["5927","Kompressorfrekvens"],["56150","Driftläge"],["55000","Prioritet"],["781","Gradminuter"]],"Värmesystem":[["8","Framledning BT2"],["10","Returledning BT3"],["1708","Beräknad framledning"],["58","Flöde BF1"],["55021","Värmebärarpump GP1"]],"Köldbärare":[["13","Köldbärare in BT10"],["14","Köldbärare ut BT11"],["55023","Köldbärarpump GP2"]],"Kompressor":[["16","Hetgas BT14"],["19","Suggas BT17"],["17","Vätskeledning BT15"],["1961","Kompressor · drifttid totalt"],["8080","Kompressor · drifttid värme"],["1963","Kompressor · drifttid varmvatten"],["605","Kompressor · drifttid kyla"],["1959","Kompressorstarter"]],"Varmvatten":[["11","Varmvatten topp BT7"],["12","Varmvatten laddning BT6"],["1963","Kompressor varmvatten – drifttid"],["1865","Tillsats varmvatten – drifttid"]],"Eltillsats":[["1755","Eltillsats · drifttid totalt"],["26411","Eltillsats · drifttid värme"],["1865","Eltillsats · drifttid varmvatten"],["1756","Intern tillsatseffekt"]],"Drifttid & energi":[["1961","Kompressor totalt"],["8080","Kompressor värme"],["1963","Kompressor varmvatten"],["605","Kompressor kyla"],["1755","Eltillsats totalt"],["26411","Eltillsats värme"],["1865","Eltillsats varmvatten"],["1959","Kompressorstarter"],["25137","El kompressor värme – ej ackumulerat"],["25138","El kompressor varmvatten – ej ackumulerat"],["25141","El tillsats värme – ej ackumulerat"],["25142","El tillsats varmvatten – ej ackumulerat"],["27378","Producerad värme – kompressor"],["27379","Producerat varmvatten – kompressor"],["27382","Producerad värme inklusive tillsats"],["27383","Producerat varmvatten inklusive tillsats"],["28392","Total produktion NIBE"],["28393","Total konsumtion NIBE"]]};
  const tabs=[...Object.keys(groups),"Effektivitet","Alla parametrar","Historik"];
- let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata från myUplink':'Driftdata från myUplink saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+'</div><div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
- const val=id=>{const p=point(id);return fresh&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
+ let h='<section class="grp"><h2>Värmepump · NIBE S1255</h2><div class="note">'+(fresh?'Driftdata från myUplink':'Driftdata från myUplink saknas eller är inaktuell')+' · '+esc(time(d?.collectedAt))+'</div>'+nibeBusNote(d)+'<div class="seg" style="flex-wrap:wrap">'+tabs.map(t=>'<button data-hptab="'+esc(t)+'" aria-pressed="'+(hpTab===t)+'">'+esc(t)+'</button>').join("")+'</div></section>';
+ const val=id=>{const p=point(id);return (fresh||p?.source==="Modbus")&&typeof p?.value==="number"&&Number.isFinite(p.value)?p.value:null;};
  const dd=(a,b)=>val(a)!=null&&val(b)!=null?val(a)-val(b):null;
  const hpCards=(title,body)=>'<section class="grp"><h3>'+esc(title)+'</h3><div class="rowN" style="--c:4">'+body+'</div></section>';
- const hpItem=(id,label,unit)=>{const p=point(id),un=unit||p?.unit||"";if(id==="56150")return tileA(hpHistoryAttrs(id,label,un),esc(label),esc(hpModeLabel(p,fresh)),"","myUplink · kod visas om betydelsen saknas");return fresh&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,un),esc(label),esc(p.display),"","myUplink"):card(label,val(id),un,"myUplink",id);};
+ const hpItem=(id,label,unit)=>{const p=point(id),un=unit||p?.unit||"";if(id==="56150")return tileA(hpHistoryAttrs(id,label,un),esc(label),esc(hpModeLabel(p,fresh)),"","myUplink · kod visas om betydelsen saknas");const src=["Modbus","myUplink","Saknas"].includes(p?.source)?p.source:"myUplink";return (fresh||src==="Modbus")&&typeof p?.display==="string"&&p.display?tileA(hpHistoryAttrs(id,label,un),esc(label),esc(p.display),"",src):card(label,val(id),un,src,id);};
  if(hpTab==="Översikt"){
    const climate=overviewClimateState();
    h+=hpSchematic(point,fresh);h+=hpCards("Aktuell driftstatus",tile("Driftstatus",esc(hpOperatingStatus(point,fresh)),"","Kompressor · prioritet · eltillsats"));
@@ -7423,8 +7454,18 @@ function hpDriftDistribution(rows,from,to){
   const totals=keys.map(([k])=>hpRuntimeHours(sorted,k));
   return '<section class="grp"><h3>Historisk driftfördelning</h3><div class="note">Drifttid enligt NIBE:s räknardifferenser. Eltillsats kan överlappa kompressordrift och visas separat. Saknade värden visas som streck; vilotid och exakt starttid kan inte härledas säkert ur räknarna.</div><div class="grid">'+keys.map(([k,l,c],i)=>'<div class="card"><div class="note">'+esc(l)+'</div><b style="color:'+c+'">'+fmtH(totals[i])+'</b></div>').join("")+'</div><div style="overflow-x:auto"><table><thead><tr><th>Datum</th>'+keys.map(([k,l,c])=>'<th style="color:'+c+'">'+esc(l)+'</th>').join("")+'</tr></thead><tbody>'+sorted.map(([d,r])=>'<tr><td>'+esc(d)+'</td>'+keys.map(([k,l,c])=>{const v=r.counters?.[k];return '<td><div>'+fmtH(v)+'</div>'+(Number.isFinite(v)&&v>=0?'<div style="height:5px;background:var(--soft);border-radius:3px;min-width:45px"><div style="height:5px;background:'+c+';width:'+Math.min(100,v/24*100)+'%;border-radius:3px"></div></div>':"")+'</td>';}).join("")+'</tr>').join("")+'</tbody></table></div>'+(sorted.length?'':'<div class="note">Ingen drifttid registrerad i valt intervall.</div>')+'</section>';
 }
+function nibeBusNote(d){
+ const b=nibeBusData(),s=d?.temperatureSources;
+ if(!s||!b)return "";
+ const part=(name,id,interval,source)=>{
+  const at=Date.parse(d.points.find(p=>p.id===id)?.timestamp);
+  return name+" · "+source+" · "+(Number.isFinite(at)?new Date(at).toLocaleTimeString("sv-SE",{timeZone:"Europe/Stockholm"}):"ingen aktuell mätning")+" · Modbus "+(interval===2?"varannan minut":"var femte minut");
+ };
+ const stats=b.stats||{};
+ return '<div class="note">'+esc(part("BT2 / BT3","8",2,s.heating))+'<br>'+esc(part("BT10 / BT11","13",5,s.brine))+'<br>'+esc("Modbus idag (UTC) · "+(stats.calls||0)+" läsningar · "+(stats.errors||0)+" fel · "+(stats.meanMs??"–")+" ms i snitt · "+(stats.skips||0)+" överhoppade körningar")+'</div>';
+}
 function hpSchematic(point,fresh){
-  const n=id=>fresh&&Number.isFinite(point(id)?.value)?point(id).value:null;
+  const n=id=>(fresh||point(id)?.source==="Modbus")&&Number.isFinite(point(id)?.value)?point(id).value:null;
   const f=(v,u="",digits=1)=>Number.isFinite(v)?fmt(v,digits)+(u?" "+u:""):"–";
   const diff=(a,b)=>a!=null&&b!=null?a-b:null;
   const temp=id=>f(n(id),"°C"),hz=n("5927"),w=vpPhasePower(),kw=n("24982"),gp1=n("55021"),gp2=n("55023"),aux=n("1756");
@@ -7481,7 +7522,7 @@ function hpSchematic(point,fresh){
   '<rect x="12" y="460" width="1116" height="58" rx="8" fill="var(--card)" stroke="var(--line)"/>'+
   label(24,480,"Uterum · separat krets",14,'font-weight="700"')+label(24,502,"Fram "+f(uf,"°C")+" · retur "+f(ur,"°C")+" · ΔT "+f(diff(uf,ur),"°C"),13,"",402)+
   label(440,502,"Betongplatta "+f(st,"°C"),13,"",238)+label(690,502,"Golvvärme "+stateText(floorOn)+" · "+f(local(floor,"measure_power"),"W",0),13,'fill="'+color(floorOn)+'"',420)+
-  '</g></svg></div><div class="note">Principillustration, inte ett verifierat installationsschema. VP-temperaturer från myUplink; husets golvvärme från givare 1 och 2. Uterumsgivare 3 och 4 visas separat. Skillnaderna är VP minus hus, inte värmeförlustmätningar. Grön markering = rapporterad drift. Eleffekt från Shelly VP L1–L3.</div></div></section>';
+  '</g></svg></div><div class="note">Principillustration, inte ett verifierat installationsschema. VP-temperaturer från Modbus eller myUplink. Husets golvvärme från givare 1 och 2. Uterumsgivare 3 och 4 visas separat. Skillnaderna är VP minus hus, inte värmeförlustmätningar. Grön markering = rapporterad drift. Eleffekt från Shelly VP L1–L3.</div></div></section>';
 }
 
 function hpReferenceData(){
