@@ -17,9 +17,49 @@ async function snapshotBody(req){
  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 import { readClimateSheets } from "./preview/energy-verifier-google.mjs";
+let weekly=null,weeklyBusy=false,weeklyLast=0;
+export function auditWeek(snapshot,data,end){
+ const report=verifyClimateSnapshot(snapshot,data);
+ if(!Object.values(report.sources).every(s=>s.complete))throw Error("Incomplete source");
+ const start=end-672*900000;
+ const result={id:snapshot.id,checkedAt:report.checkedAt,end,counts:report.counts,sourceRows:snapshot.rows.decisions.length};
+ for(const kind of ["temperatures","decisions"]){
+  const map=new Map();
+  for(const row of data[kind].rows.slice(1)){
+   const t=Date.parse(row[0]);
+   if(!(t>=start&&t<end))continue;
+   const key=kind==="temperatures"?row[0]+"|"+row[1]:row[0];
+   map.set(key,(map.get(key)||0)+1);
+  }
+  result[kind]={missing:(kind==="temperatures"?4704:672)-map.size,duplicates:[...map.values()].reduce((n,k)=>n+k-1,0)};
+ }
+ return result;
+}
+async function weekRequest(req,res,url,now){
+ if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
+ if(req.method==="GET"){
+  if(!weekly||weekly.id!==url.searchParams.get("id")||now-Date.parse(weekly.checkedAt)>1200000)return json(res,409,{ready:false});
+  return json(res,200,weekly);
+ }
+ if(req.method!=="POST")return json(res,405,{});
+ let snapshot,end;
+ try{
+  const body=await snapshotBody(req);
+  end=body.end;
+  snapshot=normalizeClimateSnapshot(body,now);
+ }catch{return json(res,400,{})}
+ if(!snapshot||!/^week-[0-9]{13}$/.test(snapshot.id)||!Number.isSafeInteger(end)||end%900000||end>now||now-end>7200000||
+    !snapshot.rows.decisions.length||Object.values(snapshot.rows).some(rows=>rows.some(r=>Date.parse(r[0])<end-604800000||Date.parse(r[0])>=end)))return json(res,400,{});
+ if(weeklyBusy||Date.now()-weeklyLast<240000)return json(res,429,{});
+ weeklyBusy=true;weeklyLast=Date.now();weekly=null;
+ readClimateSheets().then(data=>{weekly=auditWeek(snapshot,data,end);console.log("CLIMATE_WEEK",JSON.stringify(weekly))})
+ .catch(()=>console.warn("CLIMATE_WEEK_FAILED")).finally(()=>{weeklyBusy=false});
+ return json(res,202,{accepted:true,id:snapshot.id});
+}
 http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost"),now=Date.now();
+  if(url.pathname==="/climate-week")return await weekRequest(req,res,url,now);
   if(url.pathname==="/health")return json(res,200,{ok:true});
   if(url.pathname==="/climate-verification"&&req.method==="GET"){
    if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
