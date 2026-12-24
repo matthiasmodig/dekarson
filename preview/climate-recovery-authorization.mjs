@@ -19,5 +19,5 @@ export function recoveryAuthorization({snapshot,receipt,submittedAt,now=Date.now
   else throw Error("Missing exact recovery proof");
  }
  if(write.length!==c.absent||verified.length!==c.verified)throw Error("Receipt count mismatch");
- return {write,verified,writePerformed:false};
+ return {write,verified,checkedAt:checked,writePerformed:false};
 }
