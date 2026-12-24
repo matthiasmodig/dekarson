@@ -15,3 +15,17 @@ for(const invalid of [samples.slice(0,2),[...samples,samples[0]],samples.map(x=>
 assert.throws(()=>planTemperatureRecovery({...args,archive:{complete:false,rows:[header]}}));
 assert.throws(()=>planTemperatureRecovery({...args,now:ms+600000}));
 console.log("Climate recovery planner tests passed");
+
+const {normalizeClimateSnapshot,verifyClimateSnapshot}=await import("../preview/climate-verifier.mjs");
+const recovery={version:1,id:"climate-recovery-test",rows:{temperatures:[plan.candidates[0].row],decisions:[]}};
+assert.equal(normalizeClimateSnapshot(recovery,ms+3600000),null);
+const normalized=normalizeClimateSnapshot(recovery,ms+7200000);
+assert.ok(normalized);
+assert.equal(normalizeClimateSnapshot({...recovery,id:"climate-original-test"},ms+7200000),null);
+const read={temperatures:{complete:true,rows:[header]},decisions:{complete:true,rows:[["Tid UTC","Önskat steg","Verkligt steg","Viktad avvikelse °C","Datatäckning %","Orsak","Källa","Simulerad korrigering","Rå historik JSON"]]}};
+assert.equal(verifyClimateSnapshot(normalized,read,ms+7200000).counts.absent,1);
+read.temperatures.rows.push(plan.candidates[0].row);
+assert.equal(verifyClimateSnapshot(normalized,read,ms+7200000).counts.verified,1);
+read.temperatures.rows[1]=[t,"allrum",24,"","","","Homey komfortsimulering"];
+assert.equal(verifyClimateSnapshot(normalized,read,ms+7200000).counts.conflict,1);
+console.log("Recovery receipt isolation tests passed");
