@@ -187,6 +187,8 @@ export async function runGoogleShadow({upstream,session,env=process.env,fetcher=
 export async function readClimateSheets(env=process.env,fetcher=fetch){
  const id=env.CLIMATE_VERIFIER_SHEET_ID,account=parseEnv(env,"ENERGY_VERIFIER_GOOGLE_SERVICE_ACCOUNT");
  if(!/^[A-Za-z0-9_-]{20,128}$/.test(id||"")||!account?.private_key||!account?.client_email)throw Error("Climate read source not configured");
+ // Fail closed if configuration points to a different workbook than the climate exporter.
+ if(id!=="1Xbpz_J9UvWXbyGjnO-CrsAiSBLrXHYFz_sSkqZY8VMk")throw Error("Climate archive identity mismatch");
  const token=await accessToken(account,fetcher);
  const definitions=[{id:"temperatures",tab:"Temperaturer",width:7},{id:"decisions",tab:"Styrbeslut",width:9}];
  return loadDocument(id,definitions,{Authorization:"Bearer "+token},fetcher);
