@@ -7,6 +7,7 @@ const blank=x=>x===""||x===null||x===undefined;
 const n=x=>typeof x==="number"&&Number.isFinite(x)?x:typeof x==="string"&&/^-?\d+(?:[.,]\d+)?$/.test(x)?Number(x.replace(",",".")):null;
 const stamp=x=>typeof x==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString()===x&&Date.parse(x)%900000===0?x:null;
 export function climateKey(kind,row){
+ if(!Array.isArray(row))return null;
  const t=stamp(row[0]);if(!t)return null;
  return kind==="temperatures"?(rooms.has(row[1])?"temp:"+t+":"+row[1]:null):"decision:"+t;
 }
@@ -26,10 +27,20 @@ export function normalizeClimateSnapshot(input,now=Date.now()){
  }
  return output;
 }
+// Compare JSON structure, including the serialized sensor key, without ignoring actual values.
+function canonicalClimateJson(value){
+ const normalize=(v,key)=>{
+  if(key==="sensorKey"&&typeof v==="string"){try{return normalize(JSON.parse(v),"")}catch{return v}}
+  if(Array.isArray(v))return v.map(x=>normalize(x,""));
+  if(v!==null&&typeof v==="object")return Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k],k)]));
+  return v;
+ };
+ return JSON.stringify(normalize(value,""));
+}
 function equalCell(a,b,i,kind){
  if(blank(a)||blank(b))return blank(a)&&blank(b);
  if((kind==="temperatures"?[2]:[3,4,7]).includes(i)){const x=n(a),y=n(b);return x!==null&&y!==null&&Math.abs(x-y)<1e-8}
- if(kind==="decisions"&&i===8){try{return JSON.stringify(JSON.parse(a))===JSON.stringify(JSON.parse(b))}catch{return false}}
+ if(kind==="decisions"&&i===8){try{return canonicalClimateJson(JSON.parse(a))===canonicalClimateJson(JSON.parse(b))}catch{return false}}
  return a===b;
 }
 export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
@@ -44,7 +55,7 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
   const archiveRows=complete?rows.slice(1).filter(row=>!row.every(blank)):[];
   const unique=(values)=>[...new Set(values.filter(x=>typeof x==="string"&&x.length>0))].slice(0,12);
   const times=values=>values.map(row=>stamp(row[0])).filter(Boolean);
-  const snapTimes=times(snapRows),archiveTimes=times(archiveRows);
+  const snapTimes=times(snapRows).sort(),archiveTimes=times(archiveRows).sort();
   const snapKeys=snapRows.map(row=>climateKey(kind,row)).filter(Boolean);
   const archiveKeys=[...keys.keys()];
   const archiveKeySet=new Set(archiveKeys);
