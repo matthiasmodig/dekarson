@@ -6779,6 +6779,21 @@ function climateHealth(hist,c,d,m,receipt,watch,devices,now=Date.now()){
   modbus,mismatch,pending,verdict,exportFresh,hold:!modbus||mismatch||coverage<c.minCoverage||
   !fresh(hist.latest?.at,35)||hist.latest?.ready!==true||!rooms.length};
 }
+function climateRepairHtml(){
+ const audit=hpoRead("013076a1-8cdd-4748-843b-84e34547c554")||{};
+ const repair=hpoRead("b6eea58f-0d01-4952-a784-35a43a8ae0da")||{};
+ const stamp=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm",dateStyle:"short",timeStyle:"short"}):"–";
+ const checked=Date.parse(audit.checkedAt),stale=!Number.isFinite(checked)||Date.now()-checked>10*3600000;
+ const label=audit.status==="blocked"?"Blockerad":stale?"Kontroll saknas eller är försenad":audit.status==="checked"?"Kontrollerad":"Okänd";
+ const state=({submitted:"Inväntar kvitto",verified:"Verifierad",awaiting_verification:"Inväntar återläsning",incomplete_insights:"Ofullständigt underlag vid försöket"})[repair.status]||"Ingen uppgift";
+ const count=x=>Number.isSafeInteger(x)&&x>=0?x:"–";
+ return '<section class="grp"><h3>Självläkning · klimatarkivet</h3><p class="note">Sju dygn · kl. 00, 08 och 16 svensk tid · '+label+' '+stamp(audit.checkedAt)+'</p>'+
+ '<div class="rowN" style="--c:3">'+tile("Återställda rader",count(audit.restored),"","Senaste arkivkontroll")+tile("Rensade dubbletter",count(audit.removed),"","Efter säkerhetskopiering")+tile("Konflikter",count(audit.conflicts),"","Kräver granskning")+'</div>'+
+ '<p>'+esc(String(audit.lastAction||"Ingen åtgärd registrerad"))+'</p>'+
+ (audit.issues?'<p>'+esc(String(audit.issues))+'</p>':'')+
+ '<p class="note">Senaste Insights-försök '+stamp(repair.at)+' · '+esc(String(state))+' · kvart '+stamp(repair.t)+'</p>'+
+ (repair.lastWrite?'<p class="note">Senast skickat '+stamp(repair.lastWrite.at)+' · '+count(repair.lastWrite.count)+' temperaturer</p>':'')+'</section>';
+}
 function climateHealthHtml(hist,c,d,m){
  const receipt=hpoRead("980a6d22-d497-43f4-b7c5-e4f6075de942")||{};
  const watch=hpoRead("a28ef0c2-c26b-4cb4-b403-5653e41de7eb")||{};
@@ -6789,7 +6804,7 @@ function climateHealthHtml(hist,c,d,m){
  const times=a.gaps.slice(-8).map(t=>new Date(t).toLocaleTimeString("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit"}));
  const rows=a.rooms.map(r=>'<tr><td>'+esc(climateRoomName(r.room))+'</td><td>'+esc(String(r.weight))+' %</td><td>'+
   (r.minutes===null?'Okänd':r.minutes+' min')+'</td><td>'+(r.impact===null?'–':fmt(r.impact,2)+' °C')+'</td></tr>').join('');
- return '<section class="grp"><h3>Driftkontroll · senaste 96 avslutade kvartarna</h3><div class="rowN" style="--c:3">'+
+ return climateRepairHtml()+'<section class="grp"><h3>Driftkontroll · senaste 96 avslutade kvartarna</h3><div class="rowN" style="--c:3">'+
  tile("Insamling",a.total===null?"–":a.total+"/96","","Homey · "+a.duplicate+" dubbla tider")+
  tile("Exportkö",a.pending??"–","","Utan bekräftelse vid senaste kontroll")+
  tile("Arkiv",a.verdict,"",esc(String(receipt.guardReason||"Oberoende kontroll via Render")))+
