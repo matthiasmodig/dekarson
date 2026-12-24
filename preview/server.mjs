@@ -1,3 +1,4 @@
+import { installHealth } from "./climate-health.mjs";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
@@ -13,6 +14,7 @@ let shadowRunning=null,shadowCache=null,lastScheduled=0,scheduledFeedback=null;
 let climateRunning=null,climateReport=null,climateLast=0;
 let page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 function replace(a,b){if(!page.includes(a))throw Error("Preview anchor missing: "+a);page=page.replace(a,b);}
+installHealth(replace);
 replace('let cfg=activeCfg();','let cfg=activeCfg();cfg.mode="cloud";cfg.workerUrl=location.origin+"/preview-api";cfg.demo=false;');
 replace('function base(){','function base(){return location.origin+"/preview-api";}\nfunction originalBase(){');
 replace('async function setCap(id,cap,value){','async function setCap(id,cap,value){throw new Error("Testmiljö – endast läsning.");}\nasync function originalSetCap(id,cap,value){');
