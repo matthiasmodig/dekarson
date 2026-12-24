@@ -14,3 +14,27 @@ test("changed sensor value is a conflict",()=>{const d=[...decision];d[8]=JSON.s
 test("missing and duplicate are distinct",()=>{const r=verifyClimateSnapshot(snap,read([], [decision,decision]),now);assert.equal(r.counts.absent,1);assert.equal(r.counts.duplicate,1)});
 test("incomplete read never proves absence",()=>assert.equal(verifyClimateSnapshot(snap,read([],[],false),now).counts.unavailable,2));
 test("duplicate snapshot keys rejected",()=>assert.equal(normalizeClimateSnapshot({version:1,id:"test",rows:{temperatures:[temp,temp],decisions:[]}},now),null));
+
+import {createHash} from "node:crypto";
+test("bind both receipt types to the original wire row",()=>{
+ const slot=Date.parse(t)/900000+":hall";
+ const hash=createHash("sha256").update(t+";hall;21;;;;"+source).digest("hex");
+ assert.equal(verifyClimateSnapshot(snap,read(),now).proofs[slot],"+"+hash);
+ assert.equal(verifyClimateSnapshot(snap,read([]),now).proofs[slot],"-"+hash);
+ for(const dataset of [read([temp,temp]),read([[t,"hall",19]]),read([],[],false)])
+  assert.equal(verifyClimateSnapshot(snap,dataset,now).proofs[slot],undefined);
+});
+test("96 quarters fit in a Homey receipt even when all are missing",()=>{
+ const rows={temperatures:[],decisions:[]};
+ for(let i=0;i<96;i++){
+  const at=new Date(now-(i+1)*900000).toISOString();
+  for(const room of ["hall","allrum","kok","sovrum","sov2","sov3","matplats"])rows.temperatures.push([at,room,...temp.slice(2)]);
+  rows.decisions.push([at,...decision.slice(1,8),JSON.stringify({t:Date.parse(at),correction:0})]);
+ }
+ const full=normalizeClimateSnapshot({version:1,id:"day",rows},now);
+ for(const ds of [read([],[]),read(rows.temperatures,rows.decisions)]){
+  const report=verifyClimateSnapshot(full,ds,now);
+  assert.equal(Object.keys(report.proofs).length,768);
+  assert.ok(JSON.stringify(report).length<80000);
+ }
+});
