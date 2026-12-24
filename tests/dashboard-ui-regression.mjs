@@ -147,3 +147,5 @@ await import("./report-engine.test.mjs");
 
 // Run report and repair-engine regression tests as part of the DEV build.
 await import('./report-engine.test.mjs');
+
+await import("./climate-recovery.mjs");
