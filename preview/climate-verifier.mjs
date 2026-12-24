@@ -78,9 +78,9 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
    else if(row.every((x,i)=>equalCell(x,matches[0][i],i,kind)))status="verified";
    else status="conflict";
    counts[status]++;
-   if(status==="verified"){verifiedKeys.push(key);verifiedRows[key]=createHash("sha256").update(JSON.stringify(row)).digest("hex");}
+   if(status==="verified"){verifiedKeys.push(key);verifiedRowHashes[key]=createHash("sha256").update(row.map(x=>typeof x==="number"?String(x).replace(".",","):String(x??"").replace(/;/g,"\\u003b")).join(";").replace(/\[\[/g,"[ [").replace(/\]\]/g,"] ]")).digest("hex");}
    if(status==="absent")missing.push(key);else if(status!=="verified"&&problems.length<100)problems.push({key,status});
   }
  }
- return {version:1,id:snapshot.id,checkedAt:new Date(now).toISOString(),counts,sources,missing,problems,verifiedKeys,verifiedRows};
+ return {version:1,id:snapshot.id,checkedAt:new Date(now).toISOString(),counts,sources,missing,problems,verifiedKeys,verifiedRowHashes};
 }
