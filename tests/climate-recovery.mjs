@@ -46,3 +46,17 @@ assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentRece
 assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentReceipt,id:"wrong"}}));
 assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentReceipt,counts:{...absentReceipt.counts,conflict:1}}}));
 console.log("Recovery write authorization tests passed");
+
+const {executeRecoveryWrites}=await import("../preview/climate-recovery-writer.mjs");
+const states=new Map(),events=[];
+const adapter={acquireSharedLock:async()=>1,isLeaseValid:async()=>true,isRateLimited:async()=>false,readState:async k=>states.get(k),hasOriginal:async()=>false,persistState:async(k,v)=>{states.set(k,v);events.push(v.status)},appendTemperature:async()=>{events.push("append")},releaseSharedLock:async()=>events.push("release")};
+const auth=recoveryAuthorization(authorization);
+assert.equal((await executeRecoveryWrites({authorization:auth,adapter,now:()=>at})).sent,1);
+assert.deepEqual(events,["uncertain","append","sent","release"]);
+assert.equal((await executeRecoveryWrites({authorization:auth,adapter,now:()=>at})).sent,0);
+states.clear();
+await assert.rejects(()=>executeRecoveryWrites({authorization:auth,adapter:{...adapter,appendTemperature:async()=>{throw Error("network")}},now:()=>at}));
+assert.equal(states.get(plan.candidates[0].key).status,"uncertain");
+assert.equal((await executeRecoveryWrites({authorization:auth,adapter,now:()=>at})).sent,0);
+assert.equal((await executeRecoveryWrites({authorization:auth,adapter:{...adapter,acquireSharedLock:async()=>null},now:()=>at})).status,"locked");
+console.log("Recovery writer lock and uncertain-write tests passed");
