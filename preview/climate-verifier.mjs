@@ -44,7 +44,7 @@ function equalCell(a,b,i,kind){
  return a===b;
 }
 export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
- const counts={verified:0,absent:0,duplicate:0,conflict:0,unavailable:0},missing=[],problems=[],sources={},verifiedKeys=[];
+ const counts={verified:0,absent:0,duplicate:0,conflict:0,unavailable:0},missing=[],problems=[],sources={},verifiedKeys=[],verifiedRows={};
  for(const kind of Object.keys(widths)){
   const dataset=read[kind],rows=dataset?.rows;
   const complete=dataset?.complete===true&&Array.isArray(rows)&&headers[kind].every((x,i)=>rows[0]?.[i]===x);
@@ -77,9 +77,9 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
    else if(row.every((x,i)=>equalCell(x,matches[0][i],i,kind)))status="verified";
    else status="conflict";
    counts[status]++;
-   if(status==="verified")verifiedKeys.push(key);
+   if(status==="verified"){verifiedKeys.push(key);verifiedRows[key]=row;}
    if(status==="absent")missing.push(key);else if(status!=="verified"&&problems.length<100)problems.push({key,status});
   }
  }
- return {version:1,id:snapshot.id,checkedAt:new Date(now).toISOString(),counts,sources,missing,problems,verifiedKeys};
+ return {version:1,id:snapshot.id,checkedAt:new Date(now).toISOString(),counts,sources,missing,problems,verifiedKeys,verifiedRows};
 }
