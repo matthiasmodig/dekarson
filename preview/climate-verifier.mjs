@@ -69,6 +69,15 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
    archiveRooms:kind==="temperatures"?unique(archiveRows.map(row=>row[1])):[],
    archiveSources:unique(archiveRows.map(row=>row[6])),
    keyMatches:matchedKeys,archiveKeys:archiveKeys.length};
+  // Recovered readings are archive coverage, never proof of an original Homey sample.
+  if(kind==="temperatures"){
+   const recoveredSource="Homey Insights – återställt kvartmedel (3 × 5 min)";
+   const recovered=[...keys.entries()].filter(([key,hits])=>hits.length===1&&hits[0][6]===recoveredSource&&n(hits[0][2])!==null&&n(hits[0][2])>=0&&n(hits[0][2])<=40&&hits[0].slice(3,6).every(blank)&&hits[0].slice(7).every(blank));
+   const snapshotKeySet=new Set(snapKeys);
+   const first=snapTimes[0],last=snapTimes.at(-1);
+   sources[kind].recoveredArchiveKeys=recovered.length;
+   sources[kind].recoveredWithinSnapshotWindow=recovered.filter(([key,hits])=>!snapshotKeySet.has(key)&&hits[0][0]>=first&&hits[0][0]<=last).length;
+  }
   for(const row of snapshot.rows[kind]){
    const key=climateKey(kind,row),matches=keys.get(key)||[];
    let status;
