@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 // Independent read-only verifier for the climate export; no control or write APIs.
 const rooms=new Set(["allrum","hall","sovrum","sov2","sov3","matplats","kok"]);
 const source="Homey komfortsimulering";
@@ -44,7 +45,7 @@ function equalCell(a,b,i,kind){
  return a===b;
 }
 export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
- const counts={verified:0,absent:0,duplicate:0,conflict:0,unavailable:0},missing=[],problems=[],sources={},verifiedKeys=[],verifiedRows={};
+ const counts={verified:0,absent:0,duplicate:0,conflict:0,unavailable:0},missing=[],problems=[],sources={},verifiedKeys=[],verifiedRowHashes={};
  for(const kind of Object.keys(widths)){
   const dataset=read[kind],rows=dataset?.rows;
   const complete=dataset?.complete===true&&Array.isArray(rows)&&headers[kind].every((x,i)=>rows[0]?.[i]===x);
@@ -77,7 +78,7 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
    else if(row.every((x,i)=>equalCell(x,matches[0][i],i,kind)))status="verified";
    else status="conflict";
    counts[status]++;
-   if(status==="verified"){verifiedKeys.push(key);verifiedRows[key]=row;}
+   if(status==="verified"){verifiedKeys.push(key);verifiedRows[key]=createHash("sha256").update(JSON.stringify(row)).digest("hex");}
    if(status==="absent")missing.push(key);else if(status!=="verified"&&problems.length<100)problems.push({key,status});
   }
  }
