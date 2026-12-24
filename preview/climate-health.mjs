@@ -48,14 +48,23 @@ function climateRepairHtml(){
  const audit=hpoRead("013076a1-8cdd-4748-843b-84e34547c554")||{};
  const repair=hpoRead("b6eea58f-0d01-4952-a784-35a43a8ae0da")||{};
  const stamp=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString("sv-SE",{timeZone:"Europe/Stockholm",dateStyle:"short",timeStyle:"short"}):"–";
- const checked=Date.parse(audit.checkedAt),stale=!Number.isFinite(checked)||Date.now()-checked>10*3600000;
- const label=audit.status==="blocked"?"Blockerad":stale?"Kontroll saknas eller är försenad":audit.status==="checked"?"Kontrollerad":"Okänd";
+ const maint=hpoRead("09a19939-dc77-4862-962f-3900b60e7569")||{};
+ const log=hpoRead("c8a76264-3fb1-4abd-8972-29aa03eb3730")||{};
+ const report=audit.report||{};
+ const checked=Date.parse(audit.checkedAt),stale=!Number.isFinite(checked)||Date.now()-checked>9*3600000;
+ const label=audit.status==="blocked"?"Blockerad":audit.status==="pending"&&Date.now()-audit.started<1200000?"Pågår":stale?"Försenad":audit.status==="checked"?"Klar":"Kontrollera kvittot";
  const state=({submitted:"Inväntar kvitto",verified:"Verifierad",awaiting_verification:"Inväntar återläsning",incomplete_insights:"Ofullständigt underlag vid försöket"})[repair.status]||"Ingen uppgift";
  const count=x=>Number.isSafeInteger(x)&&x>=0?x:"–";
- return '<section class="grp"><h3>Självläkning · klimatarkivet</h3><p class="note">Sju dygn · kl. 00, 08 och 16 svensk tid · '+label+' '+stamp(audit.checkedAt)+'</p>'+
- '<div class="rowN" style="--c:3">'+tile("Återställda rader",count(audit.restored),"","Senaste arkivkontroll")+tile("Rensade dubbletter",count(audit.removed),"","Efter säkerhetskopiering")+tile("Konflikter",count(audit.conflicts),"","Kräver granskning")+'</div>'+
- '<p>'+esc(String(audit.lastAction||"Ingen åtgärd registrerad"))+'</p>'+
+ const faults={read_failed:"Läsfel",compute_failed:"Beräkningen avbröts",slot_elapsed:"Kvarten hann avslutas",state_changed:"Historiken ändrades samtidigt",commit_failed:"Skrivfel",receipt_failed:"Skrivkvitto saknas",backup_failed:"Kopiering misslyckades",confirmation_failed:"Kopian kunde inte bekräftas"};
+ return '<section class="grp"><h3>Självläkning · klimatarkivet</h3><p class="note">Homey och Render · kl. 00, 08 och 16 svensk tid · '+label+' · senaste kvitto '+stamp(audit.checkedAt)+'</p>'+
+ '<div class="rowN" style="--c:3">'+tile("Temperaturluckor",count(report.temperatures?.missing),"","Saknade rader på sju dygn")+tile("Beslutsluckor",count(report.decisions?.missing),"","Saknade rader på sju dygn")+tile("Konflikter",count(report.counts?.conflict),"","Jämfört med Homey")+'</div>'+
  (audit.issues?'<p>'+esc(String(audit.issues))+'</p>':'')+
+ '<p>Beslutskopia · '+(log.lastBackup&&Date.now()-log.lastBackup<1800000?'bekräftad ':'försenad ')+stamp(log.lastBackup)+'</p>'+
+ (log.lastRecovery?'<p>Senast återläst '+stamp(log.lastRecovery.at)+' · '+count(log.lastRecovery.count)+' beslut</p>':'')+
+ (log.lastFault?'<p class="note">Senaste avbrott '+stamp(log.lastFault.at)+' · '+esc(String(faults[log.lastFault.reason]||"Okänd orsak"))+'</p>':'')+
+ '<p>Arkivunderhåll · '+esc(String(maint.lastAction||"Ingen åtgärd registrerad"))+'</p>'+
+ (maint.checkedAt?'<p class="note">'+stamp(maint.checkedAt)+' · återställda rader '+count(maint.restored)+' · rensade dubbletter '+count(maint.removed)+'</p>':'')+
+ (maint.status==="blocked"?'<p>'+esc(String(maint.issues||"Arkivunderhåll blockerat"))+'</p>':'')+
  '<p class="note">Senaste Insights-försök '+stamp(repair.at)+' · '+esc(String(state))+' · kvart '+stamp(repair.t)+'</p>'+
  (repair.lastWrite?'<p class="note">Senast skickat '+stamp(repair.lastWrite.at)+' · '+count(repair.lastWrite.count)+' temperaturer</p>':'')+'</section>';
 }
