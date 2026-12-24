@@ -14,9 +14,9 @@ export function planTemperatureRecovery({archive,missingQuarters,readings,now=Da
   for(const room of rooms){
    const key="temp:"+t+":"+room;if(keys.has(key))continue;
    const samples=readings?.[room];
-   const slots=[0,300000,600000].map(offset=>Array.isArray(samples)?samples.filter(x=>Date.parse(x?.time)===ms+offset):[]);
-   if(slots.some(a=>a.length!==1||typeof a[0].value!=="number"||!Number.isFinite(a[0].value)||a[0].value<0||a[0].value>40)){blocked.push(key);continue;}
-   const value=Math.round(slots.reduce((sum,a)=>sum+a[0].value,0)/3*100)/100;
+   const slots=[0,300000,600000].map(offset=>Array.isArray(samples)?samples.filter(x=>Date.parse(x?.t)===ms+offset):[]);
+   if(slots.some(a=>a.length!==1||typeof a[0].v!=="number"||!Number.isFinite(a[0].v)||a[0].v<0||a[0].v>40)){blocked.push(key);continue;}
+   const value=Math.round(slots.reduce((sum,a)=>sum+a[0].v,0)/3*100)/100;
    candidates.push({key,row:[t,room,value,"","","",recoveredSource]});
   }
  }
