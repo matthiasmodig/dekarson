@@ -14,16 +14,18 @@ export function climateKey(kind,row){
 }
 function validExpected(kind,row,now){
  if(!Array.isArray(row)||row.length!==widths[kind]||!climateKey(kind,row)||Date.parse(row[0])+900000>now||Date.parse(row[0])<now-8*86400000)return false;
- if(kind==="temperatures")return n(row[2])!==null&&n(row[2])>=0&&n(row[2])<=40&&row.slice(3,6).every(blank)&&row[6]===source;
+ if(kind==="temperatures")return n(row[2])!==null&&n(row[2])>=0&&n(row[2])<=40&&row.slice(3,6).every(blank)&&(row[6]===source||(row[6]==="Homey Insights – återställt kvartmedel (3 × 5 min)"&&now-Date.parse(row[0])>=7200000));
  if(!row.slice(1,3).every(blank)||!blank(row[3])&&n(row[3])===null||!blank(row[4])&&(n(row[4])===null||n(row[4])<0||n(row[4])>100)||typeof row[5]!=="string"||row[5].length>1000||row[6]!==source||!Number.isInteger(n(row[7]))||Math.abs(n(row[7]))>10||typeof row[8]!=="string"||row[8].length>16000)return false;
  try{const x=JSON.parse(row[8]);return x.t===Date.parse(row[0])&&x.correction===n(row[7])}catch{return false}
 }
 export function normalizeClimateSnapshot(input,now=Date.now()){
  if(input?.version!==1||typeof input.id!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(input.id)||!input.rows)return null;
  const output={version:1,id:input.id,rows:{}};
+ const recovery=input.id.startsWith("climate-recovery-");
+ if(recovery&&(!Array.isArray(input.rows.decisions)||input.rows.decisions.length!==0))return null;
  for(const kind of Object.keys(widths)){
   const rows=input.rows[kind];if(!Array.isArray(rows)||rows.length>(kind==="temperatures"?4704:672))return null;
-  const seen=new Set();for(const row of rows){if(!validExpected(kind,row,now))return null;const key=climateKey(kind,row);if(seen.has(key))return null;seen.add(key)}
+  const seen=new Set();for(const row of rows){if(!validExpected(kind,row,now)||kind==="temperatures"&&(recovery?row[6]===source:row[6]!==source))return null;const key=climateKey(kind,row);if(seen.has(key))return null;seen.add(key)}
   output.rows[kind]=rows;
  }
  return output;
