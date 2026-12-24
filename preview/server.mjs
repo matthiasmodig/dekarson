@@ -101,7 +101,9 @@ const server=http.createServer(async(req,res)=>{
   // This route only reads Google Sheets; it cannot change Homey or the heat pump.
   if(url.pathname==="/climate-verification"&&req.method==="GET"){
    if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
-   if(climateRunning||!climateReport||now-Date.parse(climateReport.checkedAt)>900000)return json(res,409,{error:"Fresh climate verification not ready"});
+   if(climateRunning||!climateReport||now-Date.parse(climateReport.checkedAt)>900000)return json(res,409,{error:"Fresh climate verification not ready",state:climateRunning?"running":"unavailable"});
+   const requestedId=url.searchParams.get("id");
+   if(requestedId&&requestedId!==climateReport.id)return json(res,409,{error:"Snapshot receipt does not match",state:"snapshot-mismatch"});
    return json(res,200,climateReport);
   }
   if(url.pathname==="/climate-verification"&&req.method==="POST"){
@@ -114,7 +116,7 @@ const server=http.createServer(async(req,res)=>{
    climateLast=Date.now();climateReport=null;
    climateRunning=(async()=>{try{
     climateReport=verifyClimateSnapshot(snapshot,await readClimateSheets());
-    console.log("CLIMATE_VERIFICATION_RESULT "+JSON.stringify({checkedAt:climateReport.checkedAt,counts:climateReport.counts,sources:climateReport.sources}));
+    console.log("CLIMATE_VERIFICATION_RESULT "+JSON.stringify({id:snapshot.id,checkedAt:climateReport.checkedAt,counts:climateReport.counts,sources:climateReport.sources}));
    }catch(error){const status=String(error?.message||"").match(/^Read source returned (\d{3})$/)?.[1];console.warn("CLIMATE_VERIFICATION_FAILED "+JSON.stringify({reason:status?"http-"+status:"unavailable"}));}
    finally{climateRunning=null;}})();
    return json(res,202,{accepted:true,id:snapshot.id,mode:"read-only"});
