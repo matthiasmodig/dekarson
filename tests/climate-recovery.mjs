@@ -29,3 +29,20 @@ assert.equal(verifyClimateSnapshot(normalized,read,ms+7200000).counts.verified,1
 read.temperatures.rows[1]=[t,"allrum",24,"","","","Homey komfortsimulering"];
 assert.equal(verifyClimateSnapshot(normalized,read,ms+7200000).counts.conflict,1);
 console.log("Recovery receipt isolation tests passed");
+
+const {recoveryAuthorization}=await import("../preview/climate-recovery-authorization.mjs");
+const at=ms+7200000,submittedAt=new Date(at-1000).toISOString();
+read.temperatures.rows=[header];
+const absentReceipt=verifyClimateSnapshot(normalized,read,at);
+const authorization={snapshot:normalized,receipt:absentReceipt,submittedAt,now:at};
+assert.equal(recoveryAuthorization(authorization).write.length,1);
+read.temperatures.rows.push(plan.candidates[0].row);
+const verifiedReceipt=verifyClimateSnapshot(normalized,read,at);
+assert.equal(recoveryAuthorization({...authorization,receipt:verifiedReceipt}).write.length,0);
+assert.equal(recoveryAuthorization({...authorization,receipt:verifiedReceipt}).verified.length,1);
+assert.throws(()=>recoveryAuthorization({...authorization,now:at+300001}));
+assert.throws(()=>recoveryAuthorization({...authorization,originalKeys:[plan.candidates[0].key]}));
+assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentReceipt,proofs:{}}}));
+assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentReceipt,id:"wrong"}}));
+assert.throws(()=>recoveryAuthorization({...authorization,receipt:{...absentReceipt,counts:{...absentReceipt.counts,conflict:1}}}));
+console.log("Recovery write authorization tests passed");
