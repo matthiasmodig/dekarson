@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {normalizeClimateSnapshot,verifyClimateSnapshot} from "./climate-verifier.mjs";
+const t="2026-12-24T00:00:00.000Z", now=Date.parse(t)+900000;
+const source="Homey komfortsimulering";
+const th=["Tid UTC","Rum","Temperatur °C"], dh=["Tid UTC","Önskat steg","Verkligt steg","Viktad avvikelse °C","Datatäckning %","Orsak","Källa","Simulerad korrigering","Rå historik JSON"];
+const temp=[t,"hall",21,"","","",source];
+const decision=[t,"","",0,100,"test",source,0,JSON.stringify({t:Date.parse(t),correction:0,sensorKey:"[[1,2]]"})];
+const snap=normalizeClimateSnapshot({version:1,id:"test",rows:{temperatures:[temp],decisions:[decision]}},now);
+const read=(ts=[temp],ds=[decision],complete=true)=>({temperatures:{complete,rows:[th,...ts]},decisions:{complete,rows:[dh,...ds]}});
+test("exact match",()=>assert.equal(verifyClimateSnapshot(snap,read(),now).counts.verified,2));
+test("JSON formatting is not a conflict",()=>{const d=[...decision];d[8]=JSON.stringify({sensorKey:"[ [1,2] ]",correction:0,t:Date.parse(t)});assert.equal(verifyClimateSnapshot(snap,read([temp],[d]),now).counts.verified,2)});
+test("changed sensor value is a conflict",()=>{const d=[...decision];d[8]=JSON.stringify({t:Date.parse(t),correction:0,sensorKey:"[[1,3]]"});assert.equal(verifyClimateSnapshot(snap,read([temp],[d]),now).counts.conflict,1)});
+test("missing and duplicate are distinct",()=>{const r=verifyClimateSnapshot(snap,read([], [decision,decision]),now);assert.equal(r.counts.absent,1);assert.equal(r.counts.duplicate,1)});
+test("incomplete read never proves absence",()=>assert.equal(verifyClimateSnapshot(snap,read([],[],false),now).counts.unavailable,2));
+test("duplicate snapshot keys rejected",()=>assert.equal(normalizeClimateSnapshot({version:1,id:"test",rows:{temperatures:[temp,temp],decisions:[]}},now),null));
