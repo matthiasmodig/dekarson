@@ -73,9 +73,9 @@ export function verifyClimateSnapshot(snapshot,read,now=Date.now()){
    const key=climateKey(kind,row),matches=keys.get(key)||[];
    let status;
    if(!fullyRead)status="unavailable";
-   else if(matches.length>1)status="duplicate";
    else if(matches.length===0)status="absent";
-   else if(row.every((x,i)=>equalCell(x,matches[0][i],i,kind)))status="verified";
+   // Identical repeated rows are safe to acknowledge; any differing row is a conflict.
+   else if(matches.every(match=>row.every((x,i)=>equalCell(x,match[i],i,kind))&&match.slice(row.length).every(blank)))status="verified";
    else status="conflict";
    counts[status]++;
    // Compact quarter/room slots keep a full day within Homey's string budget.
