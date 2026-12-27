@@ -1,6 +1,9 @@
 import http from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { normalizeClimateSnapshot, verifyClimateSnapshot } from "./preview/climate-verifier.mjs";
+import { createEnergyShadowHandler } from "./preview/energy-shadow-http.mjs";
+import { createNibeHandler } from "./preview/nibe-bridge.mjs";
+const handleEnergy=createEnergyShadowHandler(),handleNibe=createNibeHandler();
 let climateRunning=null,climateReport=null,climateLast=0;
 const common={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"};
 function json(res,status,body){res.writeHead(status,{...common,"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));}
@@ -61,6 +64,8 @@ http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://localhost"),now=Date.now();
   if(url.pathname==="/climate-week")return await weekRequest(req,res,url,now);
   if(url.pathname==="/health")return json(res,200,{ok:true});
+  if(await handleEnergy(req,res,url,json))return;
+  if(await handleNibe(req,res,url,json))return;
   if(url.pathname==="/climate-verification"&&req.method==="GET"){
    if(!shadowAuthorized(req.headers.authorization))return json(res,401,{error:"Unauthorized"});
    if(climateRunning||!climateReport||now-Date.parse(climateReport.checkedAt)>900000)return json(res,409,{error:"Fresh climate verification not ready",state:climateRunning?"running":"unavailable"});
@@ -86,3 +91,4 @@ http.createServer(async(req,res)=>{
   return json(res,404,{error:"Not found"});
  }catch{return json(res,500,{error:"Verification failed"});}
 }).listen(Number(process.env.PORT)||10000,"0.0.0.0");
+

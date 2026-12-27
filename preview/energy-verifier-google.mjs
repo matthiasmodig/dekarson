@@ -151,14 +151,16 @@ async function load235ViaBuffer({sourceId,bufferId,docs,defs,account,headers,fet
  }
  return result;
 }
-export async function readGoogleSheets(env=process.env,fetcher=fetch){
+export async function readGoogleSheets(env=process.env,fetcher=fetch,selectedDatasetIds=null){
  if(!verifierConfigured(env))throw Error("Shadow Google access not configured");
  const docs=parseEnv(env,"ENERGY_VERIFIER_SHEETS");
  const account=parseEnv(env,"ENERGY_VERIFIER_GOOGLE_SERVICE_ACCOUNT");
+ const selected=selectedDatasetIds===null?datasets:datasets.filter(d=>selectedDatasetIds.has(d.id));
+ if(!selected.length)return {};
  const access=await accessToken(account,fetcher);
  const headers={Authorization:"Bearer "+access};
- const results=await Promise.all(Object.entries(docs).filter(([k])=>["legacy235","legacy236","v2235","v2236"].includes(k)).map(async ([name,id])=>{
-  const defs=datasets.filter(d=>d.document===name);
+ const results=await Promise.all(Object.entries(docs).filter(([k])=>selected.some(d=>d.document===k)).map(async ([name,id])=>{
+  const defs=selected.filter(d=>d.document===name);
   try{
    if(name==="legacy235"&&env.ENERGY_VERIFIER_235_BUFFER)
     return await load235ViaBuffer({sourceId:id,bufferId:env.ENERGY_VERIFIER_235_BUFFER,docs,defs,account,headers,fetcher});
@@ -193,3 +195,4 @@ export async function readClimateSheets(env=process.env,fetcher=fetch){
  const definitions=[{id:"temperatures",tab:"Temperaturer",width:7},{id:"decisions",tab:"Styrbeslut",width:9}];
  return loadDocument(id,definitions,{Authorization:"Bearer "+token},fetcher);
 }
+
