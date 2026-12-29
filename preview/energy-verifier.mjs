@@ -91,10 +91,23 @@ export function verifySnapshot(queues,sheets,{now=Date.now(),graceMs=15*60000,in
     const q=queues[d.queue],read=sheets[d.id],rows=read?.rows;
     const sheetAvailable=Array.isArray(rows)&&rows.length>0&&rows[0]?.[0]===d.header;
     let unkeyed=0,index=new Map();
-    if(sheetAvailable)for(const r of rows.slice(1)){
+    // Keep only requested 235 periods in memory. Scan the entire source for
+    // malformed rows and retain every match so duplicates still block retries.
+    const wanted=d.source==="235"?new Set():null;
+    if(wanted&&q&&typeof q==="object"&&!Array.isArray(q)){
+      for(const key of Object.keys(q)){
+        if(!key.startsWith(d.prefix)||typeof q[key]?.row!=="string")continue;
+        const periodKey=expectedKey(d,key.slice(d.prefix.length));
+        if(periodKey)wanted.add(periodKey);
+      }
+    }
+    if(sheetAvailable)for(let i=1;i<rows.length;i++){
+      const r=rows[i];
+      if(wanted&&!Array.isArray(r)){unkeyed++;continue;}
       if(!Array.isArray(r)||r.every(blank))continue;
       const k=rowKey(d,r);
       if(!k){unkeyed++;continue;}
+      if(wanted&&!wanted.has(k))continue;
       if(!index.has(k))index.set(k,[]);index.get(k).push(r);
     }
     const queueAvailable=!!q&&typeof q==="object"&&!Array.isArray(q);
