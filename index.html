@@ -2239,6 +2239,13 @@ async function loadTibber(){
     if(!r.ok)throw new Error(r.status===404||r.status===405?"Workern behöver uppdateras (worker/worker.js).":"Tibber-priser kunde inte läsas ("+r.status+")");d=await r.json();}
     catch(e){d={error:e.message,intervals:[]};}}
   state.tp={at:now,d,k:String(isDemo())};return d;}
+function dashboardHourPrice(offset=0,now=Date.now()){
+ const start=Math.floor(now/3600000)*3600000+offset*3600000;
+ const rows=state.tp?.d?.intervals||[],prices=[];
+ for(let i=0;i<4;i++){const t=start+i*900000,x=rows.find(x=>Date.parse(x.s)===t);if(!x||!Number.isFinite(x.t))return null;prices.push(x.t+tariffMarkup(t));}
+ return prices.reduce((a,b)=>a+b,0)/4;
+}
+function dashboardNext8Price(){const now=Date.now(),a=Array.from({length:8},(_,i)=>dashboardHourPrice(i+1,now));return a.every(Number.isFinite)?a.reduce((s,x)=>s+x,0)/8:null;}
 async function tpAvgModalHtml(){
   const dN=state.tp&&state.tp.d,tk=t=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm"}).format(new Date(t));
   let h=`<h2 style="margin:0 0 4px">${ic("Elpris","coin")}Snittpris per dag · importpris</h2><div class="note" style="margin:0 0 10px">Tibber <code>total</code> + datumstyrt nätpåslag, öre/kWh. Preliminärt.</div>`;
@@ -2298,7 +2305,7 @@ async function tibberHtml(){
   const hv=capVal(state.devices[cfg.ids.price],"measure_price_total"),curQ=((d&&d.intervals)||[]).find(x=>{const a=new Date(x.s).getTime();return a<=now&&now<a+9e5;}),diff=curQ&&hv!=null?hv-curQ.t:null;
   const tl=(a,b,c,s,cls)=>tile(a,b,c,s,cls||"");
   const tiles=`<div class="grid" style="margin:10px 0;grid-template-columns:repeat(3,minmax(0,1fr))">`+
-    tl("Nu",ore(cur&&val(cur)),"öre/kWh","Importpris, preliminärt","hero")+
+    tl("Nu",ore(dashboardHourPrice(0,now)!=null?dashboardHourPrice(0,now)*100:null),"öre/kWh","Timsnitt · importpris, preliminärt","hero")+
     tl("Billigast framåt",ore(mn&&val(mn)),"öre/kWh",mn?lab(mn):"")+tl("Dyrast framåt",ore(mx&&val(mx)),"öre/kWh",mx?lab(mx):"")+`</div>
     <div class="grid" style="margin:10px 0;grid-template-columns:repeat(2,minmax(0,1fr))">`+
     tl("Snitt idag",ore(aT),"öre/kWh","Viktat efter tid · tryck för historik").replace('<div class="card tile','<div data-tpavg="1" tabindex="0" role="button" title="Visa snittpris per dag" style="cursor:pointer" class="card tile')+tl("Snitt imorgon",aM!=null?ore(aM):"–","öre/kWh",aM!=null?"Viktat efter tid · tryck för historik":"Publiceras ca 13:00").replace('<div class="card tile','<div data-tpavg="1" tabindex="0" role="button" title="Visa snittpris per dag" style="cursor:pointer" class="card tile')+`</div>`;
@@ -2467,6 +2474,7 @@ async function renderOversikt(){
   if(root)root.innerHTML='<section class="grp"><h3>Översikt</h3><div class="note">Förbereder översiktens data…</div></section>';
   if(state.prop==="236"){await render236();return;}
   await loadVars();
+  await loadTibber();
   const sb=statusBar(true,overviewLiveSummary());let h=sb;
   if(root)root.innerHTML=h;
   if(state.prop==="235"){
@@ -3981,10 +3989,11 @@ function costTableHtml(S,R){
 }
 async function renderTimpris(){
   if(state.prop!=="235"){$("#p-timpris").innerHTML=`<div class="card">Timpris visas för Dekarsön 235.</div>`;return;}
+  await loadTibber();
   const el=state.devices[cfg.ids.elpris],pr=capVal(state.devices[cfg.ids.price],"measure_price_total");
-  const ph0=capVal(el,"meter_price_h0"),pnow=ph0!=null?ph0:(pr!=null?pr+tariffMarkup():null),g=k=>capVal(el,k),hr=k=>g(k)!=null?" kl "+pad(g(k))+":00":"";
+  const ph0=capVal(el,"meter_price_h0"),pnow=dashboardHourPrice()??ph0,g=k=>capVal(el,k),hr=k=>g(k)!=null?" kl "+pad(g(k))+":00":"";
   let h="";
-  let a=tileA('data-chart="price"',"Elpris nu",fmt(pnow,2),"kr/kWh","Nästa 8 h i snitt: "+fmt(g("meter_price_next_8h_avg"),2),"hero");
+  let a=tileA('data-chart="price"',"Elpris nu",fmt(pnow,2),"kr/kWh","Nästa 8 h i snitt: "+fmt(dashboardNext8Price()??g("meter_price_next_8h_avg"),2),"hero");
   a+=tileA('data-chart="price"',"Snitt idag",fmt(g("meter_price_this_day_avg"),2),"kr/kWh","");
   a+=tileA('data-chart="price"',"Lägst idag",fmt(g("meter_price_this_day_lowest"),2),"kr/kWh",hr("hour_this_day_lowest").trim());
   a+=tileA('data-chart="price"',"Högst idag",fmt(g("meter_price_this_day_highest"),2),"kr/kWh",hr("hour_this_day_highest").trim());
@@ -5413,7 +5422,7 @@ function vpElHtml(){
   const e=liveEnergy(),hus=e.w,wOf=d=>d?(capVal(d,"measure_power")??capVal(d,"measure_watt_avg")):null;
   const vpW=vpPhasePower(),vvW=hv.length?hv.reduce((a,d)=>a+(wOf(d)||0),0):null,uppW=capVal(state.devices[cfg.ids.uppv],"measure_power");
   const pd=state.devices[cfg.ids.price],lvl=capVal(pd,"measure_price_info_level")||capVal(pd,"price_level"),LV={VERY_CHEAP:"Mycket billigt",CHEAP:"Billigt",NORMAL:"Normalt",EXPENSIVE:"Dyrt",VERY_EXPENSIVE:"Mycket dyrt"};
-  const hv0=homeyVar(cfg.ids.importVar),imp=hv0!=null?hv0:(capVal(pd,"measure_price_total")!=null?capVal(pd,"measure_price_total")+tariffMarkup():null);
+  const imp=dashboardHourPrice()??capVal(state.devices[cfg.ids.elpris],"meter_price_h0");
   const kw=w=>w==null?"–":(w>=1000?fmt(w/1000,2):fmt(w,0)),ku=w=>w!=null&&w>=1000?"kW":"W";
   const dT=nibeHeatingDelta();
   let h=`<div class="zonehead"><b>Värmepump och el</b></div><div class="rowN" style="--c:4;margin-bottom:12px">`+
@@ -5442,6 +5451,7 @@ async function renderStyr(){
   if(state.styrView==="sonos"){renderSonos();return;}
   if(state.styrView==="hus"){await loadVars();renderHus();return;}
   await loadVars();
+  if(state.prop==="235")await loadTibber();
   const hv=(Array.isArray(cfg.ids.vvb)?cfg.ids.vvb:[]).filter(Boolean),ids235=[cfg.ids.nibe,...hv,cfg.ids.live235,cfg.ids.tibber],idsGrp=new Set(state.prop==="235"?ids235:[]);
   const devs=propDevices().filter(d=>!idsGrp.has(d.id)&&((d.id===cfg.ids.vp236||hasOnoff(d)&&isShown(d)||deviceRoomRank(d)===0&&!excluded(d)&&cfg.ui.devices[d.id]?.show!==false)||state.styrFilter==="drift"&&deviceDrift(d).length||state.styrFilter==="sensor"&&!hasOnoff(d)&&!!d.capabilitiesObj?.measure_temperature||state.styrFilter==="meter"&&!!d.capabilitiesObj?.meter_power));
   const hidden=propDevices().filter(d=>d.id!==cfg.ids.vp236&&hasOnoff(d)&&!idsGrp.has(d.id)&&cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].show===false);
@@ -6678,7 +6688,7 @@ function overviewClimateState(){
  return {status,step,delta,on,note:(on?"Aktivt steg från grundvärdet":"Avläst NIBE-steg")+" · klimatstyrning "+status.toLowerCase(),deltaNote:delta===null?"Aktuell viktad mätning saknas":Math.abs(delta)<0.05?"Viktat rumssnitt nära målet":delta>0?"Viktat rumssnitt över målet":"Viktat rumssnitt under målet"};
 }
 function overviewLiveSummary(){
- const c=catPower(),cl=overviewClimateState(),e=liveEnergy(),priceDevice=state.devices[cfg.ids.elpris],current=capVal(priceDevice,"meter_price_h0")??e.price,next=capVal(priceDevice,"meter_price_next_8h_avg");
+ const c=catPower(),cl=overviewClimateState(),e=liveEnergy(),priceDevice=state.devices[cfg.ids.elpris],current=dashboardHourPrice()??capVal(priceDevice,"meter_price_h0"),next=dashboardNext8Price()??capVal(priceDevice,"meter_price_next_8h_avg");
  return tileA('data-climate-control="1"',"Klimat",cl.status+(cl.step==null?"":" · "+climateStep(cl.step)+" steg"),"",cl.note,"compact")+
  tileA('data-climate-control="1"',"Innetemp mot mål",cl.delta==null?"–":(cl.delta>0?"+":"")+fmt(cl.delta,1),"°C",cl.deltaNote,"compact")+
  tileA('data-nowmodal="1"',"Hela huset",c.hus==null?"–":fmt(c.hus,0),"W","Total effekt nu","compact")+
@@ -6686,8 +6696,8 @@ function overviewLiveSummary(){
  tileA('data-card="hush"',"Hushållsström",c.rest==null?"–":fmt(c.rest,0),"W",c.flag?"Mätvärden går inte ihop":"Effekt nu · restpost","compact")+
  tileA('data-card="elbil"',"Elbil",c.elbil==null?"–":fmt(c.elbil,0),"W","Tesla + ZOE · effekt nu","compact")+
  tileA('data-card="ovr"',"Övrigt",c.ov==null?"–":fmt(c.ov,0),"W","Traktor och entréplatta","compact")+
- tileA('data-tpavg="1"',"Elpris",current!=null?fmt(current,2):"–","kr/kWh","Pris just nu","compact")+
- tileA('data-tpavg="1"',"Nästa 8 h",next!=null?fmt(next,2):"–","kr/kWh","Genomsnittligt elpris","compact");
+ tileA('data-tpavg="1"',"Elpris",current!=null?fmt(current,2):"–","kr/kWh","Aktuell timmes snittpris","compact")+
+ tileA('data-tpavg="1"',"Nästa 8 h",next!=null?fmt(next,2):"–","kr/kWh","Kommande 8 hela timmar","compact");
 }
 function climateExport(){
  const hist=hpoRead(CLIMATE_HISTORY_ID),history=climateVerifiedHistory(hpoRead(CLIMATE_COMMAND_ID)),rows=(hist.samples||[]).filter(r=>Number.isFinite(r.t)&&(!climateDay||hpoDay(r.t)===climateDay)),num=v=>Number.isFinite(v)?String(v).replace(".",","):"",csv=v=>'"'+String(v??"").replaceAll('"','""')+'"';
