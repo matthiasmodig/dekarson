@@ -5477,7 +5477,7 @@ function renderSonos(){
 }
 function renderFlows(){
   const q=(state.search||"").toLowerCase();
-  const list=state.flows.filter(f=>flowShown(f)&&!isSonos(f)&&!isCamFlow(f)&&(!q||flowName(f).toLowerCase().includes(q)));
+  const list=state.flows.filter(f=>!(/backup|arkiv|försäkringspåminnelse|älskar dig mest|påminnelse emma|inaktivera snålflow/i.test(f.name))&&flowShown(f)&&!isSonos(f)&&!isCamFlow(f)&&(!q||flowName(f).toLowerCase().includes(q)));
   let h=styrSwitch()+`<div class="bar"><input type="search" id="q" placeholder="Sök flow" value="${esc(state.search)}"></div>`;
   const pick=names=>names.map(n=>list.find(f=>f.name.toLowerCase()===n.toLowerCase())).filter(Boolean);
   const r1=pick(["Home Control – Städ Tänd","Home Control – Städ Släck"]),r2a=pick(["Öppna ytterdörr","Lås ytterdörr"]),r2b=pick(["Öppna/Stäng Port"]),r1b=pick(["Tänd garage"]),r3=pick(["Kontroll hem","Kontroll Timmerflotte 24h","Shelly kontroll"]),r4=pick(["Status hem","Starta upp efter strömavbrott","Meddela Betongplattans Temp"]),r5=pick(["Energi just nu","Luftfuktighet vinden","Driftläge värme"]);
