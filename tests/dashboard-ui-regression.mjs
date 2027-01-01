@@ -149,3 +149,21 @@ await import("./report-engine.test.mjs");
 await import('./report-engine.test.mjs');
 
 await import("./climate-recovery.mjs");
+
+const historical=new Function(section("const HIST_HEAT_REFERENCE=","let historicalHeatCache=")+";return {historicalHeatExpected,historicalHeatSummary}")();
+assert.ok(Math.abs(historical.historicalHeatExpected(509.59933029975434,30)-739.971314795053)<1e-8);
+assert.ok(Math.abs(historical.historicalHeatExpected(560.4156528900469,31)-821.9885195624814)<1e-8);
+const historicalStep=21600000,historicalStart=Date.UTC(2026,0,1),historicalEnd=historicalStart+86400000;
+const historicalSeries=Array.from({length:7},(_,i)=>({t:new Date(historicalStart+(i-1)*historicalStep).toISOString(),v:i}));
+const historicalTestLogs=[historicalSeries,historicalSeries,historicalSeries,historicalSeries.map(r=>({...r,v:100})),historicalSeries.map(r=>({...r,v:0}))];
+const historicalComplete=historical.historicalHeatSummary(historicalTestLogs,historicalStart,historicalEnd,historicalEnd+2*historicalStep);
+assert.ok(Math.abs(historicalComplete.energy-14.4)<1e-9);
+assert.equal(historicalComplete.degrees,17);
+assert.equal(historicalComplete.coverage,1);
+const historicalMissing=historical.historicalHeatSummary([...historicalTestLogs.slice(0,4),historicalTestLogs[4].filter(r=>r.t!==new Date(historicalStart).toISOString())],historicalStart,historicalEnd,historicalEnd+2*historicalStep);
+assert.equal(historicalMissing.coverage,.75);
+assert.equal(historicalMissing.saving,null);
+assert.equal(historicalMissing.pct,null);
+assert.ok(html.includes('historicalHeatPanel(R)+flexPolicyHtml()'));
+assert.ok(html.includes('historicalHeatPanel({s:histStart,e:histEnd})'));
+console.log("Historical weather-normalized NIBE and ventilation regression passed");
