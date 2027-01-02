@@ -557,9 +557,15 @@ const NIBE_SNAPSHOT_ID="da9eb713-eff5-4368-845d-630b51504292";
 const NIBE_BT_POINTS={1:"4",2:"8",3:"10",6:"12",7:"11"};
 
 function clone(o){return JSON.parse(JSON.stringify(o));}
+// Verified physical devices at Dekarsön 236. Old local settings must not route heat-pump control to the fireplace fan.
+function normalize236Ids(c){c.ids={...c.ids,vp236:DEFAULTS.ids.vp236,fan236:DEFAULTS.ids.fan236};return c;}
+// The previous quarter collector read the fireplace fan. The first possible complete quarter from the corrected meter is 09:15 Swedish time on 2 Jan 2027.
+const HP236_VALID_FROM="2027-01-02T08:15:00.000Z",HP236_FIRST_FULL_DAY="2027-01-03";
+function hp236QuarterValid(r){return Number.isFinite(r?.hp)&&r.hp>=0&&Number.isFinite(r.minutes)&&r.minutes>0&&Number.isFinite(r.hpMinutes)&&Math.abs(r.hpMinutes-r.minutes)<.001;}
+function mask236Quarters(q){return Object.fromEntries(Object.entries(q).map(([t,r])=>[t,Date.parse(t)>=Date.parse(HP236_VALID_FROM)?r:{...r,hp:null,hpMinutes:0}]));}
 function loadCfg(){
   try{const s=JSON.parse(localStorage.getItem("homeyDash2")||"null");
-    if(s){const d=clone(DEFAULTS);if(!s.workerUrl)delete s.workerUrl;return {...d,...s,ids:{...d.ids,...(s.ids||{})},ui:{devices:{...(s.ui&&s.ui.devices)},flows:{...(s.ui&&s.ui.flows)},status:{...d.ui.status,...(s.ui&&s.ui.status)}}};}}catch(e){}
+    if(s){const d=clone(DEFAULTS);if(!s.workerUrl)delete s.workerUrl;return normalize236Ids({...d,...s,ids:{...d.ids,...(s.ids||{})},ui:{devices:{...(s.ui&&s.ui.devices)},flows:{...(s.ui&&s.ui.flows)},status:{...d.ui.status,...(s.ui&&s.ui.status)}}});}}catch(e){}
   return clone(DEFAULTS);
 }
 /* VVB L1/L2/L3 (VVC/uttag) flyttas senare. Även den virtuella gruppen måste undantas. */
@@ -567,7 +573,7 @@ const PAUSED_DEVICE_IDS=new Set(["c098d905-8ad7-44d9-a928-616d53d46cfa"]);
 const activeDevices=ds=>Object.fromEntries(Object.entries(ds||{}).filter(([id,d])=>!PAUSED_DEVICE_IDS.has(id)&&!PAUSED_DEVICE_IDS.has(d?.id)));
 function activeCfg(){const c=loadCfg();c.ids.vvb=(Array.isArray(c.ids.vvb)?c.ids.vvb:[]).filter(id=>!PAUSED_DEVICE_IDS.has(id)&&!["4096413f-1648-4014-97fc-86aeb7032313","cf3990b1-3f99-4903-8e54-6ee25846254e","aff0bc2f-58de-486b-aed3-b02ccf4a0f3e"].includes(id));return c;}
 let cfg=activeCfg();
-function persist(){try{localStorage.setItem("homeyDash2",JSON.stringify(cfg));}catch(e){}}
+function persist(){normalize236Ids(cfg);try{localStorage.setItem("homeyDash2",JSON.stringify(cfg));}catch(e){}}
 const isCloud=()=>cfg.mode==="cloud";
 const isDemo=()=>cfg.demo||!(isCloud()?(cfg.workerUrl&&cfg.session):(cfg.ip&&cfg.key));
 
@@ -1085,7 +1091,7 @@ function readComparisonHistory(id){
 function comparisonQuarters(prop){
  const live=readComparisonHistory(prop==="235"?"d54eb778-ab2a-4087-88b4-c8a42ec8c57d":"7f433798-72cd-49e0-886d-bbc619644106").quarters||{},archive=state.v2Quarters?.[prop]||{},q={...archive};
  for(const [k,v] of Object.entries(live))if(v?.minutes>=14.25||!(archive[k]?.minutes>=14.25))q[k]={...archive[k],...v,estimated:v?.estimated===true};
- return q;
+ return prop==="236"?mask236Quarters(q):q;
 }
 function comparisonRate(prices,t,prop){const rate=prices[t]?.["rate"+prop];if(Number.isFinite(rate))return rate;const stored=state.v2Quarters?.[prop]?.[t]?.rate;return Number.isFinite(stored)?stored:null;}
 async function loadV2Quarters(){
@@ -3241,7 +3247,7 @@ function observedPricePerformance(rows){
 }
 function energyQuarterValue(key,r){
  const sum=(...keys)=>keys.every(k=>Number.isFinite(r[k]))?keys.reduce((a,k)=>a+r[k],0):null;
- const e=({tibber:()=>r.total,d236:()=>r.e,vp236:()=>r.hpMinutes===r.minutes?r.hp:null,uppv:()=>sum("heat"),hush:()=>sum("house"),elbil:()=>sum("ev"),ovr:()=>sum("other"),tesla:()=>sum("tesla"),zoe:()=>sum("zoe"),vent:()=>sum("vent"),golv:()=>sum("floor"),entre:()=>sum("entrance"),traktor:()=>sum("tractor"),trl:()=>Number.isFinite(r.tractor)&&Number.isFinite(r.mv)?Math.max(0,r.tractor-r.mv):null,trm:()=>sum("mv")})[key]?.();
+ const e=({tibber:()=>r.total,d236:()=>r.e,vp236:()=>hp236QuarterValid(r)?r.hp:null,uppv:()=>sum("heat"),hush:()=>sum("house"),elbil:()=>sum("ev"),ovr:()=>sum("other"),tesla:()=>sum("tesla"),zoe:()=>sum("zoe"),vent:()=>sum("vent"),golv:()=>sum("floor"),entre:()=>sum("entrance"),traktor:()=>sum("tractor"),trl:()=>Number.isFinite(r.tractor)&&Number.isFinite(r.mv)?Math.max(0,r.tractor-r.mv):null,trm:()=>sum("mv")})[key]?.();
  return Number.isFinite(e)&&e>=0?e:null;
 }
 function periodPricePerformance(R,prop,now=Date.now(),key=prop==="235"?"tibber":"d236"){
@@ -3323,7 +3329,7 @@ async function renderEnergyCheck(){
   await loadV2Quarters();
   const variables=await loadVars();
   const read=id=>{try{return JSON.parse(Object.values(variables||{}).find(x=>x.id===id)?.value||"{}")}catch{return {}}};
-  const quarters={...(read(ids[prop]).quarters||{}),...(state.v2Quarters?.[prop]||{})};
+  const rawQuarters={...(read(ids[prop]).quarters||{}),...(state.v2Quarters?.[prop]||{})},quarters=is235?rawQuarters:mask236Quarters(rawQuarters);
   const archive=read(ENERGY_DAILY_ARCHIVE_ID)[prop]||{};
   const keys=is235?["heat","house","ev","other"]:["hp","rest"];
   const names=is235?["Uppvärmning","Hushållsström","ELBIL","Övrigt"]:["Luftvärmepump","Övrig förbrukning"];
@@ -3337,7 +3343,7 @@ async function renderEnergyCheck(){
     for(let ms=dayStart;ms<dayEnd;ms+=ENERGY_QUARTER){
       const t=new Date(ms).toISOString(),r=quarters[t],rate=comparisonRate(categoryQuarterPrices,t,prop);
       if(!r||r.minutes<14.25||r.minutes>15.1||!Number.isFinite(rate))return null;
-      const values=is235?keys.map(k=>energyQuarterValue(k==="heat"?"uppv":k==="house"?"hush":k==="ev"?"elbil":"ovr",r)):[energyQuarterValue("vp236",r),Number.isFinite(r.e)&&Number.isFinite(r.hp)?r.e-r.hp:null];
+      const values=is235?keys.map(k=>energyQuarterValue(k==="heat"?"uppv":k==="house"?"hush":k==="ev"?"elbil":"ovr",r)):[energyQuarterValue("vp236",r),Number.isFinite(r.e)&&hp236QuarterValid(r)?r.e-r.hp:null];
       const e=is235?energyQuarterValue("tibber",r):energyQuarterValue("d236",r);
       if(!values.every(v=>Number.isFinite(v)&&v>=0)||!Number.isFinite(e)||e<0)return null;
       values.forEach((v,i)=>{energy[i]+=v;costs[i]+=v*rate;});total+=e;totalCost+=e*rate;count++;
@@ -3356,7 +3362,7 @@ async function renderEnergyCheck(){
   if(dailyMode){
     for(const [d,r] of Object.entries(archive)){
       if(!finiteEnergy(r.total)||!Number.isFinite(r.minutes)||r.minutes<=0)continue;
-      const vals=is235?[r.heat,r.house,r.ev,r.other]:r.hpMinutes===r.minutes?[r.hp,r.total-r.hp]:[null,null];
+      const vals=is235?[r.heat,r.house,r.ev,r.other]:d>=HP236_FIRST_FULL_DAY&&hp236QuarterValid(r)?[r.hp,r.total-r.hp]:[null,null];
       rows.push({d,t:r.first,e:r.total,m:r.minutes,pm:r.pricedMinutes||0,cost:r.pricedMinutes>0?r.cost:null,vals,
         bad:r.negativeMinutes>0||!validCategories(vals),temp:r.inMinutes>0?r.inSum/r.inMinutes:null,tm:r.inMinutes||0,
         out:r.outMinutes>0?r.outSum/r.outMinutes:null,om:r.outMinutes||0,categoryCost:r.categoryCost||{}});
@@ -3367,7 +3373,7 @@ async function renderEnergyCheck(){
     for(const [t,r] of Object.entries(quarters)){
       const ts=Date.parse(t),e=is235?r.total:r.e;
       if(!Number.isFinite(ts)||ts<now-ENERGY_DETAIL_WINDOW-ENERGY_QUARTER||ts+ENERGY_QUARTER>now||!Number.isFinite(r.minutes)||r.minutes<=0||!finiteEnergy(e))continue;
-      const d=energyLocalTime.format(ts).slice(0,10),vals=is235?keys.map(k=>r[k]):r.hpMinutes===r.minutes?[r.hp,e-r.hp]:[null,null];
+      const d=energyLocalTime.format(ts).slice(0,10),vals=is235?keys.map(k=>r[k]):hp236QuarterValid(r)?[r.hp,e-r.hp]:[null,null];
       const rate=comparisonRate(prices,t,prop),hasPrice=Number.isFinite(rate),out=nibe[t]?.stats?.["4"];
       rows.push({t,d,e,m:r.minutes,pm:hasPrice?r.minutes:0,cost:hasPrice?e*rate:null,rate,vals,
         bad:r.negativeMinutes>0||!validCategories(vals),temp:!is235&&r.tempMinutes>0?r.tempSum/r.tempMinutes:null,tm:r.tempMinutes||0,
@@ -3504,6 +3510,7 @@ async function renderEnergyCheck(){
   const coverage=fmt(sum(modern,"m")/60,1)+" av "+fmt(series.reduce((n,p)=>n+p.expected,0)/60,1)+" mättimmar i ny historik";
   const resOptions=[["auto","Automatisk"],["quarter","15 minuter"],["hour","Timme"],["day","Dygn"],["week","Vecka"],["month","Månad"]];
   let h=`<section class="grp"><h2>Energianalys · Dekarsön ${prop}</h2>${presetBar(R,true)}<div class="bar"><label>Upplösning <select id="eaRes">${resOptions.map(([k,n])=>`<option value="${k}" ${res===k?"selected":""}>${n}</option>`).join("")}</select></label></div><div class="note">Svensk tid · ${dailyMode?"dygnshistorik upp till 400 registrerade dygn":"detaljerad historik upp till 48 timmar"}.</div></section>`;
+  if(!is235&&R.s<HP236_FIRST_FULL_DAY)h+='<div class="warn">Luftvärmepumpens kategorihistorik före 2 januari 2027 kl. 09:15 är inte verifierad (tidigare mätare var kaminfläkten). Total elförbrukning påverkas inte. Kompletta dygn kan redovisas från 3 januari.</div>';
   if(!variables&&!isDemo())h+='<div class="warn">Homeys nya energihistorik kunde inte läsas.</div>';
   if(olderError||olderTempError)h+=`<div class="warn">Äldre ${olderError&&olderTempError?"energi- och temperaturhistorik":olderError?"energihistorik":"temperaturhistorik"} kunde inte läsas.</div>`;
   h+=`<section class="grp"><div class="grid">
@@ -4228,15 +4235,16 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
     for(let t=startMs;t<endMs;t+=900000){
       const row=energyQuarters[new Date(t).toISOString()];
       if(!(row?.minutes>=14.25&&row.minutes<=15.1))continue;
-      const h=energyQuarterValue(prop==="235"?"uppv":"d236",row);
-      const all=prop==="235"?energyQuarterValue("tibber",row):h;
+      const h=energyQuarterValue(prop==="235"?"uppv":"vp236",row);
+      const all=energyQuarterValue(prop==="235"?"tibber":"d236",row);
       if(!Number.isFinite(h)||h<0||!Number.isFinite(all)||all<0)continue;
       const covered=Math.min(15,row.minutes);minutes+=covered;heat+=h;total+=all;
     }
     return minutes>=expected-0.1?{kwh:heat,total,minutes}:null;
   };
   for(let d=start;d<=end&&d<today;d=addDays(d,1)){
-    const quarterDay=quarterHeatForDay(d),total=D[d]?.tibber?.kwh??totals[d]??quarterDay?.total,validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
+    if(prop==="236"&&d<HP236_FIRST_FULL_DAY)continue;
+    const quarterDay=quarterHeatForDay(d),total=D[d]?.[prop==="235"?"tibber":"d236"]?.kwh??totals[d]??quarterDay?.total,validHeat=e=>Number.isFinite(e)&&e>=0&&Number.isFinite(total)&&e<=total+0.03;
     if(d<ENERGY_HISTORY_START){
       if(prop!=="235")continue;
       const e=D[d]?.uppv?.kwh??report[d],out=older[d],kr=D[d]?.uppv?.kr;
@@ -4259,7 +4267,7 @@ async function climateDailyContext(R,prop,T=null,house=null,allowPartial=false){
       if(!validHeat(e)||!fromDaily&&(a.negativeMinutes>0||Math.abs(a.minutes-m)>0.1))continue;
       rows[d]={e,out:a.outSum/a.outMinutes,m,kr:Number.isFinite(canonical?.costs?.[0])?canonical.costs[0]:Number.isFinite(D[d]?.uppv?.kr)?D[d].uppv.kr:null,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!canonical||!fromDaily||!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1};
     }else{
-      const archivedHeat=Number.isFinite(a?.hp)&&a.hp>=0&&a.negativeMinutes===0&&Math.abs(a.minutes-m)<=0.1&&a.hpMinutes===a.minutes?a.hp:null;
+      const archivedHeat=Number.isFinite(a?.hp)&&a.hp>=0&&a.negativeMinutes===0&&Math.abs(a.minutes-m)<=0.1&&hp236QuarterValid(a)?a.hp:null;
       const e=archivedHeat??quarterDay?.kwh;
       if(!Number.isFinite(e)||e<0)continue;
       rows[d]={e,out:a.outSum/a.outMinutes,m,legacy:false,weatherMinutes:Math.min(m,a.outMinutes),weatherPartial:a.outMinutes<0.95*m,estimated:!!a.weatherRecovered||Math.abs(a.outMinutes-m)>0.1||archivedHeat==null};
@@ -5734,7 +5742,7 @@ function renderAdmin(){
     <div class="bar" style="margin-top:10px"><button class="btn pri" data-act="test">Testa anslutningen</button></div><div id="connOut" class="note" style="white-space:pre-wrap"></div>
     <div class="note">Uppgifterna sparas bara i den här webbläsaren, aldrig på någon server. Adressen kan vara en IP (192.168.1.50) eller en hel adress med https://.</div></div>
   <div class="card"><h2>Energikällor</h2>
-    <label class="adm-l">Timeffekt-ark, CSV-länk (Google Sheets: Arkiv → Dela → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv" value="${esc(cfg.sheetCsv||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv"></label>${idf("tibber","Tibber, hela huset (enhets-ID)")}${idf("hush","Hushållsel")}${idf("uppv","Uppvärmning")}${idf("vp","Värmepump")}${idf("ovr","Övrigt (valfritt)")}${idf("d236","Dekarsön 236, virtuell energiöversikt")}${idf("vp236","Dekarsön 236, luftvärmepumpens Shelly-mätare")}${idf("live235","Effektmätare 235 (Tibber Pulse)")}${idf("price","Elpris-enhet (Tibber)")}${idf("tesla","Tesla (bil)")}${idf("teslaE","Energiöversikt Tesla")}${idf("nibe","NIBE värmepump")}${idf("trLoad","Traktor, laddning (uttag)")}${idf("trHeat","Traktor, motorvärmare")}${idf("floor","Golvvärme Uterum")}${idf("entre","Entrévärme utomhus (entréplatta)")}${idf("slab","Betongplatta Uterum (sensor)")}${idf("vp236","Luftvärmepump 236")}${idf("trRep","Traktor, rapportenhet med kr (valfritt)")}${idf("golvRep","Golvvärme, rapportenhet med kr (valfritt)")}
+    <label class="adm-l">Timeffekt-ark, CSV-länk (Google Sheets: Arkiv → Dela → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv" value="${esc(cfg.sheetCsv||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv"></label>${idf("tibber","Tibber, hela huset (enhets-ID)")}${idf("hush","Hushållsel")}${idf("uppv","Uppvärmning")}${idf("vp","Värmepump")}${idf("ovr","Övrigt (valfritt)")}${idf("d236","Dekarsön 236, virtuell energiöversikt")}<label class="adm-l">Dekarsön 236, verifierad luftvärmepumpens Shelly-mätare<input type="text" readonly value="${esc(cfg.ids.vp236)}"></label>${idf("live235","Effektmätare 235 (Tibber Pulse)")}${idf("price","Elpris-enhet (Tibber)")}${idf("tesla","Tesla (bil)")}${idf("teslaE","Energiöversikt Tesla")}${idf("nibe","NIBE värmepump")}${idf("trLoad","Traktor, laddning (uttag)")}${idf("trHeat","Traktor, motorvärmare")}${idf("floor","Golvvärme Uterum")}${idf("entre","Entrévärme utomhus (entréplatta)")}${idf("slab","Betongplatta Uterum (sensor)")}${idf("vp236","Luftvärmepump 236")}${idf("trRep","Traktor, rapportenhet med kr (valfritt)")}${idf("golvRep","Golvvärme, rapportenhet med kr (valfritt)")}
     <label class="adm-l">Dekarsön 236 · timeffekt-ark, CSV-länk (kalkylarket "Timmedeleffekt Dekarsön 236" → Publicera på webben → fliken Effekt per timme → CSV)<input type="text" data-cfg="sheetCsv236" value="${esc(cfg.sheetCsv236||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1300079826&output=csv"></label>
     <label class="adm-l">Dagbok · CSV-länk (kalkylarket "Energi dagsbok" → fliken Dagbok → Publicera på webben → CSV). Ger dygnshistorik för både 235 och 236.<input type="text" data-cfg="sheetDagbok" value="${esc(cfg.sheetDagbok||"")}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=1158341036&single=true&output=csv"></label>
     <label class="adm-l">Traktor motorvärmare, känd effekt i W (valfritt, ger en tydligt märkt schablonberäkning)<input type="text" data-cfg="trHeatW" value="${esc(cfg.trHeatW||"")}" placeholder="t.ex. 600"></label>
@@ -5924,7 +5932,7 @@ function heatPump236Html(){
     tileA(attrs,"Aktuell effekt",fmt(w,0),"W","Fysisk mätare")+
     tileA(attrs,"Energi totalt",fmt(v("meter_power"),3),"kWh","Ackumulerad mätarställning")+
     tileA(attrs,"Ström",fmt(v("measure_current"),2),"A","Spänning "+fmt(v("measure_voltage"),1)+" V"),
-    4,"Mätningen kommer från Shelly-uttaget, inte värmepumpens interna styrsystem. På/av avser uttagets strömförsörjning. Klicka på ett kort för valbar energi-, kostnads- och effekthistorik.");
+    4,"Mätningen kommer från den verifierade Shelly-mätaren på L3, inte värmepumpens interna styrsystem. På/av avser uttagets strömförsörjning. Tidigare kategorihistorik från kaminfläkten används inte som värmepumpsenergi. Klicka på ett kort för mätarens egen historik.");
 }
 
 /* Driftoptimering: läsning och analys, aldrig styrning av NIBE. */
