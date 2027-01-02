@@ -2422,6 +2422,7 @@ async function render236(){
   const meters=new Set([I.l236_1,I.l236_2,I.l236_3,I.d236].filter(Boolean));
   let ds=propDevices().filter(d=>!meters.has(d.id));
   const vp=state.devices[I.vp236];if(vp&&!ds.some(d=>d.id===vp.id))ds.push(vp);
+  const fireplaceFan=state.devices[I.fan236];if(fireplaceFan&&!ds.some(d=>d.id===fireplaceFan.id))ds.push(fireplaceFan);
   const byName=(a,c)=>(/frysvakt/i.test(devName(c))-/frysvakt/i.test(devName(a)))||devName(a).localeCompare(devName(c),"sv");
   const ctl=ds.filter(hasOnoff).sort(byName),sens=ds.filter(d=>!hasOnoff(d)&&(capVal(d,"measure_temperature")!=null||capVal(d,"measure_humidity")!=null||capVal(d,"measure_battery")!=null)).sort(byName),rest=ds.filter(d=>!ctl.includes(d)&&!sens.includes(d)&&capVal(d,"measure_power")!=null).sort(byName);
   let h=`<div class="zonehead"><b>${ic("Effekt")}Dekarsön 236 just nu</b></div><div class="grid">`;
