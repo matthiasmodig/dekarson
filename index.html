@@ -5978,6 +5978,28 @@ function hpoComfortMetrics(keys,logs,settings,rows,mode){
  const series=rows.map(r=>{const b=bins.get(r.key);return {...r,comfortDeviation:b?.w>0?b.delta/b.w:null,comfortCold:b?.w>0?-b.cold/b.w:null,comfortHot:b?.w>0?b.hot/b.w:null,comfortPct:b?.w>0?100*b.ok/b.w:null};});
  return {series,perRoom,expected:keys.length,totalWeight,coverage:keys.length&&totalWeight>0?100*tot.weight/(keys.length*totalWeight):null,comfort:tot.weight>0?100*tot.ok/tot.weight:null,under:tot.weight>0?100*tot.under/tot.weight:null,over:tot.weight>0?100*tot.over/tot.weight:null,deviation:tot.weight>0?tot.delta/tot.weight:null,coldHours:tot.weight>0&&totalWeight>0?tot.cold/totalWeight:null,hotHours:tot.weight>0&&totalWeight>0?tot.hot/totalWeight:null,qualifiedHours:tot.hours};
 }
+/* Separate historical aggregates; these are never used as quarter samples or control decisions. */
+function hpoArchivedRoomPeriod(range){
+ if(isDemo()||state.prop!=="235"||state.logicFetchFailed||range.s<"2026-12-01"||range.e>"2026-12-31")return null;
+ const a=hpoRead("5afbe035-77e9-4602-860b-7e3bfa040f21");
+ if(a.schema!==1||a.resolutionHours!==6||a.month!=="2026-12"||!Array.isArray(a.rooms)||!a.days)return null;
+ const days=Object.entries(a.days).filter(([d,p])=>d>=range.s&&d<=range.e&&Array.isArray(p)).sort(([x],[y])=>x.localeCompare(y));
+ return days.length?{...a,days}:null;
+}
+function hpoArchivedRoomValue(a,day,room){
+ const i=a.rooms.indexOf(room),p=day?.[i];
+ return i>=0&&Array.isArray(p)&&Number.isFinite(p[0])&&Number.isInteger(p[1])&&p[1]>0&&p[1]<=4?p:null;
+}
+function hpoArchivedRoomHtml(a){
+ const defs=HPO_COMFORT_ORDER.map(k=>[k,HPO_ROOMS.find(r=>r[0]===k)?.[1]||k]);
+ const counts=new Map();
+ for(const x of hpoRead("64075419-35b8-467b-b0dc-c6605a419efb").samples||[]){
+  if(Number.isFinite(x.t)){const day=hpoDay(x.t);if(!counts.has(day))counts.set(day,new Set());counts.get(day).add(x.t);}
+ }
+ const total=defs.map(([k])=>{const values=a.days.map(([,p])=>hpoArchivedRoomValue(a,p,k)).filter(Boolean),n=values.reduce((sum,p)=>sum+p[1],0);return n?'<td>'+fmt(values.reduce((sum,p)=>sum+p[0]*p[1],0)/n,1)+' <span class="note">('+n+'/'+a.days.length*4+')</span></td>':'<td>–</td>';}).join("");
+ const rows=a.days.map(([d,p])=>'<tr><th scope="row">'+esc(d)+'</th>'+defs.map(([k])=>{const v=hpoArchivedRoomValue(a,p,k);return v?'<td>'+fmt(v[0],1)+' <span class="note">('+v[1]+'/4)</span></td>':'<td>–</td>';}).join("")+'<td>'+(counts.get(d)?.size||0)+' / 96</td></tr>').join("");
+ return '<section class="grp"><h3>Historiska rumstemperaturer – sextimmarsmedel</h3><div class="card hp-table-scroll"><p class="note">Återställda från Homey Insights, separat från ordinarie kvartsarkiv. Visar medel av tillgängliga sex­timmarsvärden i °C. Antal inom parentes anger hur många av fyra medelvärden som finns per dygn. Streck betyder att mätvärde saknas. Inga kvartsvärden, komforttimmar eller verkliga styrsteg har konstruerats.</p><table><thead><tr><th>Dag</th>'+defs.map(([,n])=>'<th>'+esc(n)+' (°C)</th>').join("")+'<th>Simulerade styrbeslut (kvartar)</th></tr></thead><tbody><tr><th scope="row">Periodmedel</th>'+total+'<td>–</td></tr>'+rows+'</tbody></table><p class="note">Styrbeslut räknas endast från bevarade originalposter i klimatarkivet. Sextimmarsmedel visar inte faktisk min-/maxtemperatur eller tid inom komfortgränser.</p></div></section>';
+}
 async function hpoComfortRead(range,rows,now,source=hpoComfortSource()){
  const start=energyDayStart(range.s),end=Math.min(energyDayStart(addDays(range.e,1)),Math.floor(now/3600000)*3600000),keys=[];
  for(let t=start;t<end;t+=3600000)keys.push(new Date(t).toISOString());
@@ -6229,6 +6251,11 @@ async function hpoPriceHistory(){
 }
 async function hpoSensor(id,cap,range,rows){
  if(isDemo()||!id||!rows.length)return rows.map(()=>null);
+ const archive=cap==="measure_temperature"?hpoArchivedRoomPeriod(range):null,room=archive&&hpoRoomDefs().find(r=>r[2]===id)?.[0];
+ if(archive&&room&&range.mode!=="hour"){
+  const mapped=new Map(archive.days);
+  return rows.map(r=>hpoArchivedRoomValue(archive,mapped.get(r.key),room)?.[0]??null);
+ }
  const now=Date.now(),from=energyDayStart(range.s),age=(now-from)/86400000,year=Number(hpoDay(now).slice(0,4)),startYear=Number(range.s.slice(0,4));
  const res=age<=7?"last7Days":age<=31?"last31Days":startYear===year?"thisYear":"last2Years";
  // last2Years spans the year boundary; do not query only the current year for December.
@@ -6605,9 +6632,10 @@ async function hpOptimizationHtml(preview=()=>{}){
  const out=get("out","Utetemperatur","°C","#dc5757",{axis:"right"}),rooms=defs.filter(d=>d.g==="comfort").map(d=>get(d.k,d.n,"°C",d.c,{vals:values[d.k]||rows.map(()=>null)})),comfort=[heat,out,...rooms];
  let comfortBody="";if(hpoSelection.comfort.includes("heat"))comfortBody+=hpoChart(rows,[heat,...(hpoSelection.comfort.includes("out")?[out]:[])],{rightTemp:true,invert:true});
  const rc=select("comfort",rooms);if(rc.length||(!hpoSelection.comfort.includes("heat")&&hpoSelection.comfort.includes("out")))comfortBody+=hpoChart(rows,[...rc,...(hpoSelection.comfort.includes("out")?[rc.length?out:{...out,axis:"left"}]:[])],{leftTemp:true,rightTemp:true,invert:true});
- h+=hpoPanel("comfort","Temperatur inne och ute",comfort,comfortBody,"Varje vald rumsgivare visas i °C. Utetemperaturen har egen skala och vänds så kallare väder visas högre när den jämförs med rumstemperatur. Klicka eller håll över en tid för mätvärdet.");
- const comfortData=await hpoComfortRead(range,rows,now,roomSource);
- h+=hpoComfortHtml(comfortData,rows,range,price,heat);
+ h+=hpoPanel("comfort","Temperatur inne och ute",comfort,comfortBody,"Varje vald rumsgivare visas i °C. Utetemperaturen har egen skala och vänds så kallare väder visas högre när den jämförs med rumstemperatur. Klicka eller håll över en tid för mätvärdet."+(range.mode!=="hour"&&hpoArchivedRoomPeriod(range)?" Rumskurvorna för december bygger på arkiverade sextimmarsmedel. Se täckning i tabellen nedan.":""));
+ const oldRoomArchive=hpoArchivedRoomPeriod(range);
+ if(oldRoomArchive)h+=hpoArchivedRoomHtml(oldRoomArchive);
+ if(!oldRoomArchive||(range.mode==="hour"&&energyDayStart(range.s)>=now-7*86400000)){const comfortData=await hpoComfortRead(range,rows,now,roomSource);h+=hpoComfortHtml(comfortData,rows,range,price,heat);}
  h+=hpoSimulationHtml(range);
  const bt=defs.filter(d=>d.g==="water").map(d=>get(d.k,d.n,"°C",d.c,{vals:values[d.k]||rows.map(()=>null)})),vv=[water,price,...bt];
  let vvBody=hpoChart(rows,select("water",[water,price]),{shower:range.mode==="hour"});
