@@ -6653,16 +6653,31 @@ function climateReading(m){
  const age=Date.now()-Date.parse(m.at);
  return m.status==="ok"&&Number.isInteger(m.actual)&&age>=-60000&&age<12*60000?m.actual:null;
 }
-function climateVerifiedHistory(d,now=Date.now()){
- const events=(Array.isArray(d.events)?d.events:[]).map(e=>({...e,t:Date.parse(e.at)})).filter(e=>e.t<=now).sort((a,b)=>a.t-b.t);
- return events.flatMap((e,i)=>{
-  if(!["started","adjusted","restored"].includes(e.type)||!Number.isInteger(e.verified)||!Number.isInteger(e.baseline))return [];
-  const active=d.phase==="active"&&d.armed===true&&!d.restorePending&&d.verified===e.verified&&d.baseline===e.baseline&&Date.parse(d.startedAt)<=e.t;
+const CLIMATE_VERIFIED_ARCHIVE_ID="1ebd7ff8-e24e-4733-9a0a-06d221cad213";
+function climateVerifiedHistory(d,now=Date.now(),archived=hpoRead(CLIMATE_VERIFIED_ARCHIVE_ID).events||[]){
+ const key=e=>[e.at,e.type,e.baseline??null,e.verified??null].join("|"),all=new Map();
+ const prior=Array.isArray(archived)?archived.filter(e=>e&&Number.isFinite(Date.parse(e.at))):[],live=Array.isArray(d.events)?d.events.filter(e=>e&&Number.isFinite(Date.parse(e.at))):[];
+ const keys=new Set(prior.map(key));
+ const rolled=prior.length&&live.length&&!live.some(e=>keys.has(key(e)))&&Date.parse(live[0].at)>Date.parse(prior.at(-1).at);
+ for(const e of [...prior,...live]){
+  if(!e||!Number.isFinite(Date.parse(e.at))||typeof e.type!=="string")continue;
+  const k=key(e),old=all.get(k);all.set(k,{...old,...e,gapAfter:old?.gapAfter===true||e.gapAfter===true||!!(rolled&&e===prior.at(-1))});
+ }
+ const events=[...all.values()].map(e=>({...e,t:Date.parse(e.at)})).filter(e=>e.t<=now).sort((a,b)=>a.t-b.t);
+ const out=[];
+ for(const [i,e] of events.entries()){
+  const normal=["started","adjusted","heartbeat_delayed","resumed"].includes(e.type),reserve=e.type==="reserve"&&e.verified===e.baseline;
+  if((!normal&&!reserve&&e.type!=="restored")||!Number.isInteger(e.verified)||!Number.isInteger(e.baseline)||Math.abs(e.verified)>10||Math.abs(e.baseline)>10)continue;
+  const active=((normal&&d.phase==="active")||(reserve&&d.phase==="reserve"))&&d.armed===true&&!d.restorePending&&d.verified===e.verified&&d.baseline===e.baseline&&Date.parse(d.startedAt)<=e.t;
   const checkedAt=Math.min(now,Date.parse(d.updatedAt));
-  // The controller reads the register before saving an active heartbeat.
-  const end=e.type==="restored"?e.t:events[i+1]?.t??(active&&checkedAt>e.t?checkedAt:e.t);
-  return [{from:e.t,to:end,step:e.verified-e.baseline,type:e.type}];
- });
+  const end=e.type==="restored"||e.gapAfter?e.t:events[i+1]?.t??(active&&checkedAt>e.t?checkedAt:e.t);
+  const step=e.verified-e.baseline,r={from:e.t,to:end,step,type:e.type};
+  // Same verified step across a heartbeat is one continuous period, not a missing hour.
+  const prev=out.at(-1);
+  if(prev&&prev.to===r.from&&prev.step===r.step&&prev.to>prev.from&&r.to>r.from&&e.type==="heartbeat_delayed"&&prev.type!=="reserve")prev.to=r.to;
+  else out.push(r);
+ }
+ return out;
 }
 function climateStepAt(history,t){
  const r=history.findLast(r=>r.from<=t);
@@ -7088,15 +7103,40 @@ function fireReferenceHtml(){
  const series=[hpoSeries(rows,"k4","Kurva 4 (0)","°C","#4388d4"),hpoSeries(rows,"k5","Kurva 5 (0)","°C","#718096",{dash:"5 4"}),hpoSeries(rows,"adjusted","Kurva 4 ("+climateStep(step)+")","°C","#9064c6")];
  return '<section class="grp"><h3>Teoretisk jämförelse av grundkurvor</h3><div class="card"><label>Förskjutning på kurva 4 <select data-fire-reference>'+Array.from({length:8},(_,i)=>i-5).map(s=>'<option value="'+s+'"'+(s===step?' selected':'')+'>'+climateStep(s)+'</option>').join("")+'</select></label>'+ksLegend(series)+hpoChart(rows,series,{leftTemp:true})+'<div class="hp-table-scroll"><table><thead><tr><th>Ute</th><th>Kurva 4</th><th>Kurva 5</th><th>Kurva 4 med steg</th><th>Skillnad mot kurva 5</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr><td>'+ute[i]+' °C</td><td>'+fmt(r.k4,1)+'</td><td>'+fmt(r.k5,1)+'</td><td>'+fmt(r.adjusted,1)+'</td><td>'+fmt(r.adjusted-r.k5,1)+'</td></tr>').join("")+'</tbody></table></div><p class="note"><b>Endast illustrativa referensvärden.</b> Tidigare uppskattning av kurvorna, nominellt 2,5 °C per steg. Inte verifierad NIBE-beräkning, inte SPA-korrigerad, inte uppmätt drift och inga temperaturbegränsningar tillämpas. Används inte i effektivitetsbedömningen.</p></div></section>';
 }
+function fireHourSteps(history,t){
+ const parts=history.flatMap(r=>{const from=Math.max(t,r.from),to=Math.min(t+fireHour,r.to);return to>from? [{from,to,step:r.step,type:r.type}]:[];});
+ const ms=parts.reduce((n,r)=>n+r.to-r.from,0),steps=[...new Set(parts.map(r=>r.step))];
+ return {parts,ms,steps,stable:ms===fireHour&&steps.length===1&&parts.every(r=>r.type!=="reserve")?steps[0]:null};
+}
+function fireHeatStepColor(step){
+ const neg=["#b9d8ee","#84b9e8","#5296d6","#286abe","#174c98","#144386","#123977","#103269","#102956","#0c2348"];
+ const pos=["#e5ad6c","#d88a3d","#c7772f","#b86127","#ad5027","#9c4026","#903326","#812c24","#712421","#612020"];
+ return step===0?"#777f8a":Number.isInteger(step)&&Math.abs(step)<=10?(step<0?neg[-step-1]:pos[step-1]):"var(--line)";
+}
 function fireHeatMapHtml(rows){
  const byDay=new Map();for(const r of rows){const d=hpoDay(r.t),h=Number(hpoClock.format(r.t).slice(0,2));if(!byDay.has(d))byDay.set(d,Array.from({length:24},()=>[]));byDay.get(d)[h].push(r);}
- const colors=["#174c98","#286abe","#5296d6","#84b9e8","#b9d8ee","#777f8a","#d88a3d","#b86127"];
- const cell=(group,phase)=>{if(group.length!==1)return '<td style="background:var(--line)">–</td>';const r=group[0],s=r.step,ph=r.phase;
-  const col=phase?({quiet:"#287849",pulse:"#b86127",after:"#b58a17",unknown:"var(--line)"}[ph]):Number.isInteger(s)&&s>=-5&&s<=2?colors[s+5]:"var(--line)";
-  const txt=phase?({quiet:"L",pulse:"E",after:"V",unknown:"–"}[ph]):climateStep(s);
-  return '<td style="background:'+col+';text-align:center;min-width:24px;color:'+(col==="var(--line)"?"var(--ink)":s===-1&&!phase?"#172033":"white")+'" title="'+esc(r.label+" · "+(phase?ph:txt))+'">'+txt+'</td>';};
+ const stats={stable:0,mixed:0,partial:0,calculated:0,missing:0};
+ const cell=(group,phase)=>{
+  if(!group.length)return '<td style="color:var(--muted)" title="Utanför valda eller avslutade timmar">·</td>';
+  if(group.length!==1)return '<td style="background:var(--line)" title="Dubbel timme vid vintertid; två separat uppmätta timmar">×2</td>';
+  const r=group[0],ph=r.phase;
+  if(phase){const col=({quiet:"#287849",pulse:"#b86127",after:"#b58a17",unknown:"var(--line)"})[ph]||"var(--line)",txt=({quiet:"L",pulse:"E",after:"V",unknown:"–"})[ph]||"–";return '<td style="background:'+col+';text-align:center;min-width:24px;color:'+(col==="var(--line)"?"var(--ink)":"white")+'" title="'+esc(r.label+" · "+ph)+'">'+txt+'</td>';}
+  const p=r.stepInfo||{parts:[],ms:0,steps:[]},calc=r.calculated||[],minutes=ms=>fmt(ms/60000,1);
+  let txt="–",col="var(--line)",ink="var(--ink)",tip=r.label+" · verifierat underlag saknas",extra="";
+  if(p.ms>0){
+   const full=p.ms===fireHour,stable=p.steps.length===1,allSteps=p.parts.map(x=>x.step).filter((x,i,a)=>i===0||x!==a[i-1]);
+   txt=(p.parts.some(x=>x.type==="reserve")?"R ":"")+allSteps.map(climateStep).join("→")+(full?"":"*");col=stable?fireHeatStepColor(p.steps[0]):"#465b74";ink=stable&&[-1,-2,1].includes(p.steps[0])?"#172033":"white";
+   tip=r.label+" · "+minutes(p.ms)+" av 60 min verifierade: "+p.parts.map(x=>climateStep(x.step)+" ("+minutes(x.to-x.from)+" min"+(x.type==="reserve"?", reservdrift":"")+")").join(", ");
+   if(full&&stable)stats.stable++;else if(full)stats.mixed++;else{stats.partial++;extra=";outline:1px dashed var(--ink);outline-offset:-2px";}
+  }else if(calc.length){
+   const values=[...new Set(calc.map(x=>x.step))];txt="Ber. "+values.map(climateStep).join("/");col="#333b46";ink="#e5e7eb";extra=";outline:1px dotted #a7b2c0;outline-offset:-3px";
+   tip=r.label+" · BERÄKNAT steg (inte verifierat), "+calc.length+" av 4 kvartsvärden: "+calc.map(x=>climateStep(x.step)).join(", ");stats.calculated++;
+  }else stats.missing++;
+  return '<td style="background:'+col+';text-align:center;min-width:42px;white-space:nowrap;color:'+ink+extra+'" title="'+esc(tip)+'">'+esc(txt)+'</td>';
+ };
  const grid=(phase)=>'<div class="hp-table-scroll"><table><thead><tr><th>Dygn</th>'+Array.from({length:24},(_,i)=>'<th>'+String(i).padStart(2,"0")+'</th>').join("")+'</tr></thead><tbody>'+[...byDay].reverse().map(([d,g])=>'<tr><th>'+d+'</th>'+g.map(x=>cell(x,phase)).join("")+'</tr>').join("")+'</tbody></table></div>';
- return '<section class="grp"><h3>Värmekartor · dygn och klockslag</h3><div class="card"><h4>Verifierat klimatsteg</h4>'+grid(false)+'<h4>Eldningspåverkan</h4>'+grid(true)+'<p class="note">L = lugn temperaturtrend, E = sannolik värmepuls, V = möjlig eftervärme, grått = okänt eller blandat steg. En färgad stegruta kräver verifierad stabil förskjutning under hela timmen. Tidsomställda timmar med dubbla värden visas grått.</p></div></section>';
+ const steps=grid(false),fire=grid(true);
+ return '<section class="grp"><h3>Värmekartor · dygn och klockslag</h3><div class="card"><h4>Klimatsteg · verifierat och beräknat</h4><p class="note">'+stats.stable+' stabila timmar · '+stats.mixed+' timmar med stegbyte · '+stats.partial+' delvis verifierade timmar · '+stats.calculated+' endast beräknade · '+stats.missing+' utan underlag. Håll över en ruta för detaljer.</p>'+steps+'<p class="note"><b>Färg:</b> verifierade steg (blått = sänkning, grått = 0, orange/rött = höjning). <b>→</b> stegbyte under timmen. <b>*</b> delvis verifierat. <b>R</b> reservdrift. <b>Ber.</b> endast klimatmodellens beräknade steg, inte verifierad fysisk styrning. <b>–</b> saknat underlag. <b>·</b> ej vald/avslutad timme. <b>×2</b> dubbel timme vid tidsomställning. Beräknade och delvis verifierade timmar räknas inte som stabila verifierade timmar i effektivitetsjämförelser.</p><h4>Eldningspåverkan</h4>'+fire+'<p class="note">L = lugn temperaturtrend, E = sannolik värmepuls, V = möjlig eftervärme, grått = okänt. Eldningsklassningen är oförändrad.</p></div></section>';
 }
 
 
@@ -7176,8 +7216,8 @@ async function fireExtendedHtml(){
  const room=k=>ss.every(r=>Number.isFinite(r?.v?.[k]))?ss.reduce((n,r)=>n+r.v[k],0)/4:null;
  // Do not infer individual historical min limits from current configuration.
  const delta=ready?ss.reduce((n,r)=>n+r.actual-r.target,0)/4:null;
- const step=climateStepAt(history,t),covered=Number.isInteger(step)&&history.some(r=>r.step===step&&r.from<=t&&r.to>=t+fireHour);
- rows.push({...er,t,label:hpoDay(t).slice(5)+" "+hpoClock.format(t),actual:ready?average("actual"):null,target:ready?average("target"):null,delta,safe:null,mat:room("matplats"),kok:room("kok"),hall:room("hall"),sov:room("sovrum"),step:covered?step:null,baseCurve:fireCurveAt(samples,t),changes:covered?0:history.some(r=>r.from<=t&&r.to>=t)&&history.some(r=>r.from<=t+fireHour-1&&r.to>=t+fireHour-1)?history.filter(r=>r.type==="adjusted"&&r.from>=t&&r.from<t+fireHour).length:null,phase:fireHourPhase(samples,t)});
+ const stepInfo=fireHourSteps(history,t),step=stepInfo.stable,covered=Number.isInteger(step),calculated=ss.flatMap((r,i)=>Number.isInteger(r?.correction)&&Math.abs(r.correction)<=10?[{t:t+i*900000,step:r.correction}]:[]);
+ rows.push({...er,t,label:hpoDay(t).slice(5)+" "+hpoClock.format(t),actual:ready?average("actual"):null,target:ready?average("target"):null,delta,safe:null,mat:room("matplats"),kok:room("kok"),hall:room("hall"),sov:room("sovrum"),step:covered?step:null,stepInfo,calculated,baseCurve:fireCurveAt(samples,t),changes:covered?0:stepInfo.ms===fireHour?stepInfo.parts.slice(1).filter((p,i)=>p.step!==stepInfo.parts[i].step).length:null,phase:fireHourPhase(samples,t)});
  }return rows;};
  const rows=build(from,to),prev=build(prevFrom,prevTo),a=fireStats(rows),p=fireStats(prev);
  // Daily archive remains available when hourly retention is exhausted. No attribution to a curve or step.
@@ -7192,7 +7232,7 @@ async function fireExtendedHtml(){
  const duration=fireStepDurations(history,from,to),elapsed=to-from,verified=[...duration.values()].reduce((n,r)=>n+r.ms,0);
  const phases=[["quiet","Ingen upptäckt puls, konservativt urval"],["pulse","Sannolik värmepuls"],["after","Möjlig eftervärme"],["unknown","Okänd"]];
  const bins=[[-Infinity,-20],[-20,-15],[-15,-10],[-10,-5],[-5,0],[0,5],[5,10],[10,Infinity]],label=([l,h])=>!Number.isFinite(l)?"Under "+h+"°":!Number.isFinite(h)?l+"° och över":l+" till "+h+"°";
- const steps=[-5,-4,-3,-2,-1,0,1,2],matches=(r,b)=>Number.isFinite(r.out)&&r.out>=b[0]&&r.out<b[1];
+ const steps=Array.from({length:21},(_,i)=>i-10),matches=(r,b)=>Number.isFinite(r.out)&&r.out>=b[0]&&r.out<b[1];
  const eligible=rows.filter(r=>r.phase==="quiet"&&Number.isFinite(r.step)&&Number.isFinite(r.delta)&&(chosen==="comfort"||Math.abs(r.delta)<=.5));
  const mat=bins.map(b=>steps.map(s=>fireStats(eligible.filter(r=>matches(r,b)&&r.step===s))));
  const metricCount=s=>chosen==="cost"?s.costN:chosen==="comfort"?s.comfortN:s.energyN;
