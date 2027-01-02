@@ -735,7 +735,7 @@ function propOf(d){
   return "235";
 }
 const zoneName=d=>(state.zones[d.zone]&&state.zones[d.zone].name)||"Övrigt";
-const devName=d=>(cfg.ui.devices[d.id]&&cfg.ui.devices[d.id].alias)||d.name;
+const devName=d=>{const alias=cfg.ui.devices[d.id]?.alias;if(d.id===cfg.ids.fan236&&/värmepump|luftvärme/i.test(alias||""))return d.name;return alias||d.name;};
 function excluded(d){try{return cfg.exclude&&new RegExp(cfg.exclude,"i").test(d.name);}catch(e){return false;}}
 function hasOnoff(d){return !!(d.capabilitiesObj&&d.capabilitiesObj.onoff);}
 function isLamp(d){
